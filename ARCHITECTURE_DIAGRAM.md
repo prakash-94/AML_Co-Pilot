@@ -1,0 +1,182 @@
+# ARCHITECTURE_DIAGRAM.md
+
+Last updated: Phase 2 independent review (accepted by the owner), 2026-11-26. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
+The diagrams are written in Mermaid, a text format that GitHub draws as a picture.
+
+## 1. Existing architecture (one account at a time)
+
+```mermaid
+flowchart TB
+    U["Reviewer"] --> APP["Web page: Databricks App aml-copilot (FastAPI)"]
+    CLI["Command line, one account"] --> PIPE
+    APP -->|"Run now: one account id"| JOB["Job aml-investigate, one run at a time"]
+    JOB --> RULES["Job rules: valid id, daily limit, run once"]
+    RULES --> PIPE
+
+    subgraph SRC["Live sources read during each run"]
+      DBX[("Databricks view transactions_safe")]
+      SF[("Salesforce Customer_Profile__c")]
+      SB[("Supabase case_history")]
+    end
+
+    subgraph PIPE["LangGraph chain"]
+      E["1 Evidence: fetch, follow wires, 2 rule detectors, model summary"]
+      T["2 Typology: search documents, model judges, code checks"]
+      N["3 Narrative: model drafts, code checks"]
+      F["4 Fact check: model quotes proof, code verifies"]
+      E --> T --> N --> F
+    end
+
+    SRC --> E
+    DOCS["typology_docs folder"] --> VEC[("ChromaDB index, rebuilt inside each job")]
+    VEC --> T
+    LLM["Gemini on Vertex AI or Claude"] -.-> PIPE
+    F --> STORE[("Delta: documents and append-only audit_objects")]
+    STORE --> APP
+    NB["Notebook or terminal review"] --> STORE
+    STORE --> REP["Pipeline aml-reporting: 4 summary views, no dashboard"]
+    CAN["Weekly canary job, 7 accounts"] --> PIPE
+    CAN --> EV[("Delta eval_runs")]
+    EV --> REP
+```
+
+What this means: every run **asks three systems about one account**. Nothing scans all customers, and nothing creates alerts.
+
+## 2. Target architecture (data design approved; of this picture only the generator is built, on a laptop)
+Data design details: [docs/design/PHASE1_DATA_ARCHITECTURE.md](docs/design/PHASE1_DATA_ARCHITECTURE.md). Table links: [ER_DIAGRAMS.md](docs/design/ER_DIAGRAMS.md).
+
+```mermaid
+flowchart TB
+    GEN["Synthetic data generator (Phase 2)"]
+    subgraph CAT["Databricks catalog aml_platform_dev (proposed)"]
+      LAND["landing: files and micro-batches"]
+      BR["bronze: raw rows plus batch, source, time, rescued data"]
+      SI["silver: validated, linked, history kept"]
+      SR["silver_restricted: names, personal data, rejected rows"]
+      FE["gold: account activity, features, network links"]
+      DET["Detection: rules first"]
+      SCR["Name screening: separate step, names only"]
+      AL["gold: findings, risk scores, unchanging alerts"]
+      EV["eval: ground truth, leakage and quality results"]
+      MO["monitoring: batches, runs, quality, gaps, delay, cost"]
+      AU["audit: append-only events and tool access"]
+    end
+    GEN --> LAND
+    GEN -->|"only the generator writes answers"| EV
+    LAND --> BR --> SI
+    BR --> SR
+    SI --> FE --> DET --> AL
+    SI --> SCR
+    SR --> SCR
+    SCR --> AL
+    EV -.->|"read by evaluation only"| EVAL["Evaluation"]
+    AL -.-> EVAL
+    BR -.-> MO
+    DET -.-> MO
+    AL -.-> AU
+
+    subgraph CASES["Supabase: case management (designed in Phase 11)"]
+      CASE["cases, assignments, comments, append-only history, decisions"]
+    end
+    AL -->|"publish once per alert key"| CASE
+    CASE -->|"closed cases, one way"| BR
+
+    subgraph AGENTS["LangGraph investigation of one case"]
+      ORCH["Orchestrator"]
+      CODE["Code-led: customer, transactions, network, past cases, evidence"]
+      MODEL["Model-led: typology, SAR draft, compliance check"]
+      ORCH --> CODE --> MODEL
+    end
+    CASE --> ORCH
+    MCP1["MCP: Databricks read only, narrow views"] --> CODE
+    MCP2["MCP: Supabase, writes need permission and audit"] --> ORCH
+    AL --> MCP1
+    CASE --> MCP2
+    KB["Typology documents and vector index"] --> MODEL
+    MODEL -->|"draft with a name placeholder, for a person"| CASE
+
+    API["FastAPI: sign-in, roles, name lookup, audit"] --> CASE
+    API --> AL
+    SR -->|"names only, for permitted people"| API
+    INV["Investigator dashboard"] --> API
+    SUP["Supervisor dashboard"] --> API
+```
+
+Design ideas behind the proposal (each is a decision):
+- **Databricks does the heavy work**; a model sees only the evidence for one case.
+- **The answer key sits apart** in `eval`; detection, screening and agent identities cannot read it (D-045).
+- **"Agent" does not have to mean "calls a model".** Which of the nine need one is a Phase 9 decision.
+- **Near real time as small frequent batches** (serverless streaming supports only `AvailableNow` triggers).
+- **One owner per fact:** detection facts in Databricks, case work in Supabase (D-050).
+- **Names:** no structured name field goes to a model; free text is held back from models until redaction is built and tested (D-047).
+
+## 2a. What is built of the new platform (Phase 2, on this computer only)
+
+```mermaid
+flowchart LR
+    SET["Settings and seed"] --> GEN["Generator: one batch of 250 customers at a time"]
+    SPEC["Approved data model: model_spec.py"] --> GEN
+    GEN --> LAND[("local_data landing: 25 feeds, Parquet")]
+    GEN --> ANS[("local_data eval: answer key")]
+    GEN --> REC[("receipts: safe restart")]
+    LAND --> CHK["Checker: SQLite stand-in"]
+    ANS --> CHK
+    REC -->|"files must match, or the check refuses"| CHK
+    SPEC --> CHK
+    CHK --> REP["Validation report and quality results"]
+```
+
+The checker judges planted stories two ways: on the payments the answer key lists, and (informational) on every payment of the story's accounts.
+
+Not built: the Databricks catalog, volumes and tables; Bronze, Silver and Gold; everything else in the picture above.
+
+## 3. Existing versus proposed
+| Component | Existing | Proposed | Change |
+|---|---|---|---|
+| Scope | One account per run | Millions of customers, many accounts each | New |
+| Customer and account model | No customer id and no accounts table; Salesforce holds one profile per account id | Customers, KYC, accounts with keys | New |
+| Account ids | `ACC-[SLNH]-nnnnn`, the letter reveals the test answer | Neutral ids with enough room | Redesign |
+| Transactions | One table, 99,502 rows covering 63 days | About 20 million, with linked entities | Redesign |
+| Data layers | One table and one safe view | Bronze, Silver, Gold | New |
+| KYC source | Salesforce (live call per run) | Databricks tables | Replace |
+| Past cases | Supabase `case_history`, read only | Synthetic history in Databricks; live cases in Supabase; closed cases copied back one way (proposed, D-050) | Redesign |
+| Case management | Job records and decisions in Delta `documents` | Supabase cases, assignments, comments, history | Redesign |
+| Detection | 2 rule detectors, run on one account's fetched rows | 12 typologies, set-based over all data | Redesign |
+| Monitoring and alerts | None | Batch and near-real-time alerts and queue | New |
+| Agents | 3 agents plus a fact check; the orchestrator is plain code | 9 defined agents | Extend |
+| RAG | 8 documents and 1 PDF in ChromaDB, rebuilt per job | Documents for all 12 typologies, persistent index | Extend |
+| MCP | None | Databricks and Supabase tools | New |
+| Machine learning | None | Only where it beats rules in a fair test | New, optional |
+| Web | One page: start, read, compare, decide | Investigator and supervisor dashboards | Redesign |
+| Deployment | One Asset Bundle target (`prod`) | Separate targets, containers where useful | Extend |
+
+## 4. Reusable components (keep and adapt)
+| What | Where | Why it can be reused | Change needed |
+|---|---|---|---|
+| "Model writes, code checks" guards | `agents/checks.py`, `finalize_assessment`, `finalize_narrative` | The main safety design | New id formats in the checks (patterns assume `TXN`, `CASE`, `ACC`) |
+| Fact check and exact checks | `guardrails/` | Works on drafts, not on bulk data | Becomes the base of Compliance Verification; it is not a legal compliance check |
+| Model client factory, retries on bad answers, Google keyless login | `agents/llm.py`, `agents/gcp_auth.py` | Independent of data size | Add Claude timeouts; check the client library is still supported |
+| LangGraph pattern with replaceable parts | `agents/*.py` | Testable without live systems | New agents and routing |
+| Document chunking, search and tagging | `retrieval/`, `typology_docs/` | Same method for more documents | 4 typologies have no document; persist the index |
+| Job rules and hash-chained audit logic | `service/jobs.py`, `service/audit.py` | Storage is behind an interface | A new storage adapter if cases move to Supabase |
+| Web security basics | `dbx/webapp.py` | Sign-in header, roles, same-origin check | More routes and roles |
+| Retry rules | `ingestion/retry.py`, `ingestion/databricks_auth.py` | Still needed | Drop Salesforce rules for the new path |
+| Evaluation harness and spending cap | `evaluation/` | Measures quality and cost | Answers must come from a separate table, not id letters |
+| Detector rules | `detection/` | A clear, explainable starting point and a source of tests | Rewrite for Spark; see below |
+| Tests and CI | `tests/`, `.github/workflows/` | 577 passing tests | Tests for each new layer; run checks on the branch |
+
+## 5. Components that need redesign
+| Component | Reason (seen in the code or measured today) |
+|---|---|
+| Account id format and `ids.py` | The family letter reveals the answer to the model. Five digits allow 100,000 ids per letter, far below 2 million accounts |
+| Synthetic data | Transactions, risk rating, KYC review date and case history all line up with the answer; normal accounts have no look-alike activity (IMPLEMENTATION_STATUS.md section 7.4). The code that made the bulk transactions, the 2,000-row customer batch and the cases is not in the repository |
+| Deployed jobs | The investigate job and the weekly canary are failing (IMPLEMENTATION_STATUS.md section 7.2) |
+| Per-account ingestion | One query set per account cannot monitor millions of accounts |
+| Layering detector | It treats **all** rows found around the account as one "chain" and times them together (`detect_layering`), instead of following one path of money |
+| Structuring detector | Looks at one account only; no customer-wide or multi-account view |
+| Linked-account search outcome | A failed search can end as `no_action` (reproduced today) |
+| Job storage and one-run-at-a-time | `documents` relies on a single writer (D-019) |
+| Transaction record | No payer side, cash depositor, status or exact money type (addressed in the Phase 1 design, not built) |
+| Evaluation answers | Taken from id letters (`evaluation/dataset.py`) |
+| Salesforce dependency | See docs/platform/SALESFORCE_MIGRATION_PLAN.md |
+| Sign-in to Salesforce | The code signs in as a System Administrator who can change all data, although it only needs to read |

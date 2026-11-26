@@ -54,3 +54,6 @@ logs_tmp/
 
 # Copied in by scripts/build_app.py before each deploy
 databricks/app/aml_copilot/
+
+# Generated synthetic data (includes the answer key); rebuild it with python -m aml_platform.generator
+local_data/

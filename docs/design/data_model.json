@@ -1,0 +1,6329 @@
+{
+ "status": "DESIGN ONLY - nothing has been created",
+ "phase": 1,
+ "version": "0.3",
+ "global_pipeline_rules": [
+  "Every primary key and every unique column is unique across the WHOLE table, not only within the dates being loaded.",
+  "Every foreign key value exists in the table it points to; a row whose parent has not arrived is retried, then quarantined.",
+  "Session time zone is UTC wherever a date is derived from a time."
+ ],
+ "bronze": {
+  "rule": "every source column as STRING, plus metadata columns",
+  "metadata_columns": [
+   "_batch_id",
+   "_source_system",
+   "_source_file",
+   "_ingested_at",
+   "_record_hash",
+   "_rescued_data"
+  ],
+  "feeds": {
+   "bronze.account_raw": [
+    "account_id",
+    "account_type",
+    "currency_code",
+    "opened_date",
+    "closed_date",
+    "account_status",
+    "home_location_id"
+   ],
+   "bronze.account_holder_raw": [
+    "account_id",
+    "customer_id",
+    "holder_role",
+    "valid_from",
+    "valid_to"
+   ],
+   "bronze.business_raw": [
+    "business_id",
+    "legal_name",
+    "industry_code",
+    "incorporation_date",
+    "registration_country_code",
+    "registered_address",
+    "employee_count",
+    "declared_annual_revenue_usd",
+    "expected_monthly_cash_usd"
+   ],
+   "bronze.business_ownership_raw": [
+    "ownership_id",
+    "business_id",
+    "owner_customer_id",
+    "owner_business_id",
+    "role",
+    "ownership_percent",
+    "valid_from",
+    "valid_to"
+   ],
+   "bronze.commodity_raw": [
+    "hs_code",
+    "description",
+    "unit",
+    "reference_unit_price_usd",
+    "reference_price_low_usd",
+    "reference_price_high_usd"
+   ],
+   "bronze.counterparty_raw": [
+    "counterparty_id",
+    "counterparty_type",
+    "business_id",
+    "category_code",
+    "country_code",
+    "bank_identifier",
+    "first_seen_date",
+    "display_name"
+   ],
+   "bronze.crypto_event_raw": [
+    "crypto_event_id",
+    "event_ts",
+    "event_type",
+    "from_wallet_id",
+    "to_wallet_id",
+    "asset_symbol",
+    "quantity",
+    "received_asset_symbol",
+    "received_quantity",
+    "value_usd",
+    "chain_tx_hash",
+    "linked_transaction_id"
+   ],
+   "bronze.crypto_wallet_raw": [
+    "wallet_id",
+    "wallet_address",
+    "blockchain",
+    "owner_customer_id",
+    "owner_counterparty_id",
+    "service_category",
+    "first_seen_at"
+   ],
+   "bronze.customer_raw": [
+    "customer_id",
+    "customer_type",
+    "business_id",
+    "onboarding_date",
+    "onboarding_location_id",
+    "residence_country_code",
+    "customer_status",
+    "full_name",
+    "date_of_birth",
+    "national_id",
+    "email",
+    "phone_number",
+    "street_address",
+    "postal_code"
+   ],
+   "bronze.device_raw": [
+    "device_id",
+    "device_type",
+    "os_family",
+    "first_seen_at"
+   ],
+   "bronze.digital_session_raw": [
+    "session_id",
+    "customer_id",
+    "account_id",
+    "device_id",
+    "ip_id",
+    "session_ts",
+    "channel",
+    "event_type"
+   ],
+   "bronze.fx_rate_raw": [
+    "rate_date",
+    "from_currency",
+    "to_currency",
+    "rate",
+    "rate_source"
+   ],
+   "bronze.investigation_case_account_raw": [
+    "case_id",
+    "account_id"
+   ],
+   "bronze.investigation_case_history_raw": [
+    "case_id",
+    "primary_customer_id",
+    "case_type",
+    "opened_date",
+    "closed_date",
+    "disposition",
+    "summary_text"
+   ],
+   "bronze.ip_address_raw": [
+    "ip_id",
+    "ip_address_text",
+    "ip_country_code",
+    "network_type",
+    "is_anonymizer"
+   ],
+   "bronze.kyc_profile_raw": [
+    "kyc_profile_id",
+    "customer_id",
+    "valid_from",
+    "valid_to",
+    "occupation",
+    "declared_annual_income_usd",
+    "expected_monthly_volume_usd",
+    "source_of_funds",
+    "risk_rating",
+    "risk_rating_rule_version",
+    "is_pep",
+    "last_reviewed_date"
+   ],
+   "bronze.legacy_alert_raw": [
+    "alert_history_id",
+    "primary_customer_id",
+    "primary_account_id",
+    "alert_reason",
+    "raised_date",
+    "closed_date",
+    "outcome",
+    "case_id"
+   ],
+   "bronze.legacy_alert_transaction_raw": [
+    "alert_history_id",
+    "transaction_id"
+   ],
+   "bronze.location_raw": [
+    "location_id",
+    "location_type",
+    "location_name",
+    "city",
+    "region",
+    "country_code",
+    "latitude",
+    "longitude"
+   ],
+   "bronze.payment_transaction_raw": [
+    "transaction_id",
+    "event_ts",
+    "posted_ts",
+    "transaction_type",
+    "channel",
+    "amount",
+    "currency_code",
+    "originator_account_id",
+    "originator_counterparty_id",
+    "beneficiary_account_id",
+    "beneficiary_counterparty_id",
+    "originator_country_code",
+    "beneficiary_country_code",
+    "location_id",
+    "conductor_id_number",
+    "session_id",
+    "invoice_id",
+    "reference_text",
+    "transaction_status",
+    "reversal_of_transaction_id"
+   ],
+   "bronze.ref_country_raw": [
+    "country_code",
+    "country_name",
+    "region",
+    "jurisdiction_risk"
+   ],
+   "bronze.ref_typology_raw": [
+    "typology_code",
+    "typology_name",
+    "description",
+    "document_name"
+   ],
+   "bronze.shipment_raw": [
+    "shipment_id",
+    "invoice_id",
+    "bill_of_lading_ref",
+    "ship_date",
+    "arrival_date",
+    "origin_country_code",
+    "destination_country_code",
+    "transport_mode",
+    "shipped_quantity",
+    "declared_value_usd",
+    "shipment_status"
+   ],
+   "bronze.trade_invoice_raw": [
+    "invoice_id",
+    "invoice_number",
+    "issue_date",
+    "seller_business_id",
+    "buyer_business_id",
+    "hs_code",
+    "quantity",
+    "unit_price",
+    "total_amount",
+    "currency_code"
+   ],
+   "bronze.watchlist_entry_raw": [
+    "watchlist_entry_id",
+    "list_name",
+    "entry_type",
+    "listed_name",
+    "wallet_address",
+    "country_code",
+    "listed_date",
+    "delisted_date"
+   ]
+  }
+ },
+ "silver_lineage_columns": [
+  "_batch_id",
+  "_loaded_at"
+ ],
+ "tables": [
+  {
+   "schema": "silver",
+   "name": "country",
+   "group": "reference",
+   "grain": "one country",
+   "columns": [
+    {
+     "name": "country_code",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Two-letter country code"
+    },
+    {
+     "name": "country_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Name"
+    },
+    {
+     "name": "region",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "World region"
+    },
+    {
+     "name": "jurisdiction_risk",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "LOW, MEDIUM or HIGH (made-up reference rating, not an official list)"
+    }
+   ],
+   "checks": [
+    "jurisdiction_risk IN ('LOW','MEDIUM','HIGH')",
+    "length(country_code) = 2"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 250 (assumption)",
+   "source_feed": "ref_country",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "typology_catalog",
+   "group": "reference",
+   "grain": "one laundering typology",
+   "columns": [
+    {
+     "name": "typology_code",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Stable code, for example STRUCTURING"
+    },
+    {
+     "name": "typology_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Name shown to people"
+    },
+    {
+     "name": "description",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What the pattern looks like"
+    },
+    {
+     "name": "document_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Typology document used by RAG, if one exists"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "12",
+   "source_feed": "ref_typology",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "location",
+   "group": "locations",
+   "grain": "one branch, ATM, online channel or external place",
+   "columns": [
+    {
+     "name": "location_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "location_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "BRANCH, ATM, ONLINE or EXTERNAL"
+    },
+    {
+     "name": "location_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Name"
+    },
+    {
+     "name": "city",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "City"
+    },
+    {
+     "name": "region",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "State or region"
+    },
+    {
+     "name": "country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country"
+    },
+    {
+     "name": "latitude",
+     "type": "DECIMAL(9,6)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Latitude"
+    },
+    {
+     "name": "longitude",
+     "type": "DECIMAL(9,6)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Longitude"
+    }
+   ],
+   "checks": [
+    "location_type IN ('BRANCH','ATM','ONLINE','EXTERNAL')",
+    "latitude IS NULL OR latitude BETWEEN -90 AND 90",
+    "longitude IS NULL OR longitude BETWEEN -180 AND 180"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "2,000 (assumption)",
+   "source_feed": "location",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "fx_rate",
+   "group": "fx",
+   "grain": "one exchange rate per day and currency pair",
+   "columns": [
+    {
+     "name": "rate_date",
+     "type": "DATE",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Day the rate applies"
+    },
+    {
+     "name": "from_currency",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Currency converted from"
+    },
+    {
+     "name": "to_currency",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Currency converted to (USD for reporting)"
+    },
+    {
+     "name": "rate",
+     "type": "DECIMAL(18,8)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Units of to_currency for one from_currency"
+    },
+    {
+     "name": "rate_source",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Where the rate came from (synthetic)"
+    }
+   ],
+   "checks": [
+    "rate > 0",
+    "length(from_currency) = 3",
+    "length(to_currency) = 3"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 3,600 (180 days x 20 currencies, assumption)",
+   "source_feed": "fx_rate",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "A rate exists for every day and currency used by a payment, including USD to USD with rate 1."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "business",
+   "group": "businesses",
+   "grain": "one organization, customer or not",
+   "columns": [
+    {
+     "name": "business_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "legal_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": "QUASI",
+     "untrusted": false,
+     "description": "Made-up company name. For a business customer this is the customer's name: views for models must leave it out"
+    },
+    {
+     "name": "industry_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Industry classification"
+    },
+    {
+     "name": "incorporation_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Date the company was formed"
+    },
+    {
+     "name": "registration_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country of registration"
+    },
+    {
+     "name": "registered_address_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Protected form of the address, to find companies sharing one"
+    },
+    {
+     "name": "employee_count",
+     "type": "INT",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Declared employees"
+    },
+    {
+     "name": "declared_annual_revenue_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Declared yearly revenue"
+    },
+    {
+     "name": "expected_monthly_cash_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Cash the business is expected to handle"
+    }
+   ],
+   "checks": [
+    "employee_count IS NULL OR employee_count >= 0",
+    "declared_annual_revenue_usd IS NULL OR declared_annual_revenue_usd >= 0"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "100,000 (target)",
+   "source_feed": "business",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "customer",
+   "group": "customers",
+   "grain": "one bank customer",
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "customer_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "INDIVIDUAL or BUSINESS"
+    },
+    {
+     "name": "business_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": true,
+     "fk": "silver.business.business_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "The company, when the customer is a business"
+    },
+    {
+     "name": "onboarding_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Date the relationship started"
+    },
+    {
+     "name": "onboarding_location_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.location.location_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Where the customer joined"
+    },
+    {
+     "name": "residence_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country of residence or operation"
+    },
+    {
+     "name": "address_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "QUASI",
+     "untrusted": false,
+     "description": "Keyed token of the address (not readable), to find shared addresses"
+    },
+    {
+     "name": "customer_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "ACTIVE, DORMANT or CLOSED"
+    }
+   ],
+   "checks": [
+    "customer_type IN ('INDIVIDUAL','BUSINESS')",
+    "(customer_type = 'BUSINESS') = (business_id IS NOT NULL)",
+    "customer_status IN ('ACTIVE','DORMANT','CLOSED')"
+   ],
+   "cluster_by": [
+    "customer_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "1,000,000 (target)",
+   "source_feed": "customer",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Every customer has exactly one customer_pii row and at least one kyc_profile row.",
+    "Every INDIVIDUAL customer has a date_of_birth."
+   ]
+  },
+  {
+   "schema": "silver_restricted",
+   "name": "customer_pii",
+   "group": "customers",
+   "grain": "personal details of one customer",
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Customer"
+    },
+    {
+     "name": "full_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "Made-up name"
+    },
+    {
+     "name": "date_of_birth",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "For individuals"
+    },
+    {
+     "name": "national_id_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "Irreversible token, never the raw number"
+    },
+    {
+     "name": "email_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "Irreversible token (allows matching)"
+    },
+    {
+     "name": "phone_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "Irreversible token (allows matching)"
+    },
+    {
+     "name": "street_address",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "Made-up address"
+    },
+    {
+     "name": "postal_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "QUASI",
+     "untrusted": false,
+     "description": "Postal code"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "1,000,000",
+   "source_feed": "customer",
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "kyc_profile",
+   "group": "customers",
+   "grain": "one version of a customer's KYC facts",
+   "columns": [
+    {
+     "name": "kyc_profile_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id of this version"
+    },
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Customer"
+    },
+    {
+     "name": "valid_from",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "First day this version applied"
+    },
+    {
+     "name": "valid_to",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Day it stopped applying; empty for the current one"
+    },
+    {
+     "name": "is_current",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "True for the current version"
+    },
+    {
+     "name": "occupation",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "QUASI",
+     "untrusted": false,
+     "description": "Occupation (individuals)"
+    },
+    {
+     "name": "declared_annual_income_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "SENSITIVE",
+     "untrusted": false,
+     "description": "Declared yearly income"
+    },
+    {
+     "name": "expected_monthly_volume_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Activity expected at onboarding or review"
+    },
+    {
+     "name": "source_of_funds",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Declared source of funds"
+    },
+    {
+     "name": "risk_rating",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "LOW, MEDIUM or HIGH, set by KYC rules from KYC facts only"
+    },
+    {
+     "name": "risk_rating_rule_version",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Version of the KYC rating rules"
+    },
+    {
+     "name": "is_pep",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": "SENSITIVE",
+     "untrusted": false,
+     "description": "Politically exposed person"
+    },
+    {
+     "name": "last_reviewed_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Last KYC review"
+    }
+   ],
+   "checks": [
+    "risk_rating IN ('LOW','MEDIUM','HIGH')",
+    "valid_to IS NULL OR valid_to > valid_from",
+    "is_current = (valid_to IS NULL)"
+   ],
+   "cluster_by": [
+    "customer_id"
+   ],
+   "unique": [
+    [
+     "customer_id",
+     "valid_from"
+    ]
+   ],
+   "rows_at_full_scale": "about 1,300,000 (1.3 versions per customer, assumption)",
+   "source_feed": "kyc_profile",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Exactly one current version per customer.",
+    "Version periods of one customer do not overlap."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "business_ownership",
+   "group": "businesses",
+   "grain": "one ownership or control link over time",
+   "columns": [
+    {
+     "name": "ownership_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "business_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.business.business_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "The owned or controlled company"
+    },
+    {
+     "name": "owner_customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Owner, when a bank customer"
+    },
+    {
+     "name": "owner_business_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.business.business_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Owner, when another company"
+    },
+    {
+     "name": "role",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "OWNER, DIRECTOR or SIGNATORY"
+    },
+    {
+     "name": "ownership_percent",
+     "type": "DECIMAL(5,2)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Share owned"
+    },
+    {
+     "name": "valid_from",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start"
+    },
+    {
+     "name": "valid_to",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End"
+    }
+   ],
+   "checks": [
+    "role IN ('OWNER','DIRECTOR','SIGNATORY')",
+    "(owner_customer_id IS NULL) <> (owner_business_id IS NULL)",
+    "ownership_percent IS NULL OR ownership_percent BETWEEN 0 AND 100",
+    "owner_business_id IS NULL OR owner_business_id <> business_id",
+    "valid_to IS NULL OR valid_to > valid_from"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 150,000 (assumption)",
+   "source_feed": "business_ownership",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Current OWNER percentages of one business total at most 100."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "account",
+   "group": "accounts",
+   "grain": "one bank account",
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id that says nothing about behaviour"
+    },
+    {
+     "name": "account_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "CHECKING, SAVINGS, BUSINESS or CARD"
+    },
+    {
+     "name": "currency_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Account currency"
+    },
+    {
+     "name": "opened_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opening date"
+    },
+    {
+     "name": "closed_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Closing date"
+    },
+    {
+     "name": "account_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "ACTIVE, DORMANT, FROZEN or CLOSED"
+    },
+    {
+     "name": "home_location_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.location.location_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Home branch"
+    }
+   ],
+   "checks": [
+    "account_type IN ('CHECKING','SAVINGS','BUSINESS','CARD')",
+    "account_status IN ('ACTIVE','DORMANT','FROZEN','CLOSED')",
+    "closed_date IS NULL OR closed_date >= opened_date",
+    "length(currency_code) = 3"
+   ],
+   "cluster_by": [
+    "account_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "2,000,000 (target)",
+   "source_feed": "account",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Every account has at least one holder."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "account_holder",
+   "group": "accounts",
+   "grain": "one customer's role on one account",
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Account"
+    },
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Customer"
+    },
+    {
+     "name": "holder_role",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "PRIMARY, JOINT or AUTHORIZED"
+    },
+    {
+     "name": "valid_from",
+     "type": "DATE",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start of the role"
+    },
+    {
+     "name": "valid_to",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End of the role"
+    }
+   ],
+   "checks": [
+    "holder_role IN ('PRIMARY','JOINT','AUTHORIZED')",
+    "valid_to IS NULL OR valid_to > valid_from"
+   ],
+   "cluster_by": [
+    "customer_id",
+    "account_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "about 2,200,000 (10% extra holders, assumption)",
+   "source_feed": "account_holder",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Exactly one PRIMARY holder per account at any time.",
+    "Periods for the same account, customer and role do not overlap."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "counterparty",
+   "group": "counterparties",
+   "grain": "one party outside the bank",
+   "columns": [
+    {
+     "name": "counterparty_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "counterparty_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "PERSON, BUSINESS, FINANCIAL_INSTITUTION, MERCHANT, MONEY_SERVICE, CRYPTO_EXCHANGE or GOVERNMENT"
+    },
+    {
+     "name": "business_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.business.business_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Company record, when known"
+    },
+    {
+     "name": "category_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What they deal in (fixed list in the CHECK rule), for example REAL_ESTATE or LUXURY_GOODS"
+    },
+    {
+     "name": "country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country"
+    },
+    {
+     "name": "bank_identifier_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Protected id of their bank"
+    },
+    {
+     "name": "first_seen_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "First time the bank saw them"
+    }
+   ],
+   "checks": [
+    "category_code IS NULL OR category_code IN ('REAL_ESTATE','LUXURY_GOODS','JEWELLERY','VEHICLES','ART','GENERAL_RETAIL','UTILITIES','PAYROLL','PROFESSIONAL_SERVICES','IMPORT_EXPORT','MONEY_SERVICES','CRYPTO_SERVICES','OTHER')",
+    "counterparty_type IN ('PERSON','BUSINESS','FINANCIAL_INSTITUTION','MERCHANT','MONEY_SERVICE','CRYPTO_EXCHANGE','GOVERNMENT')"
+   ],
+   "cluster_by": [
+    "counterparty_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "500,000 (target)",
+   "source_feed": "counterparty",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver_restricted",
+   "name": "counterparty_pii",
+   "group": "counterparties",
+   "grain": "name of one counterparty",
+   "columns": [
+    {
+     "name": "counterparty_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.counterparty.counterparty_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Counterparty"
+    },
+    {
+     "name": "display_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": false,
+     "description": "Made-up name as seen on payments"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "500,000",
+   "source_feed": "counterparty",
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "device",
+   "group": "devices_ip",
+   "grain": "one device",
+   "columns": [
+    {
+     "name": "device_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id (a made-up device fingerprint)"
+    },
+    {
+     "name": "device_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "PHONE, TABLET, COMPUTER or OTHER"
+    },
+    {
+     "name": "os_family",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Operating system family"
+    },
+    {
+     "name": "first_seen_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "First appearance, UTC"
+    }
+   ],
+   "checks": [
+    "device_type IN ('PHONE','TABLET','COMPUTER','OTHER')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "500,000 (target)",
+   "source_feed": "device",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "ip_address",
+   "group": "devices_ip",
+   "grain": "one network address",
+   "columns": [
+    {
+     "name": "ip_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "ip_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": true,
+     "fk": null,
+     "pii": "QUASI",
+     "untrusted": false,
+     "description": "Irreversible token of the address"
+    },
+    {
+     "name": "ip_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country the address maps to"
+    },
+    {
+     "name": "network_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "RESIDENTIAL, MOBILE, BUSINESS, HOSTING or UNKNOWN"
+    },
+    {
+     "name": "is_anonymizer",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Proxy or VPN indicator (also true for many innocent users)"
+    }
+   ],
+   "checks": [
+    "network_type IN ('RESIDENTIAL','MOBILE','BUSINESS','HOSTING','UNKNOWN')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 800,000 (assumption)",
+   "source_feed": "ip_address",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "digital_session",
+   "group": "devices_ip",
+   "grain": "one online or mobile event",
+   "columns": [
+    {
+     "name": "session_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Customer"
+    },
+    {
+     "name": "account_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Account, when relevant"
+    },
+    {
+     "name": "device_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.device.device_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Device used"
+    },
+    {
+     "name": "ip_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.ip_address.ip_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Network address used"
+    },
+    {
+     "name": "session_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When, UTC"
+    },
+    {
+     "name": "session_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Date of session_ts"
+    },
+    {
+     "name": "channel",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "ONLINE, MOBILE or API"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "LOGIN, PAYMENT_START or PROFILE_CHANGE"
+    }
+   ],
+   "checks": [
+    "event_type IN ('LOGIN','PAYMENT_START','PROFILE_CHANGE')",
+    "channel IN ('ONLINE','MOBILE','API')",
+    "session_date = to_date(session_ts)"
+   ],
+   "cluster_by": [
+    "customer_id",
+    "session_date"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "about 10,000,000 (assumption)",
+   "source_feed": "digital_session",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "payment_transaction",
+   "group": "transactions",
+   "grain": "one movement of money, with both sides on one row",
+   "columns": [
+    {
+     "name": "transaction_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "event_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When it happened, UTC"
+    },
+    {
+     "name": "event_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Date of event_ts"
+    },
+    {
+     "name": "posted_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When it was booked"
+    },
+    {
+     "name": "transaction_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "CASH_DEPOSIT, CASH_WITHDRAWAL, WIRE, ACH, CARD_PURCHASE, INTERNAL_TRANSFER, CHECK, CRYPTO_ONRAMP or CRYPTO_OFFRAMP"
+    },
+    {
+     "name": "channel",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "BRANCH, ATM, ONLINE, MOBILE or API"
+    },
+    {
+     "name": "amount",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Amount in the original currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Original currency"
+    },
+    {
+     "name": "amount_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Amount converted to US dollars"
+    },
+    {
+     "name": "fx_rate_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Day of the exchange rate used (fx_rate: this date, currency_code, USD)"
+    },
+    {
+     "name": "originator_account_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Paying account, if it is ours"
+    },
+    {
+     "name": "originator_counterparty_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.counterparty.counterparty_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Paying party, if outside"
+    },
+    {
+     "name": "beneficiary_account_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Receiving account, if ours"
+    },
+    {
+     "name": "beneficiary_counterparty_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.counterparty.counterparty_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Receiving party, if outside"
+    },
+    {
+     "name": "originator_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country money came from"
+    },
+    {
+     "name": "beneficiary_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country money went to"
+    },
+    {
+     "name": "location_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.location.location_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Branch, ATM or place"
+    },
+    {
+     "name": "conductor_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "QUASI",
+     "untrusted": false,
+     "description": "For cash: keyed token of the person who handed it in or took it out, when recorded"
+    },
+    {
+     "name": "session_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.digital_session.session_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Online session that started it"
+    },
+    {
+     "name": "invoice_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.trade_invoice.invoice_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Trade invoice it pays"
+    },
+    {
+     "name": "reference_text",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": true,
+     "description": "Free text from the payer; untrusted input"
+    },
+    {
+     "name": "transaction_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "COMPLETED, REVERSED or REJECTED"
+    },
+    {
+     "name": "reversal_of_transaction_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.payment_transaction.transaction_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "The payment this reverses"
+    }
+   ],
+   "checks": [
+    "transaction_type <> 'INTERNAL_TRANSFER' OR (originator_account_id IS NOT NULL AND beneficiary_account_id IS NOT NULL)",
+    "originator_account_id IS NULL OR beneficiary_account_id IS NULL OR originator_account_id <> beneficiary_account_id",
+    "channel IN ('BRANCH','ATM','ONLINE','MOBILE','API')",
+    "transaction_type NOT IN ('CASH_DEPOSIT','CASH_WITHDRAWAL') OR location_id IS NOT NULL",
+    "conductor_token IS NULL OR transaction_type IN ('CASH_DEPOSIT','CASH_WITHDRAWAL')",
+    "amount > 0",
+    "amount_usd > 0",
+    "length(currency_code) = 3",
+    "event_date = to_date(event_ts)",
+    "originator_account_id IS NULL OR originator_counterparty_id IS NULL",
+    "beneficiary_account_id IS NULL OR beneficiary_counterparty_id IS NULL",
+    "originator_account_id IS NOT NULL OR beneficiary_account_id IS NOT NULL",
+    "transaction_type <> 'CASH_DEPOSIT' OR (beneficiary_account_id IS NOT NULL AND originator_account_id IS NULL AND originator_counterparty_id IS NULL)",
+    "transaction_type <> 'CASH_WITHDRAWAL' OR (originator_account_id IS NOT NULL AND beneficiary_account_id IS NULL AND beneficiary_counterparty_id IS NULL)",
+    "transaction_type IN ('CASH_DEPOSIT','CASH_WITHDRAWAL') OR ((originator_account_id IS NOT NULL OR originator_counterparty_id IS NOT NULL) AND (beneficiary_account_id IS NOT NULL OR beneficiary_counterparty_id IS NOT NULL))",
+    "transaction_type IN ('CASH_DEPOSIT','CASH_WITHDRAWAL','WIRE','ACH','CARD_PURCHASE','INTERNAL_TRANSFER','CHECK','CRYPTO_ONRAMP','CRYPTO_OFFRAMP')",
+    "transaction_status IN ('COMPLETED','REVERSED','REJECTED')"
+   ],
+   "cluster_by": [
+    "event_date",
+    "originator_account_id",
+    "beneficiary_account_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "20,000,000 (target)",
+   "source_feed": "payment_transaction",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "A rate exists in fx_rate for (fx_rate_date, currency_code, 'USD'), and amount_usd equals amount times that rate within rounding.",
+    "No payment before an account's opening date or after its closing date.",
+    "A reversal points to an earlier payment with the same amount and currency.",
+    "transaction_id is unique across all dates: a merge limited to changed dates must not create a second copy."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "commodity",
+   "group": "trade",
+   "grain": "one traded goods type",
+   "columns": [
+    {
+     "name": "hs_code",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Goods classification code"
+    },
+    {
+     "name": "description",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Goods"
+    },
+    {
+     "name": "unit",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Unit of quantity"
+    },
+    {
+     "name": "reference_unit_price_usd",
+     "type": "DECIMAL(18,4)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Typical price per unit (synthetic)"
+    },
+    {
+     "name": "reference_price_low_usd",
+     "type": "DECIMAL(18,4)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Low end of the normal range"
+    },
+    {
+     "name": "reference_price_high_usd",
+     "type": "DECIMAL(18,4)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "High end of the normal range"
+    }
+   ],
+   "checks": [
+    "reference_price_low_usd <= reference_unit_price_usd AND reference_unit_price_usd <= reference_price_high_usd",
+    "reference_price_low_usd >= 0"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "500 (assumption)",
+   "source_feed": "commodity",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "trade_invoice",
+   "group": "trade",
+   "grain": "one invoice",
+   "columns": [
+    {
+     "name": "invoice_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "invoice_number",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Number printed by the seller"
+    },
+    {
+     "name": "issue_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Invoice date"
+    },
+    {
+     "name": "seller_business_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.business.business_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Seller"
+    },
+    {
+     "name": "buyer_business_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.business.business_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Buyer"
+    },
+    {
+     "name": "hs_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.commodity.hs_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Goods"
+    },
+    {
+     "name": "quantity",
+     "type": "DECIMAL(18,3)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Invoiced quantity"
+    },
+    {
+     "name": "unit_price",
+     "type": "DECIMAL(18,4)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Price per unit"
+    },
+    {
+     "name": "total_amount",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Invoice total"
+    },
+    {
+     "name": "currency_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Invoice currency"
+    }
+   ],
+   "checks": [
+    "quantity > 0",
+    "unit_price >= 0",
+    "total_amount >= 0",
+    "seller_business_id <> buyer_business_id"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 100,000 (assumption)",
+   "source_feed": "trade_invoice",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "shipment",
+   "group": "trade",
+   "grain": "one shipment against an invoice (an invoice may have none or several)",
+   "columns": [
+    {
+     "name": "shipment_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "invoice_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.trade_invoice.invoice_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Invoice"
+    },
+    {
+     "name": "bill_of_lading_ref",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Transport document reference"
+    },
+    {
+     "name": "ship_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Sent"
+    },
+    {
+     "name": "arrival_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Arrived"
+    },
+    {
+     "name": "origin_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "From"
+    },
+    {
+     "name": "destination_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "To"
+    },
+    {
+     "name": "transport_mode",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "SEA, AIR, ROAD or RAIL"
+    },
+    {
+     "name": "shipped_quantity",
+     "type": "DECIMAL(18,3)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Quantity moved"
+    },
+    {
+     "name": "declared_value_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Value declared for the shipment"
+    },
+    {
+     "name": "shipment_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "BOOKED, IN_TRANSIT, DELIVERED or CANCELLED"
+    }
+   ],
+   "checks": [
+    "shipment_status IN ('BOOKED','IN_TRANSIT','DELIVERED','CANCELLED')",
+    "shipped_quantity >= 0",
+    "arrival_date IS NULL OR ship_date IS NULL OR arrival_date >= ship_date",
+    "transport_mode IN ('SEA','AIR','ROAD','RAIL')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 110,000 (assumption)",
+   "source_feed": "shipment",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "crypto_wallet",
+   "group": "crypto",
+   "grain": "one wallet address",
+   "columns": [
+    {
+     "name": "wallet_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "address_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": true,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Token of the wallet address"
+    },
+    {
+     "name": "blockchain",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Network name"
+    },
+    {
+     "name": "owner_customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Our customer, when known"
+    },
+    {
+     "name": "owner_counterparty_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.counterparty.counterparty_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Outside owner, when known"
+    },
+    {
+     "name": "service_category",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "EXCHANGE, SELF_HOSTED, MIXING_SERVICE or UNKNOWN, as a vendor-style (imperfect) attribution"
+    },
+    {
+     "name": "first_seen_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "First appearance, UTC"
+    }
+   ],
+   "checks": [
+    "owner_customer_id IS NULL OR owner_counterparty_id IS NULL",
+    "service_category IN ('EXCHANGE','SELF_HOSTED','MIXING_SERVICE','UNKNOWN')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 100,000 (assumption)",
+   "source_feed": "crypto_wallet",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "crypto_event",
+   "group": "crypto",
+   "grain": "one crypto movement or conversion",
+   "columns": [
+    {
+     "name": "crypto_event_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "event_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When, UTC"
+    },
+    {
+     "name": "event_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Date of event_ts"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "TRANSFER, SWAP, BUY or SELL"
+    },
+    {
+     "name": "from_wallet_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.crypto_wallet.wallet_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Sending wallet"
+    },
+    {
+     "name": "to_wallet_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.crypto_wallet.wallet_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Receiving wallet"
+    },
+    {
+     "name": "asset_symbol",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Asset sent"
+    },
+    {
+     "name": "quantity",
+     "type": "DECIMAL(38,18)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Amount of the asset"
+    },
+    {
+     "name": "received_asset_symbol",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "For swaps: asset received"
+    },
+    {
+     "name": "received_quantity",
+     "type": "DECIMAL(38,18)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "For swaps: amount received"
+    },
+    {
+     "name": "value_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Value in US dollars at the time"
+    },
+    {
+     "name": "chain_tx_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Token of the network transaction id"
+    },
+    {
+     "name": "linked_transaction_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.payment_transaction.transaction_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "The bank payment, for buys and sells"
+    }
+   ],
+   "checks": [
+    "quantity > 0",
+    "value_usd >= 0",
+    "from_wallet_id IS NOT NULL OR to_wallet_id IS NOT NULL",
+    "event_type IN ('TRANSFER','SWAP','BUY','SELL')",
+    "event_date = to_date(event_ts)"
+   ],
+   "cluster_by": [
+    "event_date",
+    "from_wallet_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "about 500,000 (assumption)",
+   "source_feed": "crypto_event",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "watchlist_entry",
+   "group": "watchlist",
+   "grain": "one entry on a MADE-UP sanctions-style list",
+   "columns": [
+    {
+     "name": "watchlist_entry_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "list_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Name of the synthetic list"
+    },
+    {
+     "name": "entry_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "PERSON, ORGANIZATION, WALLET or COUNTRY"
+    },
+    {
+     "name": "listed_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Made-up name (never a real person or company)"
+    },
+    {
+     "name": "wallet_address_token",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "For wallet entries"
+    },
+    {
+     "name": "country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Country"
+    },
+    {
+     "name": "listed_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Added"
+    },
+    {
+     "name": "delisted_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Removed"
+    }
+   ],
+   "checks": [
+    "entry_type IN ('PERSON','ORGANIZATION','WALLET','COUNTRY')",
+    "delisted_date IS NULL OR delisted_date >= listed_date"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 5,000 (assumption)",
+   "source_feed": "watchlist_entry",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "investigation_case_history",
+   "group": "cases",
+   "grain": "one closed past investigation",
+   "columns": [
+    {
+     "name": "case_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "primary_customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Main subject"
+    },
+    {
+     "name": "case_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Why it was opened: CASH_ACTIVITY, FUNDS_MOVEMENT, KYC_REVIEW, SCREENING_REVIEW, TRADE_DOCUMENT_REVIEW, DIGITAL_ASSET_ACTIVITY, LARGE_PURCHASE or EXTERNAL_REFERRAL"
+    },
+    {
+     "name": "opened_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opened"
+    },
+    {
+     "name": "closed_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Closed"
+    },
+    {
+     "name": "disposition",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "FALSE_POSITIVE, INSUFFICIENT_EVIDENCE, ESCALATED or REPORT_FILED"
+    },
+    {
+     "name": "summary_text",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": "SENSITIVE",
+     "untrusted": true,
+     "description": "Investigator notes; untrusted input"
+    },
+    {
+     "name": "case_origin",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "SYNTHETIC_HISTORY or SYNCED_FROM_CASE_SYSTEM"
+    }
+   ],
+   "checks": [
+    "case_type IN ('CASH_ACTIVITY','FUNDS_MOVEMENT','KYC_REVIEW','SCREENING_REVIEW','TRADE_DOCUMENT_REVIEW','DIGITAL_ASSET_ACTIVITY','LARGE_PURCHASE','EXTERNAL_REFERRAL')",
+    "closed_date >= opened_date",
+    "disposition IN ('FALSE_POSITIVE','INSUFFICIENT_EVIDENCE','ESCALATED','REPORT_FILED')",
+    "case_origin IN ('SYNTHETIC_HISTORY','SYNCED_FROM_CASE_SYSTEM')"
+   ],
+   "cluster_by": [
+    "primary_customer_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "50,000 (target)",
+   "source_feed": "investigation_case_history",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "investigation_case_account",
+   "group": "cases",
+   "grain": "one account involved in a past case",
+   "columns": [
+    {
+     "name": "case_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.investigation_case_history.case_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Case"
+    },
+    {
+     "name": "account_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Account"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 80,000 (assumption)",
+   "source_feed": "investigation_case_account",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver",
+   "name": "alert_history",
+   "group": "alert_history",
+   "grain": "one past alert from the older monitoring system",
+   "columns": [
+    {
+     "name": "alert_history_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "primary_customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Main subject"
+    },
+    {
+     "name": "primary_account_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Main account"
+    },
+    {
+     "name": "alert_reason",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Why it was raised: CASH_ACTIVITY, FUNDS_MOVEMENT, KYC_REVIEW, SCREENING_REVIEW, TRADE_DOCUMENT_REVIEW, DIGITAL_ASSET_ACTIVITY, LARGE_PURCHASE or EXTERNAL_REFERRAL"
+    },
+    {
+     "name": "raised_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Raised"
+    },
+    {
+     "name": "closed_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Closed"
+    },
+    {
+     "name": "outcome",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "CLOSED_NO_ACTION or ESCALATED_TO_CASE"
+    },
+    {
+     "name": "case_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.investigation_case_history.case_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "The past case it led to, when escalated"
+    }
+   ],
+   "checks": [
+    "alert_reason IN ('CASH_ACTIVITY','FUNDS_MOVEMENT','KYC_REVIEW','SCREENING_REVIEW','TRADE_DOCUMENT_REVIEW','DIGITAL_ASSET_ACTIVITY','LARGE_PURCHASE','EXTERNAL_REFERRAL')",
+    "outcome IN ('CLOSED_NO_ACTION','ESCALATED_TO_CASE')",
+    "closed_date >= raised_date",
+    "(outcome = 'ESCALATED_TO_CASE') = (case_id IS NOT NULL)"
+   ],
+   "cluster_by": [
+    "primary_customer_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "about 150,000 (3 per past case, assumption)",
+   "source_feed": "legacy_alert",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Linked payments are dated before raised_date and involve one of the customer's accounts."
+   ]
+  },
+  {
+   "schema": "silver",
+   "name": "alert_history_transaction",
+   "group": "alert_history",
+   "grain": "one payment behind a past alert",
+   "columns": [
+    {
+     "name": "alert_history_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.alert_history.alert_history_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Past alert"
+    },
+    {
+     "name": "transaction_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.payment_transaction.transaction_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Payment"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "about 300,000 (assumption)",
+   "source_feed": "legacy_alert_transaction",
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "silver_restricted",
+   "name": "quarantine_record",
+   "group": "data_quality",
+   "grain": "one rejected input row and why",
+   "columns": [
+    {
+     "name": "quarantine_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Opaque id"
+    },
+    {
+     "name": "feed_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which feed"
+    },
+    {
+     "name": "source_batch_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.ingest_batch.batch_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Batch it arrived in"
+    },
+    {
+     "name": "record_hash",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Fingerprint of the raw row"
+    },
+    {
+     "name": "rule_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which quality rule failed"
+    },
+    {
+     "name": "reason",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Plain-language reason"
+    },
+    {
+     "name": "raw_payload",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": "DIRECT",
+     "untrusted": true,
+     "description": "The raw row as received"
+    },
+    {
+     "name": "quarantined_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When"
+    },
+    {
+     "name": "resolution_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "OPEN, FIXED or DISCARDED"
+    }
+   ],
+   "checks": [
+    "resolution_status IN ('OPEN','FIXED','DISCARDED')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "depends on the bad records generated",
+   "source_feed": null,
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "gold",
+   "name": "account_activity",
+   "group": "activity",
+   "grain": "one side of one payment, seen from one of our accounts",
+   "columns": [
+    {
+     "name": "transaction_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.payment_transaction.transaction_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Payment"
+    },
+    {
+     "name": "account_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "The account whose view this is"
+    },
+    {
+     "name": "direction",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "IN or OUT"
+    },
+    {
+     "name": "event_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When, UTC"
+    },
+    {
+     "name": "event_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Date"
+    },
+    {
+     "name": "transaction_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Type"
+    },
+    {
+     "name": "amount_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Amount in US dollars"
+    },
+    {
+     "name": "other_account_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Other side, if ours"
+    },
+    {
+     "name": "other_counterparty_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.counterparty.counterparty_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Other side, if outside"
+    },
+    {
+     "name": "other_country_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.country.country_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Other side's country"
+    },
+    {
+     "name": "location_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.location.location_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Place"
+    },
+    {
+     "name": "is_cash",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Cash movement"
+    },
+    {
+     "name": "transaction_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "COMPLETED, REVERSED or REJECTED, kept in step with Silver"
+    },
+    {
+     "name": "is_reversal",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "True when this payment undoes an earlier one"
+    }
+   ],
+   "checks": [
+    "transaction_status IN ('COMPLETED','REVERSED','REJECTED')",
+    "direction IN ('IN','OUT')",
+    "amount_usd > 0"
+   ],
+   "cluster_by": [
+    "account_id",
+    "event_date"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "up to 40,000,000 (two sides of 20,000,000)",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "One row for each side of every Silver payment that is one of our accounts; row counts reconcile with Silver.",
+    "Totals and features count only COMPLETED rows that are not reversals; a payment later marked REVERSED stops counting and the affected days are recalculated."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "account_features_daily",
+   "group": "features",
+   "grain": "behaviour of one account as of one day, for one feature version",
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Account"
+    },
+    {
+     "name": "as_of_date",
+     "type": "DATE",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Uses only activity up to and including this day"
+    },
+    {
+     "name": "feature_set_version",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which feature definitions"
+    },
+    {
+     "name": "cash_in_count_7d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Cash deposits, 7 days"
+    },
+    {
+     "name": "cash_in_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Cash deposited, 30 days"
+    },
+    {
+     "name": "near_threshold_cash_count_90d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Cash deposits just under the reporting threshold, 90 days"
+    },
+    {
+     "name": "distinct_cash_locations_30d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Places used for cash"
+    },
+    {
+     "name": "distinct_cash_conductors_30d",
+     "type": "INT",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Different people who handed in cash; empty when not recorded"
+    },
+    {
+     "name": "inflow_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Money in"
+    },
+    {
+     "name": "outflow_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Money out"
+    },
+    {
+     "name": "distinct_senders_30d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Different payers"
+    },
+    {
+     "name": "distinct_recipients_30d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Different payees"
+    },
+    {
+     "name": "median_pass_through_hours_30d",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Typical time money stays before leaving"
+    },
+    {
+     "name": "cross_border_out_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Money sent abroad"
+    },
+    {
+     "name": "inflow_vs_expected_ratio",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Actual against KYC-expected volume"
+    },
+    {
+     "name": "window_complete",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "False when the data does not cover the whole window"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [
+    "account_id",
+    "as_of_date"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "only active account-days (assumption: up to 40,000,000)",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "A row is produced for every (account, as_of_date) that detection evaluates, including days without activity; an older row is NEVER carried forward, because its time windows would be out of date.",
+    "Uses only data up to and including as_of_date.",
+    "A late or reversed payment dated D recalculates every as_of_date from D to D plus the longest window (90 days)."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "customer_features_daily",
+   "group": "features",
+   "grain": "behaviour of one customer across all their accounts, as of one day",
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Customer"
+    },
+    {
+     "name": "as_of_date",
+     "type": "DATE",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Point in time"
+    },
+    {
+     "name": "feature_set_version",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Feature definitions"
+    },
+    {
+     "name": "active_account_count",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Accounts with activity"
+    },
+    {
+     "name": "near_threshold_cash_count_90d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Across all accounts"
+    },
+    {
+     "name": "inflow_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Money in"
+    },
+    {
+     "name": "outflow_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Money out"
+    },
+    {
+     "name": "own_account_transfer_usd_30d",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Moved between their own accounts"
+    },
+    {
+     "name": "shared_device_customer_count_30d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Other customers seen on the same devices"
+    },
+    {
+     "name": "cash_vs_business_expected_ratio",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "For businesses: cash against expectation"
+    },
+    {
+     "name": "window_complete",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Whole window covered"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [
+    "customer_id",
+    "as_of_date"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "only active customer-days",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "The same three rules as account_features_daily."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "network_edge_daily",
+   "group": "network",
+   "grain": "one link between two things on one day",
+   "columns": [
+    {
+     "name": "edge_date",
+     "type": "DATE",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Day"
+    },
+    {
+     "name": "edge_type",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "PAYMENT, SHARED_DEVICE, SHARED_ADDRESS, OWNERSHIP or WALLET_TRANSFER"
+    },
+    {
+     "name": "source_node_type",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "ACCOUNT, CUSTOMER, BUSINESS, COUNTERPARTY or WALLET"
+    },
+    {
+     "name": "source_node_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start of the link"
+    },
+    {
+     "name": "target_node_type",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Same kinds"
+    },
+    {
+     "name": "target_node_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End of the link"
+    },
+    {
+     "name": "event_count",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "How many events"
+    },
+    {
+     "name": "total_amount_usd",
+     "type": "DECIMAL(18,2)",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Money moved, for payment links"
+    }
+   ],
+   "checks": [
+    "edge_type IN ('PAYMENT','SHARED_DEVICE','SHARED_ADDRESS','OWNERSHIP','WALLET_TRANSFER')",
+    "source_node_type IN ('ACCOUNT','CUSTOMER','BUSINESS','COUNTERPARTY','WALLET')",
+    "target_node_type IN ('ACCOUNT','CUSTOMER','BUSINESS','COUNTERPARTY','WALLET')",
+    "event_count > 0"
+   ],
+   "cluster_by": [
+    "source_node_id",
+    "edge_date"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "up to about 25,000,000 (assumption)",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Both node ids exist in the tables named by their node types."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "risk_score",
+   "group": "risk",
+   "grain": "one explainable score for one transaction, account or customer at one time",
+   "columns": [
+    {
+     "name": "score_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "subject_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "TRANSACTION, ACCOUNT or CUSTOMER"
+    },
+    {
+     "name": "subject_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which one (checked by the pipeline, because the target table depends on subject_type)"
+    },
+    {
+     "name": "as_of_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Point in time"
+    },
+    {
+     "name": "score",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "0 to 100"
+    },
+    {
+     "name": "tier",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "LOW, MEDIUM or HIGH"
+    },
+    {
+     "name": "reasons",
+     "type": "ARRAY<STRUCT<code:STRING,text:STRING,points:INT>>",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Why"
+    },
+    {
+     "name": "scoring_version",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rule or model version"
+    },
+    {
+     "name": "inputs_complete",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "False if any input was missing or cut off"
+    },
+    {
+     "name": "incomplete_reasons",
+     "type": "ARRAY<STRING>",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What was missing"
+    },
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run that produced it"
+    }
+   ],
+   "checks": [
+    "score BETWEEN 0 AND 100",
+    "tier IN ('LOW','MEDIUM','HIGH')",
+    "subject_type IN ('TRANSACTION','ACCOUNT','CUSTOMER')",
+    "inputs_complete OR size(incomplete_reasons) > 0"
+   ],
+   "cluster_by": [
+    "subject_id",
+    "as_of_ts"
+   ],
+   "unique": [
+    [
+     "subject_type",
+     "subject_id",
+     "as_of_ts",
+     "scoring_version"
+    ]
+   ],
+   "rows_at_full_scale": "depends on scoring frequency",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "subject_id exists in the table named by subject_type."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "typology_result",
+   "group": "detection",
+   "grain": "one detector finding for one subject and time window",
+   "columns": [
+    {
+     "name": "result_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "typology_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.typology_catalog.typology_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Pattern the detector looks for"
+    },
+    {
+     "name": "subject_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "ACCOUNT, CUSTOMER, BUSINESS or NETWORK"
+    },
+    {
+     "name": "subject_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which one (checked by the pipeline)"
+    },
+    {
+     "name": "window_start",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start of the period examined"
+    },
+    {
+     "name": "window_end",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End of the period examined"
+    },
+    {
+     "name": "signal_strength",
+     "type": "DECIMAL(5,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "0 to 100"
+    },
+    {
+     "name": "detector_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Detector"
+    },
+    {
+     "name": "detector_version",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Version"
+    },
+    {
+     "name": "explanation",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Plain-language reason"
+    },
+    {
+     "name": "inputs_complete",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "False if a search was cut off or a source was missing"
+    },
+    {
+     "name": "incomplete_reasons",
+     "type": "ARRAY<STRING>",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What was missing"
+    },
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    },
+    {
+     "name": "created_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When"
+    }
+   ],
+   "checks": [
+    "subject_type IN ('ACCOUNT','CUSTOMER','BUSINESS','NETWORK')",
+    "window_end >= window_start",
+    "signal_strength BETWEEN 0 AND 100",
+    "inputs_complete OR size(incomplete_reasons) > 0"
+   ],
+   "cluster_by": [],
+   "unique": [
+    [
+     "typology_code",
+     "subject_type",
+     "subject_id",
+     "window_start",
+     "window_end",
+     "detector_version"
+    ]
+   ],
+   "rows_at_full_scale": "output of detection",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "subject_id exists in the table named by subject_type."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "typology_evidence",
+   "group": "detection",
+   "grain": "one record supporting one finding",
+   "columns": [
+    {
+     "name": "result_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "gold.typology_result.result_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Finding"
+    },
+    {
+     "name": "evidence_type",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "TRANSACTION, SESSION, INVOICE, SHIPMENT, CRYPTO_EVENT or WATCHLIST"
+    },
+    {
+     "name": "evidence_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "The record (checked by the pipeline)"
+    },
+    {
+     "name": "evidence_role",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What part it plays"
+    }
+   ],
+   "checks": [
+    "evidence_type IN ('TRANSACTION','SESSION','INVOICE','SHIPMENT','CRYPTO_EVENT','WATCHLIST')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "several per finding",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "evidence_id exists in the table named by evidence_type."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "screening_match",
+   "group": "watchlist",
+   "grain": "one possible match against the made-up list",
+   "columns": [
+    {
+     "name": "match_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "watchlist_entry_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.watchlist_entry.watchlist_entry_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "List entry"
+    },
+    {
+     "name": "subject_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "CUSTOMER, BUSINESS, COUNTERPARTY or WALLET"
+    },
+    {
+     "name": "subject_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which one (checked by the pipeline)"
+    },
+    {
+     "name": "match_score",
+     "type": "DECIMAL(5,2)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "How close"
+    },
+    {
+     "name": "match_basis",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What matched"
+    },
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    }
+   ],
+   "checks": [
+    "subject_type IN ('CUSTOMER','BUSINESS','COUNTERPARTY','WALLET')",
+    "match_score BETWEEN 0 AND 100"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "output of screening",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "subject_id exists in the table named by subject_type."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "alert",
+   "group": "alerts",
+   "grain": "one detection fact sent to people; its working status lives in the case system",
+   "columns": [
+    {
+     "name": "alert_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "alert_key",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": true,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Repeatable key from subject, typology, window and detector version; stops duplicates"
+    },
+    {
+     "name": "typology_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.typology_catalog.typology_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Main pattern"
+    },
+    {
+     "name": "primary_customer_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Main subject"
+    },
+    {
+     "name": "primary_account_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "silver.account.account_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Main account"
+    },
+    {
+     "name": "window_start",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start"
+    },
+    {
+     "name": "window_end",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End"
+    },
+    {
+     "name": "priority",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "1 (highest) to 4"
+    },
+    {
+     "name": "risk_score",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Score when raised"
+    },
+    {
+     "name": "priority_rule_version",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "How priority was decided"
+    },
+    {
+     "name": "inputs_complete",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Carried from the findings"
+    },
+    {
+     "name": "incomplete_reasons",
+     "type": "ARRAY<STRING>",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What was missing"
+    },
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    },
+    {
+     "name": "created_ts",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When raised"
+    }
+   ],
+   "checks": [
+    "inputs_complete OR size(incomplete_reasons) > 0",
+    "priority BETWEEN 1 AND 4",
+    "risk_score BETWEEN 0 AND 100",
+    "window_end >= window_start"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "output; capacity to be set in Phase 7",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": [
+    "Every alert has at least one row in alert_result."
+   ]
+  },
+  {
+   "schema": "gold",
+   "name": "alert_result",
+   "group": "alerts",
+   "grain": "findings behind an alert (several can be merged into one)",
+   "columns": [
+    {
+     "name": "alert_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "gold.alert.alert_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Alert"
+    },
+    {
+     "name": "result_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "gold.typology_result.result_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Finding"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "gold",
+   "name": "alert_transaction",
+   "group": "alerts",
+   "grain": "payments behind an alert",
+   "columns": [
+    {
+     "name": "alert_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "gold.alert.alert_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Alert"
+    },
+    {
+     "name": "transaction_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.payment_transaction.transaction_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Payment"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "gold",
+   "name": "customer_risk_profile",
+   "group": "risk",
+   "grain": "latest combined view of one customer on one day",
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.customer.customer_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Customer"
+    },
+    {
+     "name": "as_of_date",
+     "type": "DATE",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Day"
+    },
+    {
+     "name": "overall_risk_score",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "0 to 100"
+    },
+    {
+     "name": "overall_tier",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "LOW, MEDIUM or HIGH"
+    },
+    {
+     "name": "kyc_risk_rating",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "From KYC at that date"
+    },
+    {
+     "name": "behaviour_risk_score",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "From activity"
+    },
+    {
+     "name": "alerts_last_90d",
+     "type": "INT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Alerts raised"
+    },
+    {
+     "name": "inputs_complete",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "False if anything was missing"
+    },
+    {
+     "name": "incomplete_reasons",
+     "type": "ARRAY<STRING>",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What was missing"
+    },
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    }
+   ],
+   "checks": [
+    "inputs_complete OR size(incomplete_reasons) > 0",
+    "overall_risk_score BETWEEN 0 AND 100",
+    "overall_tier IN ('LOW','MEDIUM','HIGH')"
+   ],
+   "cluster_by": [
+    "customer_id"
+   ],
+   "unique": [],
+   "rows_at_full_scale": "1,000,000 per kept snapshot day",
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "eval",
+   "name": "scenario",
+   "group": "ground_truth",
+   "grain": "one planted pattern, illicit or an innocent look-alike",
+   "columns": [
+    {
+     "name": "scenario_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "typology_code",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.typology_catalog.typology_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Pattern it is, or resembles"
+    },
+    {
+     "name": "is_illicit",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "True for a laundering scenario; false for an innocent look-alike"
+    },
+    {
+     "name": "variant",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which way of doing it"
+    },
+    {
+     "name": "difficulty",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "EASY, MEDIUM or HARD"
+    },
+    {
+     "name": "data_split",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "DEVELOPMENT or HOLDOUT (holdout is not used to tune detectors)"
+    },
+    {
+     "name": "start_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "First activity"
+    },
+    {
+     "name": "end_date",
+     "type": "DATE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Last activity"
+    },
+    {
+     "name": "generator_version",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Generator code version"
+    },
+    {
+     "name": "random_seed",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Seed that recreates it"
+    }
+   ],
+   "checks": [
+    "data_split IN ('DEVELOPMENT','HOLDOUT')",
+    "difficulty IN ('EASY','MEDIUM','HARD')",
+    "end_date >= start_date"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": "a setting (the share of planted patterns)",
+   "source_feed": null,
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "eval",
+   "name": "scenario_entity",
+   "group": "ground_truth",
+   "grain": "one entity's part in a scenario",
+   "columns": [
+    {
+     "name": "scenario_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "eval.scenario.scenario_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Scenario"
+    },
+    {
+     "name": "entity_type",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "CUSTOMER, ACCOUNT, BUSINESS, COUNTERPARTY, DEVICE or WALLET"
+    },
+    {
+     "name": "entity_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which one"
+    },
+    {
+     "name": "entity_role",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Part played: SUBJECT, CONTROLLER, SOURCE, CONDUCTOR, PASS_THROUGH, COLLECTOR, DESTINATION, FACILITATOR, SHARED_RESOURCE or SCREENED_PARTY"
+    }
+   ],
+   "checks": [
+    "entity_type IN ('CUSTOMER','ACCOUNT','BUSINESS','COUNTERPARTY','DEVICE','WALLET')",
+    "entity_role IN ('SUBJECT','CONTROLLER','SOURCE','CONDUCTOR','PASS_THROUGH','COLLECTOR','DESTINATION','FACILITATOR','SHARED_RESOURCE','SCREENED_PARTY')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": [
+    "entity_id exists in the table named by entity_type."
+   ]
+  },
+  {
+   "schema": "eval",
+   "name": "scenario_record",
+   "group": "ground_truth",
+   "grain": "one event that belongs to a scenario",
+   "columns": [
+    {
+     "name": "scenario_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "eval.scenario.scenario_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Scenario"
+    },
+    {
+     "name": "record_type",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "TRANSACTION, SESSION, INVOICE, SHIPMENT or CRYPTO_EVENT"
+    },
+    {
+     "name": "record_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which one"
+    },
+    {
+     "name": "step_role",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Step in the pattern"
+    }
+   ],
+   "checks": [
+    "record_type IN ('TRANSACTION','SESSION','INVOICE','SHIPMENT','CRYPTO_EVENT')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": [
+    "record_id exists in the table named by record_type."
+   ]
+  },
+  {
+   "schema": "eval",
+   "name": "detection_metric",
+   "group": "ground_truth",
+   "grain": "one measured quality number",
+   "columns": [
+    {
+     "name": "eval_run_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Evaluation run"
+    },
+    {
+     "name": "detector_version",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Detector or pipeline version"
+    },
+    {
+     "name": "typology_code",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "silver.typology_catalog.typology_code",
+     "pii": null,
+     "untrusted": false,
+     "description": "Pattern"
+    },
+    {
+     "name": "data_split",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "DEVELOPMENT or HOLDOUT"
+    },
+    {
+     "name": "unit_level",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "SCENARIO, CUSTOMER, ACCOUNT or TRANSACTION"
+    },
+    {
+     "name": "true_positives",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Correctly found"
+    },
+    {
+     "name": "false_positives",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Flagged but innocent"
+    },
+    {
+     "name": "false_negatives",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Missed"
+    },
+    {
+     "name": "precision",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Share of flags that were right"
+    },
+    {
+     "name": "recall",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Share of cases found"
+    },
+    {
+     "name": "measured_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When"
+    }
+   ],
+   "checks": [
+    "data_split IN ('DEVELOPMENT','HOLDOUT')",
+    "unit_level IN ('SCENARIO','CUSTOMER','ACCOUNT','TRANSACTION')",
+    "precision IS NULL OR precision BETWEEN 0 AND 1",
+    "recall IS NULL OR recall BETWEEN 0 AND 1"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "eval",
+   "name": "leakage_check",
+   "group": "ground_truth",
+   "grain": "one test that data does not give away the answer",
+   "columns": [
+    {
+     "name": "check_run_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    },
+    {
+     "name": "check_name",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which test"
+    },
+    {
+     "name": "feature_name",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Field or simple rule tested"
+    },
+    {
+     "name": "metric_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What was measured"
+    },
+    {
+     "name": "metric_value",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Result"
+    },
+    {
+     "name": "max_allowed",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Limit"
+    },
+    {
+     "name": "passed",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Within the limit"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": true,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "monitoring",
+   "name": "ingest_batch",
+   "group": "monitoring",
+   "grain": "one load of one feed",
+   "columns": [
+    {
+     "name": "batch_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "feed_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Feed"
+    },
+    {
+     "name": "source_system",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Origin"
+    },
+    {
+     "name": "source_uri",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Folder or file location"
+    },
+    {
+     "name": "rows_received",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rows in the input"
+    },
+    {
+     "name": "rows_loaded",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rows stored in Bronze"
+    },
+    {
+     "name": "rows_quarantined",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rows rejected later in Silver"
+    },
+    {
+     "name": "started_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start"
+    },
+    {
+     "name": "finished_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End"
+    },
+    {
+     "name": "batch_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "RUNNING, SUCCEEDED or FAILED"
+    }
+   ],
+   "checks": [
+    "rows_received >= 0",
+    "rows_loaded >= 0",
+    "batch_status IN ('RUNNING','SUCCEEDED','FAILED')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "monitoring",
+   "name": "pipeline_run",
+   "group": "monitoring",
+   "grain": "one run of one processing step",
+   "columns": [
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "pipeline_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Step"
+    },
+    {
+     "name": "layer",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "GENERATION, BRONZE, SILVER, GOLD, DETECTION or ALERTING"
+    },
+    {
+     "name": "code_version",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Git commit that ran"
+    },
+    {
+     "name": "config_hash",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Fingerprint of the settings"
+    },
+    {
+     "name": "started_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Start"
+    },
+    {
+     "name": "finished_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "End"
+    },
+    {
+     "name": "run_status",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "RUNNING, SUCCEEDED, FAILED or PARTIAL"
+    },
+    {
+     "name": "rows_in",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rows read"
+    },
+    {
+     "name": "rows_out",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rows written"
+    }
+   ],
+   "checks": [
+    "layer IN ('GENERATION','BRONZE','SILVER','GOLD','DETECTION','ALERTING')",
+    "run_status IN ('RUNNING','SUCCEEDED','FAILED','PARTIAL')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "monitoring",
+   "name": "data_quality_result",
+   "group": "monitoring",
+   "grain": "one quality rule's result in one run",
+   "columns": [
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    },
+    {
+     "name": "table_name",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Table checked"
+    },
+    {
+     "name": "rule_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Rule"
+    },
+    {
+     "name": "severity",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "BLOCK or WARN"
+    },
+    {
+     "name": "rows_checked",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Checked"
+    },
+    {
+     "name": "rows_failed",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Failed"
+    },
+    {
+     "name": "passed",
+     "type": "BOOLEAN",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Result"
+    }
+   ],
+   "checks": [
+    "severity IN ('BLOCK','WARN')",
+    "rows_failed <= rows_checked"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "monitoring",
+   "name": "completeness_gap",
+   "group": "monitoring",
+   "grain": "something a detector could not finish checking",
+   "columns": [
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    },
+    {
+     "name": "detector_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Detector"
+    },
+    {
+     "name": "gap_reason",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "SOURCE_FAILED, HOP_LIMIT, NODE_LIMIT, ROW_LIMIT, DATA_WINDOW_SHORT or MISSING_REFERENCE"
+    },
+    {
+     "name": "subjects_affected",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "How many"
+    }
+   ],
+   "checks": [
+    "gap_reason IN ('SOURCE_FAILED','HOP_LIMIT','NODE_LIMIT','ROW_LIMIT','DATA_WINDOW_SHORT','MISSING_REFERENCE')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "monitoring",
+   "name": "latency_measure",
+   "group": "monitoring",
+   "grain": "measured delay for one stage of one run",
+   "columns": [
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Run"
+    },
+    {
+     "name": "stage",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Stage"
+    },
+    {
+     "name": "measured_from",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "EVENT_TIME or INGEST_TIME"
+    },
+    {
+     "name": "record_count",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Records measured"
+    },
+    {
+     "name": "p50_seconds",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Middle delay"
+    },
+    {
+     "name": "p95_seconds",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "95th percentile"
+    },
+    {
+     "name": "max_seconds",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Worst"
+    }
+   ],
+   "checks": [
+    "measured_from IN ('EVENT_TIME','INGEST_TIME')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "monitoring",
+   "name": "model_usage",
+   "group": "monitoring",
+   "grain": "one language-model call",
+   "columns": [
+    {
+     "name": "usage_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "run_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": "monitoring.pipeline_run.run_id",
+     "pii": null,
+     "untrusted": false,
+     "description": "Pipeline run, if any"
+    },
+    {
+     "name": "case_ref",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Case in the case system, if any"
+    },
+    {
+     "name": "step_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Which agent or step"
+    },
+    {
+     "name": "provider",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Provider"
+    },
+    {
+     "name": "model",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Model"
+    },
+    {
+     "name": "input_tokens",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Tokens sent"
+    },
+    {
+     "name": "output_tokens",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Tokens returned"
+    },
+    {
+     "name": "estimated_cost_usd",
+     "type": "DECIMAL(12,6)",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Estimate from listed prices"
+    },
+    {
+     "name": "duration_seconds",
+     "type": "DOUBLE",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Time taken"
+    },
+    {
+     "name": "called_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When"
+    }
+   ],
+   "checks": [],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": false,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "audit",
+   "name": "platform_event",
+   "group": "audit",
+   "grain": "one thing that happened, never changed afterwards",
+   "columns": [
+    {
+     "name": "event_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "stream_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "The chain it belongs to (for example one alert)"
+    },
+    {
+     "name": "sequence_number",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Position in the chain, from 1"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What happened"
+    },
+    {
+     "name": "actor_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Who or what"
+    },
+    {
+     "name": "actor_type",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "PERSON, SERVICE or AGENT"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When"
+    },
+    {
+     "name": "details_json",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Facts, without personal data or secrets"
+    },
+    {
+     "name": "previous_hash",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Fingerprint of the event before"
+    },
+    {
+     "name": "event_hash",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Fingerprint of this event"
+    }
+   ],
+   "checks": [
+    "sequence_number >= 1",
+    "actor_type IN ('PERSON','SERVICE','AGENT')"
+   ],
+   "cluster_by": [],
+   "unique": [
+    [
+     "stream_id",
+     "sequence_number"
+    ]
+   ],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": true,
+   "pipeline_rules": []
+  },
+  {
+   "schema": "audit",
+   "name": "tool_access_log",
+   "group": "audit",
+   "grain": "one tool request by a person or agent",
+   "columns": [
+    {
+     "name": "access_id",
+     "type": "STRING",
+     "pk": true,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Id"
+    },
+    {
+     "name": "requested_at",
+     "type": "TIMESTAMP",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "When"
+    },
+    {
+     "name": "actor_id",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Who or what"
+    },
+    {
+     "name": "tool_name",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Tool"
+    },
+    {
+     "name": "case_ref",
+     "type": "STRING",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "Case it served"
+    },
+    {
+     "name": "parameters_json",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "What was asked, without secrets"
+    },
+    {
+     "name": "decision",
+     "type": "STRING",
+     "pk": false,
+     "nullable": false,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "ALLOWED or DENIED"
+    },
+    {
+     "name": "rows_returned",
+     "type": "BIGINT",
+     "pk": false,
+     "nullable": true,
+     "unique": false,
+     "fk": null,
+     "pii": null,
+     "untrusted": false,
+     "description": "How much came back"
+    }
+   ],
+   "checks": [
+    "decision IN ('ALLOWED','DENIED')"
+   ],
+   "cluster_by": [],
+   "unique": [],
+   "rows_at_full_scale": null,
+   "source_feed": null,
+   "restricted": false,
+   "append_only": true,
+   "pipeline_rules": []
+  }
+ ],
+ "typology_coverage": [
+  {
+   "code": "STRUCTURING",
+   "name": "Structuring and smurfing",
+   "visibility": "good",
+   "needs": [
+    "silver.payment_transaction.amount_usd",
+    "silver.payment_transaction.location_id",
+    "silver.payment_transaction.conductor_token",
+    "silver.account_holder.customer_id",
+    "gold.account_features_daily.distinct_cash_conductors_30d",
+    "gold.customer_features_daily.near_threshold_cash_count_90d"
+   ],
+   "innocent_look_alikes": "Shops and market traders who deposit cash often, including amounts near the limit"
+  },
+  {
+   "code": "LAYERING",
+   "name": "Layering",
+   "visibility": "good for chains inside the data",
+   "needs": [
+    "silver.payment_transaction.originator_account_id",
+    "silver.payment_transaction.beneficiary_account_id",
+    "silver.payment_transaction.event_ts",
+    "gold.network_edge_daily.edge_type"
+   ],
+   "innocent_look_alikes": "Salary, supplier and family transfer chains; moving one's own savings"
+  },
+  {
+   "code": "MONEY_MULE",
+   "name": "Money mule networks",
+   "visibility": "good",
+   "needs": [
+    "silver.digital_session.device_id",
+    "silver.account.opened_date",
+    "gold.account_features_daily.median_pass_through_hours_30d",
+    "gold.customer_features_daily.shared_device_customer_count_30d"
+   ],
+   "innocent_look_alikes": "Families sharing a device; students who receive and quickly spend money"
+  },
+  {
+   "code": "FUNNEL_ACCOUNT",
+   "name": "Funnel accounts",
+   "visibility": "good",
+   "needs": [
+    "silver.payment_transaction.location_id",
+    "gold.account_features_daily.distinct_senders_30d",
+    "gold.account_features_daily.distinct_cash_locations_30d",
+    "silver.location.region"
+   ],
+   "innocent_look_alikes": "Clubs, landlords and online sellers collecting many small payments"
+  },
+  {
+   "code": "SHELL_COMPANY",
+   "name": "Shell companies",
+   "visibility": "partial",
+   "needs": [
+    "silver.business.employee_count",
+    "silver.business.registered_address_token",
+    "silver.business.incorporation_date",
+    "silver.business_ownership.owner_business_id"
+   ],
+   "innocent_look_alikes": "New start-ups and holding companies with few staff; shared office addresses"
+  },
+  {
+   "code": "TRADE_BASED",
+   "name": "Trade-based laundering",
+   "visibility": "partial: only invoiced trade",
+   "needs": [
+    "silver.trade_invoice.unit_price",
+    "silver.commodity.reference_price_high_usd",
+    "silver.shipment.shipped_quantity",
+    "silver.payment_transaction.invoice_id"
+   ],
+   "innocent_look_alikes": "Real price swings, part shipments, instalment payments"
+  },
+  {
+   "code": "CASH_INTENSIVE",
+   "name": "Cash-intensive business laundering",
+   "visibility": "partial",
+   "needs": [
+    "silver.business.expected_monthly_cash_usd",
+    "silver.business.industry_code",
+    "gold.customer_features_daily.cash_vs_business_expected_ratio"
+   ],
+   "innocent_look_alikes": "Seasonal peaks and growing businesses"
+  },
+  {
+   "code": "CRYPTO_CYCLING",
+   "name": "Cryptocurrency conversion and cycling",
+   "visibility": "partial: only wallets the data knows",
+   "needs": [
+    "silver.crypto_event.event_type",
+    "silver.crypto_event.linked_transaction_id",
+    "silver.crypto_wallet.service_category",
+    "silver.crypto_wallet.owner_customer_id"
+   ],
+   "innocent_look_alikes": "Frequent traders who move between exchanges and own wallets"
+  },
+  {
+   "code": "REAL_ESTATE",
+   "name": "Real estate integration",
+   "visibility": "limited: seen only through payments",
+   "needs": [
+    "silver.counterparty.category_code",
+    "silver.payment_transaction.amount_usd",
+    "silver.kyc_profile.declared_annual_income_usd",
+    "silver.kyc_profile.source_of_funds"
+   ],
+   "innocent_look_alikes": "Genuine house purchases funded by savings, family or a sale"
+  },
+  {
+   "code": "LUXURY_ASSET",
+   "name": "Luxury asset integration",
+   "visibility": "limited: seen only through payments",
+   "needs": [
+    "silver.counterparty.category_code",
+    "silver.payment_transaction.amount_usd",
+    "silver.kyc_profile.expected_monthly_volume_usd"
+   ],
+   "innocent_look_alikes": "Wealthy customers buying cars, jewellery or art"
+  },
+  {
+   "code": "HAWALA",
+   "name": "Hawala and informal value transfer",
+   "visibility": "limited: the informal transfer itself is invisible",
+   "needs": [
+    "silver.counterparty.counterparty_type",
+    "gold.account_features_daily.distinct_recipients_30d",
+    "gold.account_features_daily.cash_in_usd_30d",
+    "gold.network_edge_daily.total_amount_usd"
+   ],
+   "innocent_look_alikes": "Community savings groups and ordinary remittance businesses"
+  },
+  {
+   "code": "SANCTIONS_EVASION",
+   "name": "Sanctions evasion",
+   "visibility": "partial: against a made-up list only",
+   "needs": [
+    "silver.watchlist_entry.listed_name",
+    "gold.screening_match.match_score",
+    "silver.business_ownership.owner_business_id",
+    "silver.country.jurisdiction_risk"
+   ],
+   "innocent_look_alikes": "Common names that look like a listed name; lawful trade with higher-risk countries"
+  }
+ ],
+ "required_entities": {
+  "Customers and KYC": [
+   "silver.customer",
+   "silver_restricted.customer_pii",
+   "silver.kyc_profile"
+  ],
+  "Accounts": [
+   "silver.account",
+   "silver.account_holder"
+  ],
+  "Transactions": [
+   "silver.payment_transaction",
+   "gold.account_activity"
+  ],
+  "Counterparties": [
+   "silver.counterparty",
+   "silver_restricted.counterparty_pii"
+  ],
+  "Businesses": [
+   "silver.business",
+   "silver.business_ownership"
+  ],
+  "Devices and IP addresses": [
+   "silver.device",
+   "silver.ip_address",
+   "silver.digital_session"
+  ],
+  "Locations and branches": [
+   "silver.location",
+   "silver.country"
+  ],
+  "FX rates": [
+   "silver.fx_rate"
+  ],
+  "Trade invoices and shipments": [
+   "silver.trade_invoice",
+   "silver.shipment",
+   "silver.commodity"
+  ],
+  "Crypto wallets and events": [
+   "silver.crypto_wallet",
+   "silver.crypto_event"
+  ],
+  "Alerts": [
+   "silver.alert_history",
+   "silver.alert_history_transaction",
+   "gold.alert",
+   "gold.alert_result",
+   "gold.alert_transaction"
+  ],
+  "Historical investigation cases": [
+   "silver.investigation_case_history",
+   "silver.investigation_case_account"
+  ],
+  "Ground-truth evaluation labels": [
+   "eval.scenario",
+   "eval.scenario_entity",
+   "eval.scenario_record"
+  ]
+ }
+}

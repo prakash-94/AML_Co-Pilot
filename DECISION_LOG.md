@@ -1,0 +1,69 @@
+# DECISION_LOG.md - platform decisions waiting for the owner
+
+**There is one history of decisions: DECISIONS.md** (D-001 to D-036 and D-039 to D-064 decided or recorded; D-037 and D-038 reserved and open; with options, reasons and rejected choices). To avoid two logs that disagree, this file does not copy it. It lists what is still open for the platform. When a decision is made, it is written into DECISIONS.md as the next D- number and removed from here.
+If the owner would rather have this file as the only log, that is the first open decision below (moving the history would need approval).
+
+## Already decided (see DECISIONS.md)
+| ID | Short form |
+|---|---|
+| D-005, D-006, D-002 | Never expose the answer key; an outage is never "all clear"; code checks the model. **Findings 7.3 and 7.4 in IMPLEMENTATION_STATUS.md show gaps in the first two today** |
+| D-030 | Production engineering practices on synthetic data |
+| D-032 | Databricks Free Edition (to be revisited if it cannot support the targets) |
+| D-031, D-033, D-034 | PDF reports and timed trial (not in the new prompt; see P-4) |
+| D-035, D-036 | Work on `production-hardening`; `main` untouched without permission; existing version kept separate |
+
+## Phase 1 proposals, accepted on 2026-11-26 (full text in DECISIONS.md)
+The Phase 2 instruction referred to the approved Phase 1 model; Claude said it would read that as approval, and the owner did not object when approving the build plan.
+The independent review on 2026-11-26 changed the design details but none of the recommended options. D-047 now states its limit honestly: free text can still contain names. **Note for D-049 and D-052: the storage estimate assumes features only for evaluated subjects and dates.**
+| ID | Proposal |
+|---|---|
+| D-039 | Neutral ids |
+| D-040 | Customers, accounts (with holders) and outside parties as separate tables |
+| D-041 | One row per payment, plus a per-account activity table |
+| D-042 | Exact money types, UTC times |
+| D-043 | Pipeline tests keys and links; bad rows go to quarantine |
+| D-044 | Keep history; score 'as of' a date |
+| D-045 | Separate answer key, leakage rules and tests |
+| D-046 | New catalog `aml_platform_dev` with layer schemas (answers P-6) |
+| D-047 | Restricted schema for personal data; no structured name field goes to a model; free text held back until redaction is tested |
+| D-048 | Bronze keeps every value as text, with lineage |
+| D-049 | Clustering, not partitions; process only changes |
+| D-050 | Databricks owns alerts and history; Supabase owns live cases (answers the ownership part of P-7) |
+| D-051 | Map Salesforce's structure; do not copy its records |
+| D-052 | 180 days, uneven activity, grow in four steps |
+
+## Open, from before Phase 1
+P-3 (first scope) was settled by the Phase 2 instruction, which asked for all 12 typologies.
+
+| Ref | Question | Options | Recommendation |
+|---|---|---|---|
+| P-1 | Decision log | (a) Keep DECISIONS.md as the one log, this file as the open list; (b) move all history into DECISION_LOG.md | (a): nothing moves, existing links stay valid |
+| P-2 | Relation to the earlier plan | (a) The new 15-phase roadmap replaces it and absorbs its fixes; (b) finish the old plan first | (a) |
+| P-4 | PDF reports and time saved | (a) Keep, in Phase 12; (b) drop | Owner's choice; (a) if the manager report is still wanted |
+
+## Decided for Phase 2 on 2026-11-26
+D-053 past alerts from a pretend older system; D-054 `GENERATION` run layer; D-055 fixed lists; D-056 new folder `aml_platform/`; D-057 laptop first, pilot P0.
+Made by Claude inside the approved plan, open to change: D-058 plain-Python batches; D-059 Parquet text files with receipts; D-060 checks from the model; D-061 how planted patterns are kept from giving themselves away.
+From the Phase 2 review, also open to change: D-062 files verified before checking; D-063 synthetic-data promises kept apart from Silver rules; D-064 stories also judged on whole accounts, reported and not tuned.
+
+**2026-11-26: the owner accepted the Phase 2 review** ("I accept the review.") with the unfinished work still open. D-062 to D-064 were made during that review and were not discussed one by one. The acceptance does not start the Databricks step, scaling or Phase 3.
+
+## Open now
+| Ref | Question | Recommendation |
+|---|---|---|
+| P2-A | Next step of Phase 2: try the pilot in Databricks? It uses a daily quota shared with other work, and going over it stops all compute in the workspace | The review is accepted and the work is committed locally. Decide on the Databricks step: create the catalog, add the Spark parts, run the pilot once |
+| P2-B | Reduce the remaining clues (payment counts, company share) before any detector is measured? | Not before Phase 6: changing activity volume also changes how realistic the data is |
+| P2-D | Add deliberately broken records (planned in the roadmap) for testing Bronze and Silver? | Yes, as an option that is off by default, before Phase 3 |
+| P2-C | Push this work? It is committed on the owner's computer only ("Commit it on my computer only. Don't push."). The repository is public and the documents describe current weaknesses | Owner's choice; review those documents first |
+
+## Open, needed later
+| Ref | Question | Phase |
+|---|---|---|
+| D-037 | How the new version is kept apart from the live app and data (second deployment target, or local only) | before 2/3 |
+| D-038 | What a cut-off or failed linked-account search does to the result (recommended: with no draft it is `incomplete`; with a draft, a clear notice) | by 6 |
+| P-8 | Second Supabase project or the existing one, and where the case audit history lives | 11 |
+| P-9 | ML or rules only, and how to judge ML fairly | 6 |
+| P-10 | Which agents call a model, and the spending limit | 9 |
+| P-11 | Budget, if Free Edition proves too small; whether Kubernetes is justified | when known, 13 |
+| P-12 | The existing version's two failing jobs: (a) repair them in a separately approved task; (b) pause the weekly canary until it is repaired; (c) leave as is. A deployment replaces the live version, so it needs approval | any time |
+| P-13 | The workspace also holds other projects: are they the owner's, do they stay, and how much of the shared quota may this project use? | before any Databricks run |

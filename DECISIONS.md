@@ -79,6 +79,7 @@ How to read this file
 - Who decided: UNKNOWN
 - Revisit when: UNKNOWN
 - Evidence: `ingestion/sources.py` (`select_safe_columns`), `ingestion/normalize.py` ("defence in depth"), `databricks.yml` (default table is `transactions_safe`), `docs/databricks.md`, `README.md`. Note: the code probes column names with `SELECT * ... LIMIT 0`, which returns no rows.
+- Known gap (found 2026-11-26): hiding the column is not enough. The transactions themselves, the account id letter, KYC review date, risk rating and past cases line up with the expected answers. See C-022.
 
 ## D-006 - A source outage means "incomplete", never "all clear"
 - Date: by 2026-10-11 (exact date UNKNOWN)
@@ -509,7 +510,514 @@ How to read this file
 - Revisit when: the branch is ready to merge.
 - Evidence: owner's answer in the planning session on 2026-11-25; `databricks.yml` (one target, `prod`); `.github/workflows/ci.yml`.
 
+## D-036 - Keep the existing version and the new version separate
+- Date: 2026-11-26
+- Status: Accepted (replaces the "merged into `main` later" part of D-035)
+- The problem: After the new work is tested, should it be merged into `main`?
+- Options considered:
+1. Merge into `main`, then deploy from `main` - good: `main` records what was released and GitHub checks it first / bad: the existing version is replaced
+2. Deploy from the branch, merge after a live check - good: try it live before `main` changes / bad: the live app gets unfinished checks and fixes; `main` is out of date until the merge
+3. Deploy from the branch and never merge - good: fewest steps / bad: a later deploy from `main` could replace the new version; the branches drift apart
+- Decision: In the owner's words, "keep it separate the existing and building the new". `main` stays as the existing version; the new version is built on `production-hardening`. No merge is planned.
+- Why: The owner wants the two kept separate; no further reason was stated.
+- Trade-off we accepted: The two versions will drift apart, and a fix needed in both has to be made twice. Separate branches alone do not separate the live app or the data: how to do that is not decided yet.
+- Who decided: owner
+- Revisit when: the owner wants the new version to replace the existing one.
+- Evidence: owner's message on 2026-11-26.
+- Added by the owner on 2026-11-26: all work is built on the branch; nothing is added to `main` until the owner gives permission.
+
+## Phase 1 (design) - authorized by the owner on 2026-11-26
+The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts the design work; it does not accept the design choices below. D-037 and D-038 are numbers already reserved for open questions (see DECISION_LOG.md).
+
+## D-039 - Neutral identifiers
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Today's account ids reveal the test answer and allow only 100,000 ids per letter.
+- Options considered:
+1. Opaque ids: a type prefix (CUS, ACC, TXN) plus 16 random-looking characters, created from the seed BEFORE any pattern is assigned - good: says nothing about behaviour; repeatable; practically no collisions / bad: long and hard to read; larger tables
+2. Sequential numbers - good: small and readable / bad: creation order can reveal which rows were planted
+3. Keep the ACC-letter format - good: no code changes / bad: keeps giving away the answer; too few ids
+- Decision: option 1.
+- Why: Ids must carry no information about the answer. The type prefix only says what kind of thing it is.
+- Trade-off we accept: Harder to type and remember; `ids.py` and the text checks that expect ACC and TXN patterns must change on the new path.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: A uniqueness test ever fails.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-040 - How customers, accounts and outside parties are modelled
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: One customer needs many accounts, accounts can have several holders, and money moves to parties outside the bank.
+- Options considered:
+1. Separate customer, business and counterparty tables, with an account_holder link table - good: clear keys; many accounts per customer and joint accounts work / bad: a company can appear as business, customer and counterparty, linked by business_id
+2. One 'party' table for every person and company, with subtypes - good: one place for any party / bad: more joins and harder to learn; mixes our customers with strangers
+3. One customer per account, as today - good: simplest / bad: cannot meet the requirement
+- Decision: option 1.
+- Why: It meets the requirement with keys a beginner can follow, and keeps our customers apart from outside parties.
+- Trade-off we accept: Matching the same real outside party across records is not solved by the model.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Resolving identities across parties becomes a requirement.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-041 - The shape of a transaction
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: How is one movement of money stored?
+- Options considered:
+1. One row per movement with a payer side and a receiver side, plus a Gold account_activity table with one row per own-account side - good: no double counting; network links are direct; features stay simple / bad: the data is stored twice, in two shapes
+2. Two ledger rows per transfer (debit and credit) as the main table - good: easy per-account totals / bad: internal transfers are counted twice by mistake; the two rows can disagree
+3. Keep today's account plus optional counterparty shape - good: no change / bad: cannot express who paid whom between two of our accounts
+- Decision: option 1.
+- Why: The source of truth has exactly one row per payment; the per-account view is derived and can be rebuilt.
+- Trade-off we accept: Gold can hold up to twice the rows.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Storage or refresh time of account_activity becomes a problem.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-042 - Money and time types
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Today amounts are floating-point numbers and times are text.
+- Options considered:
+1. DECIMAL for money (DECIMAL(38,18) for crypto amounts), TIMESTAMP in UTC plus a date column, original amount plus US-dollar amount with the rate date - good: exact sums; correct time windows; conversions can be explained / bad: conversion needs an FX rate for every day and currency
+2. Floating-point numbers and text times - good: no conversion work / bad: rounding errors in money; unsafe time comparisons
+3. Whole cents as integers - good: exact / bad: currencies differ in decimal places; harder to read
+- Decision: option 1.
+- Why: Money and time errors would silently break thresholds such as the structuring limit.
+- Trade-off we accept: A payment with no matching FX rate goes to quarantine.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: A source needs more decimal places.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-043 - How keys and relationships are enforced
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Databricks does not enforce primary keys, foreign keys or unique rules; it does enforce NOT NULL and CHECK, and a failing CHECK fails the whole write.
+- Options considered:
+1. Declare the keys, enforce NOT NULL and CHECK as a safety net, and test keys and links in the Silver pipeline BEFORE writing; failing rows go to quarantine; a row whose parent has not arrived yet is retried before quarantine - good: bad rows are visible and counted; one bad row does not stop a batch / bad: quality rules must be written and tested
+2. Rely on the declared keys - good: no extra work / bad: duplicates and broken links would pass unnoticed
+3. Drop bad rows - good: clean tables / bad: money movements would disappear silently
+- Decision: option 1.
+- Why: In AML a silently missing or duplicated payment changes the result.
+- Trade-off we accept: More pipeline code and one more run step.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: The platform starts enforcing keys.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-044 - Keeping history
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: An investigator needs what was known at the time, and detectors must not use later information.
+- Options considered:
+1. Versioned rows with valid_from and valid_to for KYC, ownership and account holders; features and scores are stored 'as of' a date - good: point-in-time answers; prevents using the future / bad: joins must filter by date
+2. Keep only the latest values - good: simple / bad: rewrites the past and can leak later information into testing
+3. Rely on Delta time travel - good: no design work / bad: old versions are removed by clean-up; hard to query by business date
+- Decision: option 1.
+- Why: Point-in-time correctness is needed both for honest evaluation and for explaining an alert.
+- Trade-off we accept: More careful queries.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: A dataset proves to never change.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-045 - Protecting the answer key and testing for leakage
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Phase 0 showed that hiding one column is not enough.
+- Options considered:
+1. A separate eval schema that detection and agent identities cannot use, no link from other tables into it, design rules for the generator, and automatic leakage tests that must pass before data is used - good: isolation can be tested; shortcuts are caught / bad: more generator work; the thresholds need tuning
+2. A hidden column removed by a view, as today - good: little work / bad: did not stop the clues found in Phase 0
+3. Keep answers outside Databricks - good: strong separation / bad: evaluation becomes harder to repeat and audit
+- Decision: option 1.
+- Why: Results are only worth showing if the data cannot give the answer away.
+- Trade-off we accept: The owner is a workspace admin and can still see everything: isolation protects the software identities, not the human admin.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: A leakage test is too strict to be realistic, or a new shortcut is found.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-046 - Catalog and schema layout
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Where do the new tables live without touching the existing version?
+- Options considered:
+1. One new catalog, aml_platform_dev, with schemas landing, bronze, silver, silver_restricted, gold, eval, monitoring, audit - good: fully separate from workspace.aml_copilot; a later environment is another catalog with the same schemas; permissions by schema / bad: needs the right to create a catalog (not tested)
+2. New schemas inside the existing workspace catalog, prefixed aml_ - good: no catalog needed / bad: shares a catalog with the old version; every workspace user already has USE CATALOG on it
+3. One catalog per layer - good: very strong separation / bad: many catalogs; clumsy with environments
+- Decision: option 1.
+- Why: Cleanest separation. Other managed catalogs already exist in the workspace, which suggests creating one is possible, but this has not been tested. If it is not allowed, use option 2.
+- Trade-off we accept: One more thing to set up in Phase 3.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Catalog creation is refused.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-047 - Protecting personal data
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Pipelines and models should see as little personal data as possible.
+- Options considered:
+1. Direct personal data only in a separate silver_restricted schema; matching uses keyed tokens; models get a placeholder instead of a name, and code inserts the name afterwards - good: simple, testable permissions; no structured name field is sent to a model / bad: an extra join for people allowed to see names; free text can still contain names, so it is not sent to a model until a tested redaction step exists, and company names of business customers must be left out of model views
+2. Column masks on the main tables - good: no table split / bad: more conditions on compute and views; harder to test on Free Edition (not verified)
+3. No special protection because the data is synthetic - good: least work / bad: teaches the wrong habit and cannot move to real data
+- Decision: option 1.
+- Why: Permissions are granted per schema and are inherited by its tables, so restricted tables need their own schema.
+- Trade-off we accept: Tokens need a secret key kept in a secret scope. A plain hash is not enough, because phone numbers can be guessed.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Column masks are verified and preferred, or real data is introduced.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-048 - What Bronze looks like
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Bronze must keep the original records, including broken ones.
+- Options considered:
+1. One table per feed with every source column as text, plus batch, source, time, fingerprint and rescued-data columns - good: nothing is lost or converted at load time; bad values can be studied / bad: more storage; types are applied later
+2. Typed Bronze tables - good: smaller; fewer steps / bad: bad values may be dropped or emptied on load
+3. Keep only the raw files - good: least storage / bad: hard to query and trace
+- Decision: option 1.
+- Why: Lineage and malformed-record tracking are requirements.
+- Trade-off we accept: Raw personal data sits in Bronze and landing, so only load and transform identities may read them.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Storage use exceeds the plan.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-049 - Table layout and processing at scale
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: How should about 20 million payments be stored and refreshed?
+- Options considered:
+1. No partitions; liquid clustering on the columns queries filter by; process only new and affected data; hold network links in a daily edge table - good: follows the vendor advice for tables under 1 TB; the layout can change later / bad: clustering support and automatic optimization on Free Edition are not yet verified
+2. Partition by date - good: familiar / bad: the vendor advises against partitioning below 1 TB; many small files
+3. No layout work and full rebuilds - good: simplest / bad: cost and time grow with every run
+- Decision: option 1.
+- Why: The estimated data (tens of gigabytes) is far below 1 TB.
+- Trade-off we accept: Incremental logic is harder to get right than rebuilding; a full rebuild from Bronze must stay possible.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Measured query or refresh times are poor at 1% or 10%.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-050 - Who owns alerts and cases
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: Databricks detects; people work cases in Supabase; some historical cases are analytical data.
+- Options considered:
+1. Databricks holds alerts as unchanging detection facts and the synthetic case history; Supabase owns live status, assignments, comments and decisions; closed cases are copied back to Databricks one way - good: one owner per fact; detection results cannot be edited by case work / bad: a copy step to build and monitor
+2. Everything about alerts and cases in Supabase - good: one operational store / bad: 500 MB free limit; analytics would need constant copying
+3. Everything in Databricks - good: one platform / bad: Databricks tables suit case-by-case editing poorly; contradicts the requested split
+- Decision: option 1.
+- Why: It matches the requested responsibilities and avoids two places that can change the same fact.
+- Trade-off we accept: Dashboards see case status with a delay equal to the copy interval. The existing Supabase table and Delta audit stay untouched.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: The delay is too long, or two-way editing is requested.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-051 - Moving away from Salesforce
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: What is migrated from Salesforce?
+- Options considered:
+1. Map the structure; generate new KYC data in Databricks; do not copy the 2,103 records; leave Salesforce as is for the existing version - good: no leaked clues; nothing destructive / bad: old test accounts cannot be compared one to one
+2. Copy the 2,103 records into the new model - good: reuses data / bad: brings in the answer clues and old ids; only about 1 in 10 accounts has a profile
+3. Keep calling Salesforce from the new platform - good: no migration / bad: 5 MB storage cannot hold the target; contradicts the master prompt
+- Decision: option 1.
+- Why: The records are synthetic and flawed, so their structure is what has value.
+- Trade-off we accept: Two customer data sets exist while both versions run.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: The owner needs the old records inside the platform.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-052 - Data period, mix and scale steps
+- Date: 2026-11-26
+- Status: Accepted (2026-11-26)
+- The problem: The targets give an average of only 10 payments per account, and today 31% of accounts belong to a planted pattern or chain.
+- Options considered:
+1. A 180-day period; very uneven activity (many quiet accounts, some busy); planted patterns a small configurable share, with at least 5 innocent look-alikes for each; grow in steps 0.1%, 1%, 10%, 100% - good: room for 90-day windows and a later test period; more realistic mix / bad: few planted cases at small sizes, so the share must be higher there
+2. 90 days - good: denser activity / bad: no history before a 90-day window; no separate test period
+3. 365 days - good: room for long patterns / bad: very thin activity: about 10 payments per account in a year
+- Decision: option 1.
+- Why: 180 days gives 90 days of history plus 90 days to monitor and test. 20 million payments is about 111,000 a day.
+- Trade-off we accept: Still sparse on average. All numbers are settings and can change.
+- Who decided: owner. Accepted by the owner on 2026-11-26. The Phase 2 instruction said "I approve Phase 2" and "Use the approved Phase 1 architecture"; Claude said it would read this as approving D-039 to D-052, and the owner then approved the build plan without objecting.
+- Revisit when: Detectors need longer history, or the mix looks unrealistic.
+- Evidence: `docs/design/PHASE1_DATA_ARCHITECTURE.md`; design only, nothing built.
+
+## D-053 - Past alerts come from a pretend older monitoring system
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Phase 2 asked for generated alerts, but gold.alert is this platform's own detection output and no feed carried alerts.
+- Options considered:
+1. Two new tables and feeds for alerts raised in the past by a pretend older system, mostly false positives
+2. Fill gold.alert from the generator - bad: pretends detection ran and copies the answers into detection output
+3. No alerts until Phase 7 - bad: misses the requirement
+- Decision: option 1: silver.alert_history and silver.alert_history_transaction. The model is now 53 tables and 25 feeds.
+- Why: It meets the requirement and keeps gold.alert honest.
+- Trade-off we accept: Two more tables to load and check.
+- Who decided: owner ("Yes, add the three items and build it on my computer only. Stop before using Databricks.")
+- Revisit when: Phase 7 defines how new alerts relate to old ones.
+- Evidence: `docs/design/model_spec.py`, `aml_platform/generator/history.py`
+
+## D-054 - Generator runs are recorded as layer GENERATION
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: monitoring.pipeline_run had no value for the generator.
+- Options considered:
+1. Add GENERATION to the allowed layer values
+2. A separate run table - bad: the same facts twice
+- Decision: option 1.
+- Why: One place for every run.
+- Trade-off we accept: The layer list now covers something that is not a pipeline layer.
+- Who decided: owner ("Yes, add the three items and build it on my computer only. Stop before using Databricks.")
+- Revisit when: A scheduler needs more detail.
+- Evidence: `docs/design/model_spec.py`, `aml_platform/generator/writer.py`
+
+## D-055 - Fixed lists for alert and case reasons and for scenario roles
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Phase 1 left both lists open and the generator needs them.
+- Options considered:
+1. Fixed lists with CHECK rules, where reasons are neutral words such as CASH_ACTIVITY and never typology names
+2. Free text - bad: cannot be checked
+3. Use typology names as reasons - bad: history would name the answer
+- Decision: option 1: 8 reasons and 10 roles.
+- Why: Checkable, and history cannot give the answer away.
+- Trade-off we accept: A new reason or role needs a model change.
+- Who decided: owner ("Yes, add the three items and build it on my computer only. Stop before using Databricks.")
+- Revisit when: Phase 11 designs live case management.
+- Evidence: `ALERT_REASONS` and `ENTITY_ROLES` in `docs/design/model_spec.py`
+
+## D-056 - The new platform lives in aml_platform/
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Where the new code goes without disturbing the existing version (D-036).
+- Options considered:
+1. A new top-level folder aml_platform/
+2. Inside aml_copilot/ - bad: that package is copied into the existing web app when it is deployed
+- Decision: option 1.
+- Why: Keeps new and existing separate.
+- Trade-off we accept: Two packages in one repository; the CLAUDE.md rule about where to edit now names both.
+- Who decided: owner ("Yes, add the three items and build it on my computer only. Stop before using Databricks.")
+- Revisit when: The platform replaces the existing version.
+- Evidence: `aml_platform/`, `CLAUDE.md`
+
+## D-057 - Build and run the pilot on the laptop first; no Databricks yet
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Where to build and first run the generator.
+- Options considered:
+1. Laptop first, then Databricks as a separate approved step
+2. Straight in Databricks - bad: uses a daily quota shared with other work while the code is still wrong
+- Decision: option 1. Pilot P0: 1,000 customers, 2,000 accounts, 10,000 payments (half the S0 step of D-052, as the owner asked), with 2 laundering scenarios and 10 look-alikes per typology.
+- Why: Safest, and mistakes are found without using the shared quota.
+- Trade-off we accept: The Phase 2 requirements to use PySpark and Spark SQL, run in Databricks and measure there are NOT met yet.
+- Who decided: owner ("Yes, add the three items and build it on my computer only. Stop before using Databricks.")
+- Revisit when: The owner approves the Databricks step.
+- Evidence: `docs/platform/PHASE2_REPORT.md`
+
+## D-058 - Plain Python, one customer batch at a time
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: How to generate data that is repeatable, bounded in memory and testable.
+- Options considered:
+1. Plain Python that builds one batch of 250 customers at a time, each batch depending only on settings, code and its number
+2. Spark column expressions - good: fast at size / bad: multi-step stories are hard to write; the laptop has no Spark
+3. Python inside Spark mapInPandas - possible later because each batch is independent
+- Decision: option 1.
+- Why: Testable here, memory stays flat, any batch can be rebuilt alone.
+- Trade-off we accept: No Spark code exists yet. Planted patterns stay inside one batch, although normal transfers cross batches. Whether option 3 works on Free Edition is untested.
+- Who decided: Claude, inside the plan the owner approved. The owner can change it.
+- Revisit when: The Databricks step starts, or speed at larger sizes is measured.
+- Evidence: `aml_platform/generator/batches.py`
+
+## D-059 - Parquet text files with a receipt per batch
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Output format and safe restart.
+- Options considered:
+1. Parquet with every column as text, one folder per feed and batch, and a receipt written last holding row counts and fingerprints
+2. JSON lines - good: no extra library / bad: the owner asked for Delta or Parquet
+3. One large file per feed - bad: cannot restart part way
+- Decision: option 1. A folder made with other settings or other code is refused. pyarrow is the one new library.
+- Why: Text keeps values exactly as received (D-048). A batch without a matching receipt is rebuilt.
+- Trade-off we accept: Many small files at pilot size. Any code change means a new output folder.
+- Who decided: Claude, inside the plan the owner approved. The owner can change it.
+- Revisit when: Bronze ingestion is built (Phase 3).
+- Evidence: `aml_platform/generator/writer.py`, `aml_platform/requirements.txt`
+
+## D-060 - Checks take their rules from the approved model
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: How to validate the data without writing the rules twice.
+- Options considered:
+1. Load the files into SQLite and run the model's types, keys, links and CHECK rules as queries, plus pipeline rules written as queries
+2. Hand-written Python checks - bad: a second copy of the rules that can drift
+3. A data-quality library - bad: a new dependency
+- Decision: option 1.
+- Why: One source of truth, and the queries can later move to Spark SQL with small changes.
+- Trade-off we accept: SQLite is not Databricks SQL, and the in-memory load will not work at full size.
+- Who decided: Claude, inside the plan the owner approved. The owner can change it.
+- Revisit when: The checks move to Databricks.
+- Evidence: `aml_platform/quality/`
+
+## D-061 - How planted patterns are kept from giving themselves away
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Phase 0 found the old data's answers visible through other data.
+- Options considered:
+1. Draw laundering and look-alike customers from the same eligible group with the same group size; decide customer facts first; give planted payments the same daily rhythm, cash places and currencies as normal ones
+2. Rely on hiding the answer column only - bad: shown not to work in Phase 0
+- Decision: option 1. Birth date and personal income are measured among people only, because companies have neither. The skew towards companies is reported, not hidden.
+- Why: Facts cannot separate laundering from look-alikes.
+- Trade-off we accept: Known remaining clues: number of payments, share of companies, nothing planted in the first 90 days.
+- Who decided: Claude, inside the plan the owner approved. The owner can change it.
+- Revisit when: Before the S1 size, where the shortcut limits start to block.
+- Evidence: `aml_platform/quality/leakage.py`, `docs/platform/PHASE2_VALIDATION_REPORT.md`
+
+## D-062 - The checker verifies files against receipts before checking
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: It accepted edited and added files and still reported the original fingerprint.
+- Options considered:
+1. Compare every file with its receipt and refuse missing, changed or unlisted files
+2. Recompute only the fingerprint - bad: an added file would still be loaded
+3. Warn and continue - bad: a report about unknown data
+- Decision: option 1.
+- Why: A report must describe the data it names.
+- Trade-off we accept: Catches mistakes, not someone who edits both the files and the receipts.
+- Who decided: Claude, in the review the owner asked for ("fix the mistakes and check it again"). The owner can change it.
+- Revisit when: Data lives in Databricks tables.
+- Evidence: `verify_dataset` in `aml_platform/generator/writer.py`; `tests/test_platform_generator.py`
+
+## D-063 - Promises about the synthetic data are kept apart from Silver rules
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: The review added rules: customers and owners are adults, no payment on a dormant account, no wages from a company without employees.
+- Options considered:
+1. A separate synthetic-data group of checks
+2. Put them with the future Silver pipeline rules - bad: real data can break them, some cases are warning signs, and quarantining those rows would throw evidence away
+3. No rules - bad: the mistakes could return unnoticed
+- Decision: option 1.
+- Why: A cleaning step must not delete what an investigator needs to see.
+- Trade-off we accept: Two groups of rules to understand. All accounts are ACTIVE, so no dormant behaviour is simulated.
+- Who decided: Claude, in the review the owner asked for ("fix the mistakes and check it again"). The owner can change it.
+- Revisit when: Dormant-account reactivation is wanted as a pattern.
+- Evidence: `GENERATOR_QUERIES` in `aml_platform/quality/checks.py`
+
+## D-064 - Stories are also judged on whole accounts, and not tuned to pass
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: '144 of 144' was true only for the payments the answer key lists.
+- Options considered:
+1. Report both views in every validation report
+2. Change stories or indicators until all pass on whole accounts - bad: tunes the data to the author's own checks
+3. Report only the listed view - bad: overstates the evidence
+- Decision: option 1.
+- Why: It states honestly how much the evidence shows.
+- Trade-off we accept: Across 40 seeds, on whole accounts 92% of laundering stories still show (83% with 7 extra days), and a few look-alikes match.
+- Who decided: Claude, in the review the owner asked for ("fix the mistakes and check it again"). The owner can change it.
+- Revisit when: Phase 6 builds real detectors, which must tolerate normal activity.
+- Evidence: `WholeAccountFacts` in `aml_platform/quality/evidence.py`; Phase 2 report section 6
+
+## D-065 - The Phase 2 review is accepted with work still open
+- Date: 2026-11-26
+- Status: Accepted
+- The problem: Phase 2 is only partly done, and the review had to be accepted or sent back.
+- Options considered:
+1. Accept the review and keep the unfinished work listed as open
+2. Wait to accept until the Databricks part is finished
+- Decision: option 1.
+- Why: UNKNOWN (the owner did not say).
+- Trade-off we accept: Phase 2 stays incomplete: no PySpark, nothing run or measured in Databricks, no deliberately broken records, and some stories are not recognised when whole accounts are judged.
+- Who decided: owner ("I accept the review.")
+- Revisit when: The Databricks step is run.
+- Evidence: `docs/platform/PHASE2_REPORT.md` sections 8 and 11.
+
 ## Challenge log
+
+### C-036 - The tests missed planted bugs
+- Date: 2026-11-26 (Phase 2 review)
+- Symptom: With bugs planted in a copy of the code, the tests caught 11 of 15. Unnoticed: rows no longer shuffled, planting changing a customer's risk rating, laundering always taking the first eligible customers, and laundering picking first.
+- Cause: The design rules for fairness had no direct tests; they were only visible through weak statistics.
+- Fix: Direct tests for the first three. The fourth has no effect, because picks are random draws from the eligible group.
+- Lesson: A passing suite says nothing until you have seen it fail for the bug you care about.
+- Related: D-045, D-061
+
+### C-035 - The evidence claim was stronger than the evidence
+- Date: 2026-11-26 (Phase 2 review)
+- Symptom: 144 of 144 stories passed, but only when judged on the payments the answer key lists.
+- Cause: The checker was given exactly the payments that make up each story.
+- Fix: A second, whole-account view is reported. Checks that crashed or assumed the order of payments on wider data were guarded.
+- Lesson: Test with the information the real user of the data would have.
+- Related: D-064
+
+### C-034 - The checker accepted edited files
+- Date: 2026-11-26 (Phase 2 review)
+- Symptom: A changed or added input file passed and the report still showed the original fingerprint. Four kinds of wrong input ended in a crash.
+- Cause: The fingerprint was read from the receipts and never compared with the files; some errors were not caught.
+- Fix: Files are verified first; each wrong input gives a plain message.
+- Lesson: Misuse your own tool before trusting its report.
+- Related: D-062
+
+### C-033 - Common-sense mistakes passed 395 rules
+- Date: 2026-11-26 (Phase 2 review)
+- Symptom: 33 customers joined as children, 12 owners were children, 211 payments were on dormant accounts and 33 wage payments came from companies with no employees.
+- Cause: Dates of birth, ownership dates, account status and payroll were each drawn without looking at the others; the rules came from the data model, which does not say these things.
+- Fix: The facts are now drawn consistently, with four checks for this synthetic data.
+- Lesson: Rules derived from a design only catch what the design says.
+- Related: D-063
+
+### C-032 - Payments carried clues unrelated to laundering
+- Date: 2026-11-26
+- Symptom: Planted payments were made at night 21.5% of the time against 11.4% for others, never used a cash machine (others 36.1%), were never in another currency (others 7.5%) and had round amounts more often.
+- Cause: Planted times were computed differently, planted cash was forced to branches, and only US-dollar customers could be chosen. The customer-level leak tests could not see any of it.
+- Fix: One daily rhythm for every payment, cash places include machines, currency no longer decides who is chosen, and some normal amounts are round. A payment-level table is now in every report, with a test.
+- Lesson: Test every level the data can be read at, not only the level you first thought of.
+- Related: D-045, D-061
+
+### C-031 - The tests and checks were far too slow, then stopped completely
+- Date: 2026-11-26
+- Symptom: A test run did not finish in over 10 minutes.
+- Cause: Copying a SQLite database with unsaved changes waits forever. Separately, joining a customer to payments on either side could not use an index and took about 12 seconds per run.
+- Fix: Save after loading; build a customer-to-payment table once (the shortcut tests went from about 12 s to 0.13 s).
+- Lesson: When something is slow, time each part before guessing.
+- Related: D-060
+
+### C-030 - The checker accepted stories it should have refused
+- Date: 2026-11-26
+- Symptom: A shell-company story still passed after its company was given 50 employees; a real sanctions-evasion story failed.
+- Cause: The thin-company requirement was shown but did not count in the verdict. The checker used only the earliest similar list entry, which was an unrelated name sharing the same company ending.
+- Fix: A laundering verdict now needs the surface signs and every indicator; every similar listing date is tried. Two limits that were looser than the stories (account age, pass-through share) were tightened.
+- Lesson: Prove a check can say no by damaging the data.
+- Related: D-060
+
+### C-029 - Some seeds could not build or built wrong data
+- Date: 2026-11-26
+- Symptom: Of the first 25 other seeds, 1 crashed and 2 produced a money-mule story using accounts that were not new; of 60 seeds, 2 more crashed and 2 had a failing scenario.
+- Cause: Company types and foreign payees were drawn purely by chance, so a batch could have none left; eligibility used a looser meaning of 'new' than the population builder.
+- Fix: Company types and foreign payees are dealt as exact shares per batch; one shared definition of a recent joiner.
+- Lesson: One seed that works proves little; test many.
+- Related: D-058
+
+### C-028 - A leak test was measuring the wrong thing
+- Date: 2026-11-26
+- Symptom: Declared income ranked laundering customers outside the limits in 9 of 25 seeds (average 0.415).
+- Cause: Companies have no personal income and were counted as zero, so the test measured 'company or person'. Companies are about 35% of laundering customers against 20% of all customers.
+- Fix: Birth date and personal income are measured among people only (income average 0.490 over 60 seeds), and the company skew is reported separately.
+- Lesson: Look at what a number actually measures before changing the data to satisfy it.
+- Related: D-045, D-061
+
+### C-027 - A hawala story broke its own timing rule
+- Date: 2026-11-26
+- Symptom: 143 of 144 planted scenarios matched on the first complete run.
+- Cause: The money was sometimes sent abroad slightly more than 3 days after the last payment in (3.03 and 3.27 days).
+- Fix: The send time is now counted from the last payment in.
+- Lesson: Fix the generator, not the check, when the check is right.
+- Related: D-061
+
+### C-026 - The Phase 1 design passed its own checks but had gaps
+- Date: 2026-11-26 (independent review the same day)
+- Symptom: Missing diagram links, missing value rules, payment rules that accepted bad rows, an activity table that could count rejected payments, no way to see several cash depositors, an over-stated promise about names, and a generator kept only in a temporary folder.
+- Cause: The first checks only tested what the designer had already thought of.
+- Fix: All fixed in the design; the definition and its tests moved into the repository (`docs/design/model_spec.py`, `tests/test_data_model.py`). Details: section 12 of the Phase 1 design.
+- Lesson: Review with new questions and examples that should FAIL, and test the checker by damaging the design.
+- Related: D-041, D-043, D-045, D-047, D-049
 
 ### C-001 - Structuring was missed by a short detection window
 - Date: by 2026-10-11 (exact date UNKNOWN)
@@ -689,6 +1197,47 @@ How to read this file
 - Fix: NOT FIXED (this task changes no code). Details are in FLOW.md section 7.
 - Lesson: Update docs in the same task as the code.
 - Related: D-017, D-021
+- Evidence: `README.md`, `service/jobs.py`, `service/audit.py`, `dbx/investigate.py`, `docs/phase0-checklist.md`
+
+### C-021 - A failed linked-account search can end as "no action"
+- Date: 2026-11-26 (found in code review, then reproduced with fake sources in Phase 0)
+- Symptom: Databricks failing during the linked-account search gave `missing_sources` empty and final status `no_action`; only a warning showed the failure.
+- Cause: `expand_network` records a warning and `complete = False`, which nothing reads; `decide_outcome` looks only at `missing_sources`.
+- Fix: NOT FIXED (Phase 0 changes no application code). Decision D-038 is open.
+- Lesson: Test an outage at every query, not only the first one.
+- Related: D-004, D-006
+
+### C-022 - The test answers show through other data
+- Date: 2026-11-26 (Phase 0)
+- Symptom: The data follows each account's expected pattern. Transactions: only structuring and high-risk accounts have cash deposits, all between $7,000 and $10,000; only layering-chain accounts have counterparties; normal accounts have neither. Fields shown to the models: the id letter, one KYC review date per group, risk rating, and the number and outcome of past cases (counts in `IMPLEMENTATION_STATUS.md` section 7.4).
+- Cause: The synthetic data was made with these fields varying by group; the generator for most of it is not in the repository.
+- Fix: NOT FIXED. New data must use neutral ids and fields that do not follow the answer, with a leakage test.
+- Lesson: Check every field and every behaviour the system can see, not only the answer column. Include innocent activity that looks like each pattern. Earlier accuracy scores, including 100% risk tier, are not proof that the detectors work; whether the models used the field clues is not tested.
+- Related: D-005
+
+### C-023 - The Databricks token in .env stopped working
+- Date: 2026-11-26 (Phase 0)
+- Symptom: API calls and SQL both answered "Invalid access token".
+- Cause: UNKNOWN (expired or revoked).
+- Fix: The owner put a new token in `.env` on 2026-11-26; it works.
+- Lesson: Check credentials before planning work that depends on them.
+- Related: D-020
+
+### C-024 - The weekly canary has been failing since 2026-10-26
+- Date: failures 2026-10-26 to 2026-11-16 (job history, read 2026-11-26)
+- Symptom: Every scheduled run in that period failed with `ImportError: cannot import name 'ComplexWarning' from 'numpy.core.numeric'`. The last stored results are from 2026-10-12.
+- Cause: Loading the embedding library imports the platform's `sklearn`, which cannot use the installed `numpy`. Likely trigger: unpinned library ranges (not proven).
+- Fix: NOT FIXED (Phase 0 changes no code or jobs). See P-12 in DECISION_LOG.md.
+- Lesson: Pin library versions and send an alert when a scheduled job fails; a quality check that fails unnoticed checks nothing.
+- Related: D-027, D-017
+
+### C-025 - The investigate job fails at start-up
+- Date: failures 2026-10-26 and 2026-10-27; last success 2026-10-20 (job history, read 2026-11-26)
+- Symptom: `SystemError: Internal error: spark should be initialized with the first notebook command`.
+- Cause: UNKNOWN why it began. The trace shows it fails at the first SQL statement, in `service/delta.py` `spark_sql`.
+- Fix: NOT FIXED. See P-12.
+- Lesson: Tests with a fake Spark cannot catch how the real platform provides Spark.
+- Related: D-018
 - Evidence: `README.md` says 550 tests (actual 577); several code docstrings still mention Cloud Run, Firestore, Cloud Storage or Claude; `docs/phase0-checklist.md` is the Google Cloud checklist; the README cost row compares unlike things.
 
 ## Questions for the owner (every UNKNOWN)

@@ -226,6 +226,9 @@ Weekly check: databricks/jobs/canary.py -> dbx/jobs.py: canary_main -> evaluatio
 - Gemini 3.1 Pro is a preview model. The service principal's secret needs rotating every 90 days.
 - Claude runs need `ANTHROPIC_API_KEY` in the Databricks secret scope. Whether it is there now: UNKNOWN from the repository (the owner can check by starting a Claude run).
 - The reporting tables exist but no dashboard displays them. The audit trail is tamper-evident, not tamper-proof (D-013).
+- **A failed linked-account search can end as `no_action`** (reproduced 2026-11-26 with fake sources, C-021). This contradicts the "never all clear" statements in this file when the failure happens after the first query.
+- **The test answers show through the data**: the transactions themselves, the id letter, KYC review date, risk rating and past cases (C-022). Do not present any earlier accuracy score, including 100% risk tier, as proof of accuracy.
+- **The deployed jobs are failing** (checked 2026-11-26): the weekly canary since 2026-10-26 (library version clash, C-024) and the last two investigate runs (Spark start-up error, C-025). The steps above describe the code, not a working deployment.
 - The 577 tests use fakes for every outside system, so the real systems are checked only by manual runs (`sample_runs/`) and the weekly canary.
 - Documentation that no longer matches the code (C-020):
   - `README.md` says 550 tests (actual 577); its results table compares unlike costs (see DECISIONS.md question 15).
@@ -249,6 +252,49 @@ The work toward production-level practice (D-030) on the branch `production-hard
 - [ ] A small batch has been timed and the one-run-at-a-time rule (D-019) has been reviewed.
 - [ ] The outdated text listed in section 7 is fixed.
 - [ ] The full test suite and lint pass, with no fewer than 577 tests.
+
+## 9. New platform: making the synthetic data (BUILT, runs on a laptop only)
+This is separate from the app in sections 1 to 7 (D-036, D-056). It has never run in Databricks.
+
+```
+settings (seed, sizes)
+   -> batch 0: reference data (countries, places, exchange rates, goods, made-up list)
+   -> batches 1..4, one group of 250 customers at a time:
+        people and accounts  ->  planted patterns  ->  normal activity  ->  past cases and alerts
+                                      |
+                                      +--> answer key (kept in eval/, never in landing/)
+   -> Parquet files + one receipt per batch (written last)
+check: load into SQLite -> quality rules -> answer-key separation -> pattern evidence -> leak tests -> report
+```
+
+A "batch" is one group of customers with everything they did. A "receipt" is a small file listing what the batch wrote.
+
+| Step | Where | What and why |
+|---|---|---|
+| Start | `aml_platform/generator/__main__.py`, `generate` in `writer.py` | `GeneratorConfig.validate` checks the sizes. `prepare_folder` refuses a folder it did not make, or one made with other settings or code |
+| Skip finished work | `valid_receipt` | A batch is skipped only if its receipt matches this code and every file is present and unchanged |
+| Build one batch | `build_batch` in `batches.py` | Needs only settings, code and the batch number |
+| 1. People and things | `build_cell` in `population.py` | Customers, KYC, accounts, companies, outside parties, devices, wallets. Facts are fixed before any pattern exists (D-045) |
+| 2. Planted patterns | `plant` in `scenarios/__init__.py`; `flows.py`, `firms.py`, `assets.py`; `plan` and `Context` in `scenarios/base.py` | 12 typologies. Laundering and look-alike customers come from the same eligible group (D-061). `Context` also fills the answer key |
+| 3. Normal activity | `add_background` in `background.py` | Fills the batch to its exact number of payments. It does not look at the answer key |
+| 4. History | `add_history` in `history.py` | Past cases and old alerts, dated before any planted pattern (D-053) |
+| Record money | `Ledger` in `activity.py` | One place for every payment, so normal and planted ones follow the same rules and daily rhythm |
+| Write | `write_batch` | Shuffled rows, exact columns from the approved model, atomic files, then the receipt (D-059) |
+| Record the run | `_record_run` | One `GENERATION` row per run (D-054) |
+| Check | `run_checks` in `quality/report.py` | First `verify_dataset`; then `loader.load` (a local stand-in for the future Silver step), `checks.run_all`, `leakage.separation`, `evidence.examine`, `leakage.shortcuts` (D-060). `whole_account_view` judges each story again on every payment of its accounts (D-064) |
+
+### What can go wrong -> what happens
+| Problem | What the program does |
+|---|---|
+| Stopped or crashed part way | Run the same command again: finished batches are skipped, the unfinished one is rebuilt |
+| A data file changed or deleted | That batch is rebuilt |
+| Output folder has other files, or other settings or code, or is a file; settings file unreadable | Refuses with a message and writes nothing |
+| Data files edited, added or removed after writing, then checked | `verify_dataset` in `writer.py` refuses and names the files (D-062) |
+| Too few payments for the planted patterns | Stops with a message asking for more |
+| Two copies writing one folder | The second normally stops with a message. Not prevented |
+| Too few eligible customers for a pattern | Stops with `GenerationError` naming the typology |
+| A quality rule, separation check or pattern check fails | The check command reports it and ends with exit code 1 |
+| A shortcut (leak) test outside its limit | Reported; blocks only from 10,000 customers upward |
 
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)
 Every backticked file and function name was checked to exist, and each step's call order was read in the code. All names exist. These statements were wrong or incomplete and are now fixed:

@@ -34,6 +34,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - `aml_copilot/evaluation/` measures the pipeline against known right answers and runs the weekly health check (the "canary").
 - `aml_copilot/service/` the rules around a job (run once, daily limit, final decisions), the audit log, and the Delta table storage.
 - `aml_copilot/dbx/` the Databricks glue: job entry points, review logic, the web page's server and page files (`static/`).
+- `aml_platform/` the NEW platform, kept apart from the existing app (D-056). So far: `generator/` makes the synthetic data and `quality/` checks it. It runs on a laptop only; nothing of it runs in Databricks yet. Its output goes to `local_data/` (ignored by git, because it includes the answer key).
 - `typology_docs/` the written knowledge base: 7 laundering patterns and the SAR writing standard.
 - `databricks/` the job scripts, review notebook, reporting SQL and web-app launcher; `databricks.yml` defines everything deployed.
 - `scripts/` helper commands: deploy, copy secrets, review from a terminal, run the page locally.
@@ -47,6 +48,9 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Run one investigation: `python -m aml_copilot.agents.investigation ACC-H-00000` (needs `.env`).
 - Test: `pytest -q` (no network, no keys needed).
 - Lint: `ruff check aml_copilot tests seed_high_risk_accounts.py` (the same command the CI uses).
+- New platform, make the pilot data (safe to run again after a stop): `python -m aml_platform.generator run --out local_data/pilot_p0`.
+- New platform, check that data and write a report: `python -m aml_platform.generator check --out local_data/pilot_p0`. After any change to the generator or the data model, use a new output folder.
+- Making data larger than the pilot (1,000 customers, 2,000 accounts, 10,000 payments) needs the owner's approval.
 - Rebuild the document index: `python -m aml_copilot.retrieval build`.
 - Measure quality (spends money unless you omit `--yes`): `python -m aml_copilot.evaluation run --yes --cap 3`.
 - Deploy to Databricks: `python scripts/dbx_deploy.py validate` then `deploy`; start the page with `run copilot`; run one account with `run investigate --params account_id=ACC-H-00000`.
@@ -55,6 +59,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Accounts to try: `ACC-H-00000` (both patterns, high), `ACC-L-*` (layering), `ACC-S-*` (structuring), `ACC-N-*` (normal, ends as no action).
 
 ## Hard rules (never break)
+- Do all new work on the branch `production-hardening`. Never commit, merge or push to `main` unless the owner gives permission for it. Check the current branch before every commit (D-036).
 - Never put passwords, keys or tokens in any file or chat. Never print or open the values in `.env`.
 - Never read or show the hidden `ground_truth_label` column to any agent (D-005).
 - Never let a missing data source look like "all clear": it must end as `incomplete` (D-006).
@@ -62,7 +67,8 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Never store or return raw transaction rows in a result; `InvestigationResult` has no field for them (`service/models.py`).
 - Never file or send anything to a regulator; an approval only means "approved as a draft for manual filing".
 - Validate every account id with `validate_account_id` before it reaches SQL or SOQL (`ids.py`).
-- Edit code only in `aml_copilot/`. `databricks/app/aml_copilot/` is a build copy, ignored by git (`scripts/build_app.py`).
+- Edit the existing app's code only in `aml_copilot/` and the new platform's code only in `aml_platform/` (D-056). `databricks/app/aml_copilot/` is a build copy, ignored by git (`scripts/build_app.py`).
+- In the new platform, nothing that detection reads may name or point to the answer key (D-045). Never make generated payments depend on whether they are planted, except through the behaviour of the pattern itself (D-061).
 - Databricks job scripts must not call `sys.exit(0)`: Databricks reports it as a failure (C-010).
 - Do not state a measured number you did not measure. Write "Not measured yet".
 
@@ -72,7 +78,8 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - After each run, tell me the total number of tests and how many are new. The count only goes up. If a test is removed, explain why in DECISIONS.md.
 - Tests must not need the internet, real keys or real data. Use fakes.
 - Test command: `pytest -q`
-- Baseline on 2026-11-19 (commit 50c928c): 577 tests, all passing in about 40 seconds; `ruff check` clean. This is the number the count must not go below.
+- Baseline on 2026-11-26 (Phase 2 independent review, branch `production-hardening`): 743 tests, all passing; `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 115 in `tests/test_platform_*.py`.)
+- The data design is defined in `docs/design/model_spec.py`; after changing it run `python docs/design/model_spec.py`, then the tests. This design file lives outside `aml_copilot/` on purpose: it is not application code.
 - A test that touches settings must not leak into the real environment: `tests/test_dbx.py` has an automatic fixture, `private_environment`, for that.
 - To run one test: `pytest tests/test_webapp.py::test_a_request_with_no_identity_is_401 -q`.
 

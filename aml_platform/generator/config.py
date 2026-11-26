@@ -1,0 +1,109 @@
+"""Settings for one generation run. Everything that changes the data is here or in the code, so a run can be repeated."""
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, replace
+from datetime import date, timedelta
+
+GENERATOR_VERSION = "0.1.0"
+
+
+class ConfigError(ValueError):
+    """The settings cannot produce a valid dataset."""
+
+
+@dataclass(frozen=True)
+class GeneratorConfig:
+    """Sizes and random seed of one dataset. The defaults are the Phase 2 pilot ("P0"), see D-057."""
+
+    name: str = "pilot-p0"
+    seed: int = 20261126
+    customers: int = 1000
+    accounts: int = 2000
+    payments: int = 10000
+    customers_per_batch: int = 250
+    counterparties_per_batch: int = 150
+    business_share: float = (
+        0.20  # higher than the 5% assumed at full size, so business patterns have enough candidates
+    )
+    period_start: date = date(2026, 4, 1)
+    period_days: int = 180
+    history_days: int = (
+        90  # past cases and alerts fall here; planted patterns come after it (design rule L5)
+    )
+    illicit_per_typology: int = 2
+    lookalikes_per_illicit: int = 5
+    past_cases: int = 50
+    legacy_alerts: int = 150
+    locations: int = 60
+
+    def validate(self) -> None:
+        """Raise ConfigError when the sizes do not divide into equal batches or cannot work together."""
+        if (
+            self.customers <= 0
+            or self.customers_per_batch <= 0
+            or self.customers % self.customers_per_batch
+        ):
+            raise ConfigError("customers must be a positive multiple of customers_per_batch")
+        if self.accounts < self.customers or (self.accounts - self.customers) % self.batches:
+            raise ConfigError(
+                "accounts must be at least customers, and the extra accounts must split evenly into batches"
+            )
+        if self.payments <= 0 or self.payments % self.batches:
+            raise ConfigError("payments must split evenly into batches")
+        if not 0 < self.history_days < self.period_days - 60:
+            raise ConfigError("history_days must leave at least 60 days for the monitored period")
+        if self.illicit_per_typology < 1 or self.lookalikes_per_illicit < 1:
+            raise ConfigError(
+                "every typology needs at least one illicit scenario and one look-alike"
+            )
+        if self.counterparties_per_batch < 150:
+            raise ConfigError(
+                "counterparties_per_batch must be at least 150 to hold every kind of outside party"
+            )
+        if self.locations < 20:
+            raise ConfigError("locations must be at least 20")
+
+    @property
+    def batches(self) -> int:
+        """Number of customer batches (the reference batch 0 is extra)."""
+        return self.customers // self.customers_per_batch
+
+    @property
+    def extra_accounts_per_batch(self) -> int:
+        """Accounts beyond one per customer, per batch."""
+        return (self.accounts - self.customers) // self.batches
+
+    @property
+    def payments_per_batch(self) -> int:
+        """Payments each batch must contain, exactly."""
+        return self.payments // self.batches
+
+    @property
+    def period_end(self) -> date:
+        """Last day of the data."""
+        return self.period_start + timedelta(days=self.period_days - 1)
+
+    def day(self, offset: int) -> date:
+        """Input: days after the period start (may be negative). Output: the date."""
+        return self.period_start + timedelta(days=offset)
+
+    def share(self, total: int, batch: int) -> int:
+        """Input: a total and a batch number from 1. Output: that batch's part; the parts add up to the total."""
+        base, remainder = divmod(total, self.batches)
+        return base + (1 if batch <= remainder else 0)
+
+    def as_dict(self) -> dict:
+        """Output: the settings as plain values that can be saved as JSON."""
+        return {**asdict(self), "period_start": self.period_start.isoformat()}
+
+    @classmethod
+    def from_dict(cls, values: dict) -> "GeneratorConfig":
+        """Input: the output of as_dict. Output: the same settings."""
+        return replace(
+            cls(), **{**values, "period_start": date.fromisoformat(values["period_start"])}
+        )
+
+    def fingerprint(self) -> str:
+        """Output: a short code that changes when any setting changes."""
+        return hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:16]
