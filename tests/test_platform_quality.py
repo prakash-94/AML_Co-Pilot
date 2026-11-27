@@ -1,5 +1,6 @@
 """The checks on generated data. Most tests damage a copy of the data on purpose and expect the damage to be found."""
 
+import json
 import sqlite3
 
 import pytest
@@ -399,3 +400,44 @@ def test_every_saved_result_points_to_a_recorded_run_and_obeys_the_model(folder,
     ):
         columns = [c["name"] for c in model.tables()[name]["columns"]]
         assert rows and all(list(r) == columns for r in rows), name
+
+
+# ── added by the review of the Databricks part (D-070) ──
+def saved_rows(base, area: str) -> list[dict]:
+    return [r for path in (base / area).glob("*.parquet") for r in writer.read_rows(path)]
+
+
+def test_nothing_about_the_answer_key_is_saved_under_monitoring(tmp_path):
+    """Detection can read monitoring. A review found rows there naming the answer tables and their sizes."""
+    out = tmp_path / "data"
+    writer.generate(GeneratorConfig(), out)
+    assert main(["check", "--out", str(out), "--report", str(tmp_path / "r.md")]) == 0
+    public = saved_rows(out, "monitoring/data_quality_result")
+    private = saved_rows(out, "eval/_results/answer_quality_result")
+    assert public and private
+    assert not [r for r in public if r["table_name"].startswith("eval.")]
+    words = ("scenario", "answer", "illicit", "look_alike", "typolog_cover")
+    assert not [r for r in public if any(w in r["rule_id"] for w in words)]
+    assert {r["table_name"] for r in private} >= {"eval.scenario", "eval.scenario_record", "landing"}
+    # Nothing is lost: the two files together hold every rule exactly once.
+    outcome = run_checks(out)
+    assert len(public) + len(private) == len(outcome.rules) + len(outcome.separation)
+
+
+def test_run_records_under_monitoring_do_not_reveal_the_answer_row_count(tmp_path):
+    """Total rows written minus input rows used to equal the number of answer-key rows."""
+    out = tmp_path / "data"
+    writer.generate(GeneratorConfig(), out)
+    receipts = [json.loads(p.read_text()) for p in (out / "_checkpoints").glob("*.json")]
+    files = [(name, f["rows"]) for r in receipts for name, f in r["files"].items()]
+    input_rows = sum(n for name, n in files if name.startswith("landing/"))
+    assert input_rows < sum(n for _, n in files)
+    runs = saved_rows(out, "monitoring/pipeline_run")
+    assert sum(int(r["rows_out"]) for r in runs) == input_rows
+    assert main(["check", "--out", str(out), "--report", str(tmp_path / "r.md")]) == 0
+    check_run = next(
+        r
+        for r in saved_rows(out, "monitoring/pipeline_run")
+        if r["pipeline_name"] == "synthetic_data_checks"
+    )
+    assert int(check_run["rows_out"]) == len(saved_rows(out, "monitoring/data_quality_result"))

@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md - what really exists
 
-Last update: **Phase 2 independent review, 2026-11-26**, branch `production-hardening`. Phases 0 to 2 work after commit `1cbd113` was saved on the owner's instruction as one **local commit, not pushed**. Sections 2 to 9 describe the **existing system** as assessed in Phase 0 that day (live Databricks included, after the owner replaced the access token). Update this file at the end of every phase.
+Last update: **review of the Databricks part of Phase 2, 2026-11-27**, branch `production-hardening`. Phases 0 to 2 work after commit `1cbd113` is in **local commits, not pushed** (the local pilot, then the Databricks work and its review). **The owner accepted the Databricks review on 2026-11-27.** Sections 2 to 9 describe the **existing system** as assessed in Phase 0 on 2026-11-26 (live Databricks included, after the owner replaced the access token). Update this file at the end of every phase.
 All live checks were read-only. No data, table or setting in a connected system has been changed. The existing application (`aml_copilot/`) is unchanged; new platform code is in `aml_platform/`.
 
 **Status words:** **Verified today** = checked live or by running it on 2026-11-26. **Tests only** = automatic tests with fake systems pass. **Broken** = the most recent real runs failed. **Partly** = some of it exists. **Missing** = not found. **Unverified** = could not be checked.
@@ -10,7 +10,7 @@ All live checks were read-only. No data, table or setting in a connected system 
 |---|---|
 | 0 Assessment | Done, including live Databricks |
 | 1 Data architecture and data model | **Approved** with the Phase 2 instruction (D-039 to D-052), then extended by D-053 to D-055. Design only; no table exists in a connected system |
-| 2 Synthetic data | **Partly done.** The generator, its checks and the pilot work on this computer ([docs/platform/PHASE2_REPORT.md](docs/platform/PHASE2_REPORT.md)). **Not done:** PySpark/Spark SQL, running and measuring in Databricks, creating the catalog and storage. The owner asked to stop before Databricks. **Independently reviewed** (9 findings, fixed or recorded). **Review accepted by the owner on 2026-11-26** with the unfinished work still open. The next step is not decided |
+| 2 Synthetic data | **Partly done.** The generator, its checks and the pilot work on this computer ([docs/platform/PHASE2_REPORT.md](docs/platform/PHASE2_REPORT.md)). **The pilot ran in Databricks** on 2026-11-26 (one failed attempt, then both steps succeeded): same data as the laptop, restart shown, 358 Spark SQL checks passed. **Both parts independently reviewed**; the Databricks review (2026-11-27) found 11 problems, all fixed in code or documents, **812 tests pass** ([docs/platform/PHASE2_DATABRICKS_REPORT.md](docs/platform/PHASE2_DATABRICKS_REPORT.md) section 7). **Open:** the fixed code has not run in Databricks; the live `monitoring` tables still hold facts about the answer key; **as built, too slow for 20 million**; only the pilot size exists; deliberately broken records not built |
 | 3 to 14 | Not started. Each needs the owner's authorization |
 
 **Phase 2 inspection (2026-11-26):** serverless compute only; no platform catalog, designed table or `workspace` volume exists; the right to create a catalog is likely but unproven; the daily quota is shared with other work and has no published number. Corrected: drive C: has about 1.2 TB free, so local generation is a possible fallback.
@@ -33,6 +33,17 @@ All live checks were read-only. No data, table or setting in a connected system 
 | Lint | `ruff check .` and CI's command pass. Many new lines still exceed the 100-character project rule |
 | New tests on GitHub | **Not run** (no pull request) |
 | Databricks, Supabase, Salesforce | **Not connected to during the build or this review.** Nothing measured in Databricks |
+
+### Phase 2 Databricks part: validation after the independent review (2026-11-27)
+| Check | Result |
+|---|---|
+| Live files against the laptop's (read only) | 30,318 rows identical, same order; 98 files match their receipts |
+| Safety probes with a pretend Databricks and Spark | 8 of 8 unsafe before the fixes, 8 of 8 safe after |
+| Answer-key facts under `monitoring` | Found on the laptop and live. Fixed in code; **live tables unchanged** |
+| Planted bugs in the fixes | 17 of 17 caught (16 of 17 before one test was strengthened) |
+| Full test suite / lint | 812 passed, 1 warning; 786 before, 26 new, none removed / `ruff check .` passes |
+| New Databricks run | **None.** The fixed code has never run there |
+| Compute used by the three pilot runs (one query after acceptance) | 0.93 DBU of job compute |
 
 **Model now:** 53 tables, 429 columns, 84 foreign keys, 126 CHECK rules, 25 Bronze feeds.
 
@@ -228,9 +239,10 @@ Whether the models used these clues is not tested. **No earlier accuracy figure 
 | Random ids give no ordering, so lookups by id alone may scan many files; the whole-table uniqueness test grows with the table | Measure at S1 and S2 |
 | Daily features for quiet days could reach about 180 million rows if every account were scored daily | Phase 7 chooses which subjects are evaluated |
 | Network search around very busy parties can grow very fast | Hop and node limits that are recorded; measure in Phase 6 and 7 |
-| Free Edition quota, shared with other projects | Unmeasured; check before Phase 2 uses Databricks (P-13) |
+| Free Edition quota, shared with other projects and the old app's daily 07:00 UTC job | The three pilot runs used 0.93 DBU of job compute; the quota's size is unpublished. Confirm before every run (P-13) |
 | The pilot's answer key sits in a local folder next to the input files | Ignored by git; access rules can only be tested once Databricks identities exist (Phase 3) |
-| The local checker's protected values are plain fingerprints and it holds all data in memory | A stand-in only; keyed tokens and Spark SQL are needed in Databricks |
+| The full checker's protected values are plain fingerprints and it holds all data in memory | A stand-in only. Core checks also run in Spark SQL; keyed tokens and the other checks are still needed |
+| The pilot's live `monitoring` tables hold facts about the answer key (D-070) | Decided (D-073): that catalog is left unused and never given to detection or agent identities |
 | Synthetic data still carries clues: payment counts, share of companies, no planted story in the first 90 days | Reported in every validation report; decide before measuring any detector |
 - The current data cannot be rebuilt from the repository.
 - Least privilege is not met: Salesforce System Administrator, Supabase `postgres`, and a Databricks admin token on this computer.

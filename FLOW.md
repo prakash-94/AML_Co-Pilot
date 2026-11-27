@@ -254,7 +254,7 @@ The work toward production-level practice (D-030) on the branch `production-hard
 - [ ] The full test suite and lint pass, with no fewer than 577 tests.
 
 ## 9. New platform: making the synthetic data (BUILT, runs on a laptop only)
-This is separate from the app in sections 1 to 7 (D-036, D-056). It has never run in Databricks.
+This is separate from the app in sections 1 to 7 (D-036, D-056). This section is the run on this computer; the Databricks run is section 10.
 
 ```
 settings (seed, sizes)
@@ -295,6 +295,28 @@ A "batch" is one group of customers with everything they did. A "receipt" is a s
 | Too few eligible customers for a pattern | Stops with `GenerationError` naming the typology |
 | A quality rule, separation check or pattern check fails | The check command reports it and ends with exit code 1 |
 | A shortcut (leak) test outside its limit | Reported; blocks only from 10,000 customers upward |
+
+## 10. Running the pilot in Databricks (RAN, pilot size only)
+The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_platform_cloud.py`). The real run is described in docs/platform/PHASE2_DATABRICKS_REPORT.md.
+
+| Step | Where | What and why |
+|---|---|---|
+| Show | `launch.py` `show` | Prints the upload list and the run request. No network |
+| Start | `main`, `start` in `aml_platform/cloud/launch.py` | Needs `--yes-use-databricks`. `check_allowed` enforces order, limits and blocking outcomes; `expected_fingerprint` reads the laptop's sample; `upload` sends only code and the model; the run is recorded, then one `runs/submit` with retries off (D-069, D-071) |
+| Wait | `wait`, `outcome_of` | Only reads. Never submits again |
+| Judge | `run_output`, `summary_from`, `problems` | The log is read; a failed or missing result is not a success (D-071) |
+| Job | `main`, `run_step` in `aml_platform/cloud/job.py` | `objects.provision` creates or confirms the pilot's own objects, then `writer.generate` with `SparkSink` into two volumes (D-066, D-068). `SparkSink` reads each file back and compares it (D-072). Step `first` stops after 2 batches |
+| Finish | `check_and_report` | `load_answers`, `spark_checks.run` (D-067), `run_checks`, `save_results` (results about the answers stay in the private eval area, D-070), `load_results`, sizes, report in the private volume |
+
+| Problem | What the code does |
+|---|---|
+| A catalog with the same or a similar name that this code did not create | `ProvisionError`; nothing changed |
+| A table left without its CHECK rules | The missing rules are added |
+| Spark writes a different number of rows or a different value | `OutputError`; no receipt is written |
+| Data differs from the laptop's | Reported in the summary; the run still finishes |
+| A failed run | Recorded; not retried. After 3, or one quota error (in the run's message or the task's error), the launcher refuses to start more |
+| The run cannot be followed, or the answer to the start request is lost | Recorded as `unknown` or `submitted`; all further runs refused until looked at |
+| The job ends normally but a check failed or no results came back | Recorded as `checks_failed` or `unverified`, exit code 1; all further runs refused |
 
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)
 Every backticked file and function name was checked to exist, and each step's call order was read in the code. All names exist. These statements were wrong or incomplete and are now fixed:

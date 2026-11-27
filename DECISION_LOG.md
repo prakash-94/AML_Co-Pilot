@@ -1,6 +1,6 @@
 # DECISION_LOG.md - platform decisions waiting for the owner
 
-**There is one history of decisions: DECISIONS.md** (D-001 to D-036 and D-039 to D-064 decided or recorded; D-037 and D-038 reserved and open; with options, reasons and rejected choices). To avoid two logs that disagree, this file does not copy it. It lists what is still open for the platform. When a decision is made, it is written into DECISIONS.md as the next D- number and removed from here.
+**There is one history of decisions: DECISIONS.md** (D-001 to D-036 and D-039 to D-069 decided or recorded; D-037 and D-038 reserved and open; with options, reasons and rejected choices). To avoid two logs that disagree, this file does not copy it. It lists what is still open for the platform. When a decision is made, it is written into DECISIONS.md as the next D- number and removed from here.
 If the owner would rather have this file as the only log, that is the first open decision below (moving the history would need approval).
 
 ## Already decided (see DECISIONS.md)
@@ -48,10 +48,17 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 
 **2026-11-26: the owner accepted the Phase 2 review** ("I accept the review.") with the unfinished work still open. D-062 to D-064 were made during that review and were not discussed one by one. The acceptance does not start the Databricks step, scaling or Phase 3.
 
+**2026-11-27, made during the Databricks review, open to change:** D-070 answer-key facts never saved under `monitoring`; D-071 the start script judges results and blocks after a doubtful run; D-072 the Spark writer reads files back.
+
 ## Open now
 | Ref | Question | Recommendation |
 |---|---|---|
-| P2-A | Next step of Phase 2: try the pilot in Databricks? It uses a daily quota shared with other work, and going over it stops all compute in the workspace | The review is accepted and the work is committed locally. Decide on the Databricks step: create the catalog, add the Spark parts, run the pilot once |
+| P2-F | Accept the Databricks review? | **Done 2026-11-27:** accepted, with the open points still open |
+| P2-G | The old pilot data with facts about the answer key | **Decided:** kept and left unused; the next run starts in a new place (D-073) |
+| P2-H | What did the pilot use? | **Done:** 0.93 DBU of job compute for the three runs |
+| P2-I | Commit the Databricks work and its review? | **Done:** local commit, not pushed |
+| P2-A | Try the pilot in Databricks? | **Done:** it ran on 2026-11-26 and was reviewed on 2026-11-27 |
+| P2-E | The Databricks generator took about 30 s per batch; estimate about 33 hours of writing for 20 million. Which way to make it faster? Options A to D in docs/platform/PHASE2_DATABRICKS_REPORT.md | Measure option A (fewer, larger Spark writes) at pilot size first; no larger data until a plan is approved |
 | P2-B | Reduce the remaining clues (payment counts, company share) before any detector is measured? | Not before Phase 6: changing activity volume also changes how realistic the data is |
 | P2-D | Add deliberately broken records (planned in the roadmap) for testing Bronze and Silver? | Yes, as an option that is off by default, before Phase 3 |
 | P2-C | Push this work? It is committed on the owner's computer only ("Commit it on my computer only. Don't push."). The repository is public and the documents describe current weaknesses | Owner's choice; review those documents first |

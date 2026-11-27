@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from aml_platform import model
 from aml_platform.generator.config import GeneratorConfig
 from aml_platform.quality.loader import Dataset, sql_name
+from aml_platform.quality.sql_rules import table_rule_queries
 
 
 @dataclass(frozen=True)
@@ -36,51 +37,11 @@ def table_rules(data: Dataset) -> list[Result]:
     """Output: results for types, required values, unique keys, links and CHECK rules of every loaded table."""
     results, tables = [], _loaded_tables(data)
     for full, table in tables.items():
-        name = sql_name(full)
-        count = data.one(f"SELECT count(*) FROM {name}")
+        count = data.one(f"SELECT count(*) FROM {sql_name(full)}")
         bad_types = sum(n for (t, _), n in data.type_errors.items() if t == full)
         results.append(Result(full, "valid_types", count, bad_types))
-        for column in table["columns"]:
-            if not column["nullable"]:
-                results.append(
-                    Result(
-                        full,
-                        f"required:{column['name']}",
-                        count,
-                        data.one(f'SELECT count(*) FROM {name} WHERE "{column["name"]}" IS NULL'),
-                    )
-                )
-        keys = [[c["name"] for c in table["columns"] if c["pk"]]]
-        uniques = [[c["name"]] for c in table["columns"] if c["unique"]] + table["unique"]
-        for kind, groups in (("primary_key", keys), ("unique", uniques)):
-            for columns in groups:
-                listed = ", ".join(f'"{c}"' for c in columns)
-                present = " AND ".join(f'"{c}" IS NOT NULL' for c in columns)
-                repeated = data.one(
-                    f"SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM {name} WHERE {present} "
-                    f"GROUP BY {listed} HAVING count(*) > 1)"
-                )
-                results.append(Result(full, f"{kind}:{'+'.join(columns)}", count, repeated))
-        for column in table["columns"]:
-            if column["fk"]:
-                target, key = column["fk"].rsplit(".", 1)
-                if target not in tables:
-                    continue
-                orphans = data.one(
-                    f'SELECT count(*) FROM {name} a WHERE a."{column["name"]}" IS NOT NULL AND NOT EXISTS '
-                    f'(SELECT 1 FROM {sql_name(target)} b WHERE b."{key}" = a."{column["name"]}")'
-                )
-                results.append(Result(full, f"foreign_key:{column['name']}", count, orphans))
-        for number, rule in enumerate(table["checks"], 1):
-            # Like Delta, a row passes only when the rule is TRUE (an unknown result also fails).
-            results.append(
-                Result(
-                    full,
-                    f"check:{number}",
-                    count,
-                    data.one(f"SELECT count(*) FROM {name} WHERE coalesce(({rule}), 0) <> 1"),
-                )
-            )
+        for rule_id, query in table_rule_queries(full, table, tables):
+            results.append(Result(full, rule_id, count, data.one(query)))
     return results
 
 

@@ -12,10 +12,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from pathlib import Path
 
 from aml_platform import model
-from aml_platform.generator.writer import read_rows
+from aml_platform.generator.storage import Layout, read_rows
 
 
 def sql_name(table: str) -> str:
@@ -87,10 +86,12 @@ def convert(text: str | None, kind: str):
     raise ValueError(f"unsupported type {kind}")
 
 
-def read_area(out: Path, area: str) -> dict[str, list[tuple[str, int, dict]]]:
+def read_area(place, area: str) -> dict[str, list[tuple[str, int, dict]]]:
     """Output: name -> (batch folder, row position, row) for every file of an area."""
     found: dict[str, list] = {}
-    for path in sorted((out / area).glob("*/batch=*/*.parquet")):
+    layout = Layout.of(place)
+    root = layout.landing if area == "landing" else layout.private / area
+    for path in sorted(root.glob("*/batch=*/*.parquet")):
         name, batch = path.parts[-3], path.parts[-2]
         found.setdefault(name, []).extend(
             (batch, position, row) for position, row in enumerate(read_rows(path))
@@ -129,9 +130,9 @@ def _derived(table: str, column: str, raw: dict, rates: dict):
     raise ValueError(f"no rule to derive {table}.{column}")
 
 
-def load(out: Path) -> Dataset:
-    """Input: a dataset folder. Output: its tables in SQLite, with every type problem counted."""
-    landing_files = read_area(out, "landing")
+def load(place) -> Dataset:
+    """Input: a dataset folder or Layout. Output: its tables in SQLite, with every type problem counted."""
+    landing_files = read_area(place, "landing")
     data = Dataset(
         db=sqlite3.connect(":memory:"),
         landing={n: [r for _, _, r in rows] for n, rows in landing_files.items()},
@@ -148,7 +149,7 @@ def load(out: Path) -> Dataset:
     rates = {
         (r["rate_date"], r["from_currency"]): r["rate"] for r in data.landing.get("fx_rate", [])
     }
-    answers = {n: [r for _, _, r in rows] for n, rows in read_area(out, "eval").items()}
+    answers = {n: [r for _, _, r in rows] for n, rows in read_area(place, "eval").items()}
     derived = model.spec().DERIVED_COLUMNS
     for full, table in model.tables().items():
         if full.startswith("eval.") and table["name"] in model.ANSWER_TABLES:

@@ -37,7 +37,7 @@ These checks run **on this computer** using SQLite. They are not Databricks resu
 | landing/watchlist_entry | 52 | 14,679 |
 
 Total: 30,318 rows, 1,846,823 bytes of Parquet files.
-Time to build and write all batches: 1.75 s. Time to run these checks: 4.76 s.
+Time to build and write all batches: 3.73 s. Time to run these checks: 4.69 s.
 
 ## 2. Data quality
 399 rules ran; **399 passed, 0 failed**.

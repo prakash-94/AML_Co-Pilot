@@ -6,7 +6,6 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
 from aml_platform.generator import writer
 from aml_platform.generator.config import GeneratorConfig
@@ -74,13 +73,13 @@ def whole_account_view(data: loader.Dataset) -> dict[int, tuple[int, int, int, i
     return view
 
 
-def read_settings(out: Path) -> GeneratorConfig:
+def read_settings(out) -> GeneratorConfig:
     """Input: a dataset folder. Output: the settings it was made with. Raises writer.OutputError for another folder."""
     return GeneratorConfig.from_dict(writer.read_identity(out)["settings"])
 
 
-def run_checks(out: Path) -> Outcome:
-    """Input: a complete dataset folder. Output: all results. Raises FileNotFoundError when a batch is missing."""
+def run_checks(out) -> Outcome:
+    """Input: a complete dataset folder or Layout. Output: all results. Raises FileNotFoundError when a batch is missing."""
     started = time.perf_counter()
     cfg = read_settings(out)
     writer.verify_dataset(out, cfg)
@@ -92,7 +91,7 @@ def run_checks(out: Path) -> Outcome:
         for relative, found in receipt["files"].items():
             key = "/".join(relative.split("/")[:2])
             rows[key] += found["rows"]
-            sizes[key] += (out / relative).stat().st_size
+            sizes[key] += writer.Layout.of(out).path(relative).stat().st_size
     data = loader.load(out)
     return Outcome(
         cfg,
@@ -112,24 +111,36 @@ def run_checks(out: Path) -> Outcome:
     )
 
 
-def save_results(out: Path, outcome: Outcome) -> None:
+def save_results(out, outcome: Outcome, version: str | None = None) -> None:
     """Writes monitoring.data_quality_result and eval.leakage_check rows, and records the check as a run.
 
     Each check adds new files. The run is recorded because every quality result must point to one.
+
+    Results about the answer key are kept in the private eval area, never under monitoring: detection and
+    agent identities can read monitoring, and those rows name the answer tables and give their row counts.
+    That covers the rules on eval tables and the tests that look for answers in the input files (D-070).
     """
     run_id, started = "CHK_" + uuid.uuid4().hex[:16].upper(), datetime.now(UTC)
-    quality = [
-        {
-            "run_id": run_id,
-            "table_name": r.table,
-            "rule_id": r.rule_id,
-            "severity": r.severity,
-            "rows_checked": str(r.rows_checked),
-            "rows_failed": str(r.rows_failed),
-            "passed": "true" if r.passed else "false",
-        }
-        for r in outcome.rules + outcome.separation
-    ]
+
+    def as_rows(results: list) -> list[dict]:
+        """Output: results in the shape of monitoring.data_quality_result, all text."""
+        return [
+            {
+                "run_id": run_id,
+                "table_name": r.table,
+                "rule_id": r.rule_id,
+                "severity": r.severity,
+                "rows_checked": str(r.rows_checked),
+                "rows_failed": str(r.rows_failed),
+                "passed": "true" if r.passed else "false",
+            }
+            for r in results
+        ]
+
+    quality = as_rows([r for r in outcome.rules if not r.table.startswith("eval.")])
+    about_answers = as_rows(
+        [r for r in outcome.rules if r.table.startswith("eval.")] + outcome.separation
+    )
     leaks = [
         {
             "check_run_id": run_id,
@@ -142,12 +153,16 @@ def save_results(out: Path, outcome: Outcome) -> None:
         }
         for c in outcome.shortcuts
     ]
+    layout = writer.Layout.of(out)
     for folder, rows in (
         ("monitoring/data_quality_result", quality),
+        ("eval/_results/answer_quality_result", about_answers),
         ("eval/_results/leakage_check", leaks),
     ):
-        writer.write_atomically(
-            out / folder / f"{run_id}.parquet", writer.parquet_bytes(rows, list(rows[0]))
+        writer.write_file(
+            layout.private / folder / f"{run_id}.parquet",
+            writer.parquet_bytes(rows, list(rows[0])),
+            layout.atomic,
         )
     writer.record_run(
         out,
@@ -155,8 +170,9 @@ def save_results(out: Path, outcome: Outcome) -> None:
         run_id,
         started,
         "SUCCEEDED" if outcome.usable else "FAILED",
-        len(quality) + len(leaks),
+        len(quality),  # only what this run adds under monitoring (D-070)
         pipeline_name="synthetic_data_checks",
+        version=version,
     )
 
 

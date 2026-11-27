@@ -929,7 +929,173 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: The Databricks step is run.
 - Evidence: `docs/platform/PHASE2_REPORT.md` sections 8 and 11.
 
+## D-066 - Answers and receipts live in a volume that detection cannot reach
+- Date: 2026-11-26
+- Status: Accepted (ran in the pilot on 2026-11-26; reviewed 2026-11-27)
+- The problem: In Databricks the generator's files need two places.
+- Options considered:
+1. Input files in volume landing.files; answer files, receipts, run settings, run records and the report in volume eval.generator_files
+2. Receipts next to the input files - bad: they give answer row counts
+3. Receipts under monitoring - bad: detection may write there
+- Decision: option 1.
+- Why: Only the generator and evaluation identities can reach eval.
+- Trade-off we accept: One more volume. The restriction cannot be tested until separate identities exist.
+- Who decided: the owner approved the plan ("Approve A. Prepare it on my computer only."); details by Claude, open to change.
+- Revisit when: Phase 3 creates identities.
+- Evidence: `Layout` in `aml_platform/generator/storage.py`, `layout_for` in `aml_platform/cloud/job.py`
+
+## D-067 - One text for the table rules, run by SQLite and by Spark SQL
+- Date: 2026-11-26
+- Status: Accepted (ran in the pilot on 2026-11-26; reviewed 2026-11-27)
+- The problem: The Phase 2 instruction asks for Spark SQL, and two copies of the rules could drift apart.
+- Options considered:
+1. Build each rule query once, with names in backticks, and run it in both; compare the results
+2. Rewrite the whole checker in Spark SQL now - bad: much more untested code
+3. Only the SQLite checker in Databricks - bad: not Spark SQL
+- Decision: option 1 for types, required values, unique ids, links, CHECK rules and row counts. Pipeline, story and leak checks stay in the SQLite checker.
+- Why: The rule logic is already proven on this computer.
+- Trade-off we accept: The typed views that feed the queries are Spark-only and untested. The full checker cannot run at full size.
+- Who decided: the owner approved the plan ("Approve A. Prepare it on my computer only."); details by Claude, open to change.
+- Revisit when: Before any size above the pilot.
+- Evidence: `aml_platform/quality/sql_rules.py`, `aml_platform/cloud/spark_checks.py`
+
+## D-068 - Python builds a batch, Spark saves it
+- Date: 2026-11-26
+- Status: Accepted (ran in the pilot on 2026-11-26; reviewed 2026-11-27)
+- The problem: The Phase 2 instruction asks for the PySpark DataFrame API; the pattern logic is plain Python.
+- Options considered:
+1. Build each batch in Python and save it with Spark DataFrames
+2. Rewrite generation as Spark column expressions - bad: large and hard to test without Spark
+3. mapInPandas across batches - possible later; untested
+- Decision: option 1.
+- Why: Same logic as the tested laptop version, so the data can be compared exactly.
+- Trade-off we accept: Batches are built one after another on one machine.
+- Who decided: the owner approved the plan ("Approve A. Prepare it on my computer only."); details by Claude, open to change.
+- Revisit when: Speed is measured and larger sizes are planned.
+- Evidence: `aml_platform/cloud/spark_sink.py`
+
+## D-069 - The start script is safe unless told otherwise
+- Date: 2026-11-26
+- Status: Accepted (ran in the pilot on 2026-11-26; reviewed 2026-11-27)
+- The problem: A run uses a quota shared with other work.
+- Options considered:
+1. A one-time run, automatic retries off, a required confirmation flag, order and failure limits kept in a local record
+2. Add jobs to databricks.yml and deploy - bad: redeploys the existing jobs
+3. A saved scheduled job - bad: could run by itself
+- Decision: option 1. It refuses after 3 failed runs, or after one quota error, and never resubmits.
+- Why: Nothing runs twice or by surprise.
+- Trade-off we accept: The record is a local file: deleting it resets the limits.
+- Who decided: the owner approved the plan ("Approve A. Prepare it on my computer only."); details by Claude, open to change.
+- Revisit when: A deployment pipeline replaces manual starts (Phase 13).
+- Evidence: `aml_platform/cloud/launch.py`, `tests/test_platform_cloud.py`
+
+## D-070 - Facts about the answer key are never saved under monitoring
+- Date: 2026-11-27
+- Status: Accepted (made during the Databricks review; the owner accepted the review on 2026-11-27, without discussing this one by one; open to change; not yet run in Databricks)
+- The problem: Detection and agent identities can read `monitoring` (their write permission includes reading). Check results there named the answer tables and gave their row counts, and the generator's run records gave totals from which the number of answer rows followed exactly.
+- Options considered:
+1. Save results about the answers as files in the private eval area, and count only input-file rows in the run records - good: no change to the approved data model / bad: those results are not in a table
+2. A new table `eval.data_quality_result` - good: queryable / bad: changes the approved model, which needs the owner's approval
+3. Leave it and tighten permissions on `monitoring` - bad: detection must be able to write run records there, and writing includes reading
+- Decision: option 1.
+- Why: It enforces the existing hard rule (D-045) without changing the model.
+- Trade-off we accept: `rows_out` of a generator run now means input-file rows only.
+- Who decided: Claude, during the review the owner asked for.
+- Revisit when: Answer-related results need to be queried as a table (then option 2).
+- Evidence: `save_results` in `aml_platform/quality/report.py`, `generate` in `aml_platform/generator/writer.py`, two tests in `tests/test_platform_quality.py`
+
+## D-071 - The start script judges the results, and any doubtful run blocks the next one
+- Date: 2026-11-27
+- Status: Accepted (made during the Databricks review; the owner accepted the review on 2026-11-27, without discussing this one by one; open to change; not yet run in Databricks)
+- The problem: The job ends normally even when its checks fail, so "the run succeeded" was not proof. A run that might still be running did not block another.
+- Options considered:
+1. The launcher reads the job's summary; a failed or missing result is not a success; `unknown`, `unverified`, `checks_failed`, `submitted` and `quota` stop all further runs - good: missing never means all clear; no two runs at once from this record / bad: a harmless network problem now needs the owner
+2. Make the job raise on failed checks - bad: does not cover a lost log or a run that cannot be followed, and still allows two more tries
+- Decision: option 1. Extends D-069.
+- Why: The same principle as D-006.
+- Trade-off we accept: Unblocking means looking in Databricks and then editing the local record.
+- Who decided: Claude, during the review the owner asked for.
+- Revisit when: A pipeline replaces manual starts (Phase 13).
+- Evidence: `problems`, `check_allowed`, `start` in `aml_platform/cloud/launch.py`
+
+## D-072 - The Spark writer reads every file back
+- Date: 2026-11-27
+- Status: Accepted (made during the Databricks review; the owner accepted the review on 2026-11-27, without discussing this one by one; open to change; not yet run in Databricks)
+- The problem: The dataset fingerprint is made from rows before Spark saves them, and only row counts were compared afterwards.
+- Options considered:
+1. The Spark writer reads each file back and compares every value - good: every run proves it / bad: extra reads; effect on time unmeasured
+2. Compare in the generator for every writer - bad: changes code whose local output is already compared by the checker
+3. Compare by hand after a run - bad: only when someone remembers (done once on 2026-11-27: identical)
+- Decision: option 1.
+- Why: A proof that runs by itself.
+- Trade-off we accept: Slightly slower writes in a path that is already too slow (C-039).
+- Who decided: Claude, during the review the owner asked for.
+- Revisit when: The writing design changes for speed.
+- Evidence: `SparkSink.write` in `aml_platform/cloud/spark_sink.py`
+
+## D-073 - The first pilot's Databricks data is kept and left unused
+- Date: 2026-11-27
+- Status: Accepted
+- The problem: The `monitoring` tables of the first run hold facts about the answer key (C-042).
+- Options considered:
+1. Keep catalog `aml_platform_dev` unchanged, use it for nothing more, and start the next run in a new, separate place - good: nothing deleted; the record of the run stays / bad: the old data takes some storage; a new place must be chosen
+2. Delete the affected rows or the catalog now - bad: destructive, and nothing can read them yet
+- Decision: option 1.
+- Why: No detection software or identity exists, so nothing has read the rows.
+- Trade-off we accept: The leak stays in that catalog. It must never be given to detection or agent identities.
+- Who decided: owner, on Claude's recommendation: "I accept the review. Keep the old data unused, check the computing use, and commit without pushing."
+- Revisit when: Before Phase 3 creates identities, or when the owner wants the old data removed.
+- Evidence: `docs/platform/PHASE2_DATABRICKS_REPORT.md` section 7. The code still names `aml_platform_dev`; choosing the new place belongs to the next run's plan. Until then the start script refuses (both steps are recorded as done) and the generator refuses to continue data made with older code
+
 ## Challenge log
+
+### C-042 - Answer-key facts were saved where detection can read them
+- Date: 2026-11-27
+- Symptom: 41 quality results about the answers, and run-record totals giving exactly 2,428 answer rows, under `monitoring` (laptop and live pilot).
+- Cause: All results and all row counts were saved in one place. Earlier checks looked for answers in the input files, not in what the pipeline records about itself.
+- Fix: D-070. The live pilot tables are unchanged (deleting needs approval).
+- Lesson: Check every place a reader can see, including logs, counts and monitoring, not only the data.
+- Related: D-045, D-066
+
+### C-041 - A run could be called a success without proof
+- Date: 2026-11-27
+- Symptom: With a pretend Databricks: failed or missing results were recorded as `succeeded`; a possibly running job did not block another.
+- Cause: The launcher trusted the job's ending state. The tests asked what happens when Databricks reports failure, not when it reports success wrongly or not at all.
+- Fix: D-071.
+- Lesson: "It finished" and "it passed" are different facts.
+- Related: D-069
+
+### C-040 - Matching row counts did not prove matching data
+- Date: 2026-11-27
+- Symptom: A pretend Spark that changed a value was not noticed, and the "same fingerprint" claim did not cover the saved files.
+- Cause: The fingerprint is made from rows before saving.
+- Fix: D-072; the live files were compared once and are identical.
+- Lesson: Know exactly which step a proof covers.
+- Related: D-068
+
+### C-039 - The Databricks generator is far slower than the laptop
+- Date: 2026-11-26
+- Symptom: About 30 s to write each batch of 250 customers in Databricks, against under 1 s on the laptop. Estimate for 20 million payments: about 33 hours of writing.
+- Cause: UNKNOWN (not measured). Likely: about 20 small separate Spark writes per batch.
+- Fix: NOT FIXED. Options A to D in the Databricks report; the owner chooses.
+- Lesson: A design that is correct at pilot size can be unusable at full size; measure time per piece early.
+- Related: D-058, D-068
+
+### C-038 - Real Spark refused a setting the pretend Spark required
+- Date: 2026-11-26 (first Databricks run)
+- Symptom: `[UNSUPPORTED_OPERATION] errorifexists is not supported.` at the first write.
+- Cause: This workspace's Spark Connect refuses the mode name `errorifexists`, although the documentation lists it. The test double was written from the same wrong assumption.
+- Fix: The owner approved it; the mode name is now `error`, and the pretend Spark refuses what real Spark refused. The next two runs succeeded.
+- Lesson: A pretend system only repeats what its author believes; only the real one can correct that. The same lesson as C-025.
+- Related: D-068, D-069
+
+### C-037 - The first Databricks tests missed two unsafe changes
+- Date: 2026-11-26
+- Symptom: All 41 new tests passed at once. With safety bugs planted in a copy, they caught 10 of 12; "Spark replaces existing data" passed unnoticed.
+- Cause: The pretend Spark accepted any write mode. The second "miss" was a planted change in code that receipts never use.
+- Fix: The pretend Spark rejects every mode except never-replace; the second bug was planted in the right place. Both are now caught.
+- Lesson: A pretend system must refuse what the real one must never be asked to do.
+- Related: D-069
 
 ### C-036 - The tests missed planted bugs
 - Date: 2026-11-26 (Phase 2 review)

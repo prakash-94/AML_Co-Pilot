@@ -61,11 +61,11 @@ Data must contain realistic transaction sequences and linked entities, not rando
 8. **After every phase, before the next one** (probe with questions the first checks never asked, break the tests on purpose): an independent review as a senior engineer, with no new development. Check that every requirement is met; that the work actually runs; for unfinished or placeholder parts; that database changes are correct; that tests are meaningful and passing; security and performance concerns; and that the documents match what exists. Run the validations and show real outputs, fix only what is inside the approved phase, update IMPLEMENTATION_STATUS.md, PROJECT_MASTER.md, ARCHITECTURE_DIAGRAM.md and DECISION_LOG.md, give the completion report, and wait for approval. (Owner, 2026-11-26.)
 
 ## 9. Phase record
-| Phase | State on 2026-11-26 |
+| Phase | State on 2026-11-27 |
 |---|---|
 | 0 Assessment | Delivered |
 | 1 Data design | Delivered, independently reviewed (13 defects fixed), approved with the Phase 2 instruction. Three additions approved (D-053 to D-055). Not tested on Databricks |
-| 2 Synthetic data | Local pilot built and independently reviewed (9 findings, fixed or recorded; 743 tests pass). Review accepted by the owner on 2026-11-26. **Not complete:** nothing run in Databricks, no PySpark yet |
+| 2 Synthetic data | Local pilot built, reviewed and accepted. The pilot ran in Databricks. **Databricks part independently reviewed on 2026-11-27** (11 problems, fixed in code or documents; 812 tests pass) and **accepted by the owner**. First pilot data kept unused (D-073); it used 0.93 DBU of job compute. **Open:** fixed code not yet run in Databricks, a faster design before any larger size, broken test records |
 | 3 to 14 | Not started |
 
 **Data size steps:** P0 pilot (1,000 customers, 10,000 payments; built, D-057), then S0 to S3 as in the Phase 1 design. Every step beyond P0 needs the owner's approval.

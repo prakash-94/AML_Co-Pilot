@@ -1,6 +1,6 @@
 # Phase 2 report - synthetic data (local pilot)
 
-**Status on 2026-11-26: independently reviewed (section 11), and the owner accepted the review with the unfinished work still open. The generator and its checks work on the owner's computer. Nothing was run, created or changed in Databricks, Supabase or Salesforce in this build. Phase 2 is NOT complete:** the parts that need Databricks are listed in section 8. The owner chose this order ("build it on my computer only. Stop before using Databricks").
+**Status on 2026-11-26: independently reviewed (section 11), and the owner accepted the review with the unfinished work still open. Afterwards, Databricks code was prepared on this computer only (PHASE2_DATABRICKS_PLAN.md, Gate A); sections 1 to 11 describe the state before that. **The pilot then ran in Databricks: [PHASE2_DATABRICKS_REPORT.md](PHASE2_DATABRICKS_REPORT.md), which replaces the Databricks gaps and the Databricks scaling view below.** The generator and its checks work on the owner's computer. Nothing was run, created or changed in Databricks, Supabase or Salesforce in this build. Phase 2 is NOT complete:** the parts that need Databricks are listed in section 8. The owner chose this order ("build it on my computer only. Stop before using Databricks").
 
 Every number here was measured on this computer, except where it says **estimate**. The full table of checks is in [PHASE2_VALIDATION_REPORT.md](PHASE2_VALIDATION_REPORT.md).
 

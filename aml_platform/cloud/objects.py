@@ -1,0 +1,170 @@
+"""Creates the few Databricks objects the pilot needs and loads its small tables. It never drops,
+replaces, overwrites or deletes anything.
+
+run_sql below is any function that takes one SQL statement and returns its rows as dictionaries.
+"""
+
+from aml_platform import model
+from aml_platform.cloud import CATALOG, MARKER, VOLUMES
+from aml_platform.generator.storage import Layout, read_rows
+
+SCHEMAS = ("landing", "eval", "monitoring")
+ANSWER_TABLES = ("eval.scenario", "eval.scenario_entity", "eval.scenario_record")
+# table -> (folder of result files, the columns that identify a row)
+RESULT_TABLES = {
+    "monitoring.pipeline_run": ("monitoring/pipeline_run", ("run_id",)),
+    "monitoring.data_quality_result": (
+        "monitoring/data_quality_result",
+        ("run_id", "table_name", "rule_id"),
+    ),
+    "eval.leakage_check": (
+        "eval/_results/leakage_check",
+        ("check_run_id", "check_name", "feature_name"),
+    ),
+}
+
+
+class ProvisionError(RuntimeError):
+    """The workspace is not in a state this code may safely change."""
+
+
+def full(name: str) -> str:
+    """Input: 'schema.table'. Output: the name with the catalog."""
+    return f"{CATALOG}.{name}"
+
+
+def first_value(rows: list[dict]):
+    """Input: the rows of a one-value query. Output: that value."""
+    return next(iter(rows[0].values()))
+
+
+def count(run_sql, source: str) -> int:
+    """Input: a table name or parquet reference. Output: its number of rows."""
+    return int(first_value(run_sql(f"SELECT count(*) AS n FROM {source}")))
+
+
+def ensure_catalog(run_sql, create: bool) -> str:
+    """Creates the catalog, or confirms the existing one is ours. Output: what happened.
+
+    Raises ProvisionError for another aml_platform_* catalog, a same-named catalog without our mark, or a
+    missing catalog when create is False.
+    """
+    names = [next(iter(row.values())) for row in run_sql("SHOW CATALOGS")]
+    others = sorted(n for n in names if n.startswith("aml_platform") and n != CATALOG)
+    if others:
+        raise ProvisionError(
+            f"unexpected catalog(s) already exist: {', '.join(others)}. Ask the owner."
+        )
+    if CATALOG in names:
+        described = run_sql(f"DESCRIBE CATALOG EXTENDED {CATALOG}")
+        if not any(MARKER in map(str, row.values()) for row in described):
+            raise ProvisionError(
+                f"{CATALOG} exists but was not created by this code. Nothing was changed."
+            )
+        return "catalog already made by this code"
+    if not create:
+        raise ProvisionError(f"{CATALOG} does not exist. Run the first step before resuming.")
+    run_sql(f"CREATE CATALOG {CATALOG} COMMENT '{MARKER}'")
+    return "catalog created"
+
+
+def create_table_statement(name: str) -> str:
+    """Input: 'schema.table' from the model. Output: the statement that creates it, with NOT NULL columns."""
+    table = model.tables()[name]
+    columns = ", ".join(
+        f"`{c['name']}` {c['type']}{'' if c['nullable'] else ' NOT NULL'}" for c in table["columns"]
+    )
+    return f"CREATE TABLE {full(name)} ({columns}) USING DELTA"
+
+
+def ensure_table(run_sql, name: str) -> None:
+    """Creates a table when missing, then adds whichever of its CHECK rules are missing.
+
+    Checked separately so that a run that stopped between the two steps is completed, not trusted.
+    """
+    schema, short = name.split(".")
+    existing = {row.get("tableName") for row in run_sql(f"SHOW TABLES IN {CATALOG}.{schema}")}
+    if short not in existing:
+        run_sql(create_table_statement(name))
+    present = {
+        str(row.get("key", "")).lower() for row in run_sql(f"SHOW TBLPROPERTIES {full(name)}")
+    }
+    for number, rule in enumerate(model.tables()[name]["checks"], 1):
+        constraint = f"{short}_check_{number}"
+        if f"delta.constraints.{constraint}" not in present:
+            run_sql(f"ALTER TABLE {full(name)} ADD CONSTRAINT {constraint} CHECK ({rule})")
+
+
+def provision(run_sql, create_catalog: bool) -> str:
+    """Makes sure the catalog, schemas, volumes and tables of the pilot exist. Output: the catalog's state."""
+    state = ensure_catalog(run_sql, create_catalog)
+    for schema in SCHEMAS:
+        run_sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{schema}")
+    for schema, volume in VOLUMES.items():
+        run_sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{schema}.{volume}")
+    for name in (*ANSWER_TABLES, *RESULT_TABLES):
+        ensure_table(run_sql, name)
+    return state
+
+
+def typed_select(name: str) -> str:
+    """Input: 'schema.table'. Output: the select list that turns text columns into the table's types."""
+    return ", ".join(
+        f"`{c['name']}`"
+        if c["type"] == "STRING"
+        else f"try_cast(`{c['name']}` AS {c['type']}) AS `{c['name']}`"
+        for c in model.tables()[name]["columns"]
+    )
+
+
+def load_answers(run_sql, layout: Layout) -> dict[str, int]:
+    """Loads the answer-key files into their empty tables. Output: table -> rows.
+
+    A table that already holds rows is left alone; ProvisionError when its row count differs from the files.
+    """
+    loaded = {}
+    for name in ANSWER_TABLES:
+        source = f"parquet.`{(layout.private / 'eval' / name.split('.')[1]).as_posix()}`"
+        wanted = count(run_sql, source)
+        if count(run_sql, full(name)) == 0:
+            run_sql(f"INSERT INTO {full(name)} SELECT {typed_select(name)} FROM {source}")
+        found = count(run_sql, full(name))
+        if found != wanted:
+            raise ProvisionError(f"{full(name)} holds {found} rows but the files hold {wanted}")
+        loaded[name] = found
+    return loaded
+
+
+def load_results(spark, run_sql, layout: Layout) -> dict[str, int]:
+    """Adds run records and check results that are not in their tables yet. Output: table -> rows now.
+
+    Only inserts. These files are small, so they are read here and handed to Spark, which avoids relying
+    on how Spark lists folders whose names begin with an underscore.
+    """
+    totals = {}
+    for name, (folder, keys) in RESULT_TABLES.items():
+        rows = [
+            r
+            for path in sorted((layout.private / folder).glob("*.parquet"))
+            for r in read_rows(path)
+        ]
+        columns = [c["name"] for c in model.tables()[name]["columns"]]
+        if rows:
+            schema = ", ".join(f"`{c}` STRING" for c in columns)
+            incoming = spark.createDataFrame([tuple(r[c] for c in columns) for r in rows], schema)
+            incoming.createOrReplaceTempView("incoming_results")
+            same = " AND ".join(f"t.`{k}` = s.`{k}`" for k in keys)
+            run_sql(
+                f"INSERT INTO {full(name)} SELECT {typed_select(name)} FROM incoming_results s "
+                f"WHERE NOT EXISTS (SELECT 1 FROM {full(name)} t WHERE {same})"
+            )
+        totals[name] = count(run_sql, full(name))
+    return totals
+
+
+def table_sizes(run_sql) -> dict[str, int]:
+    """Output: table -> bytes of its current data, as Databricks reports them."""
+    return {
+        name: int(run_sql(f"DESCRIBE DETAIL {full(name)}")[0]["sizeInBytes"])
+        for name in (*ANSWER_TABLES, *RESULT_TABLES)
+    }

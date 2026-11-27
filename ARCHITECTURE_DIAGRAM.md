@@ -1,6 +1,6 @@
 # ARCHITECTURE_DIAGRAM.md
 
-Last updated: Phase 2 independent review (accepted by the owner), 2026-11-26. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
+Last updated: review of the Databricks part, 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
 The diagrams are written in Mermaid, a text format that GitHub draws as a picture.
 
 ## 1. Existing architecture (one account at a time)
@@ -128,7 +128,26 @@ flowchart LR
 
 The checker judges planted stories two ways: on the payments the answer key lists, and (informational) on every payment of the story's accounts.
 
-Not built: the Databricks catalog, volumes and tables; Bronze, Silver and Gold; everything else in the picture above.
+### 2b. The pilot in Databricks (ran once successfully, pilot size only)
+
+```mermaid
+flowchart LR
+    LAUNCH["launch.py on this computer: needs a confirmation flag"] -->|"one-time serverless run, no retries"| JOB["job.py in Databricks"]
+    JOB --> SINK["SparkSink: one batch at a time"]
+    SINK --> LV[("volume landing.files: feeds only")]
+    SINK --> PV[("volume eval.generator_files: answers, receipts, run settings, report")]
+    PV --> AT[("eval tables")]
+    LV --> SQL["Spark SQL core checks, same rule text as the laptop"]
+    LV --> FULL["Full checker, SQLite"]
+    PV --> FULL
+    FULL --> MON[("monitoring tables: runs and results that say nothing about the answers")]
+    FULL --> PRIVRES[("private eval area: results about the answers, leak results")]
+    JOB -->|"summary: a failed or missing result is not a success"| LAUNCH
+```
+
+The reviewed code (D-070 to D-072) has not run in Databricks: the tables of the 2026-11-26 run still hold all results under monitoring.
+
+Built in Databricks, pilot only: the catalog, the schemas `landing`, `eval` and `monitoring`, two volumes and six tables. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
 
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |
