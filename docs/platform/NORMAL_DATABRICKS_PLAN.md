@@ -1,6 +1,6 @@
 # Plan - testing the "normal" data in Databricks
 
-**Status (2026-11-27): step A is built and tested on this computer (section 10). The owner accepted step A and approved both runs of step B on 2026-11-27 ("I accept step A. Commit it without pushing. Approve step B: both runs. Nothing urgent needs the daily allowance.").** Sections 1 to 9 are the plan as approved with "Approve step A. Retire the old test areas and keep them".
+**Status (2026-11-27): step A is built and tested on this computer (section 10). **Both runs ran and passed every pass mark (section 11).** The owner accepted step A and approved both runs of step B on 2026-11-27 ("I accept step A. Commit it without pushing. Approve step B: both runs. Nothing urgent needs the daily allowance.").** Sections 1 to 9 are the plan as approved with "Approve step A. Retire the old test areas and keep them".
 Asked for by the owner: "Plan the Databricks test of the normal data". Data: section 11 of [SPEED_AND_PARTS_PLAN.md](SPEED_AND_PARTS_PLAN.md).
 
 ## 1. Goal
@@ -111,3 +111,42 @@ Uploading the files already on this computer would be simpler, but would not sho
 | Data-making and checking code | Unchanged |
 
 **The count fell once, from 966 to 965,** and the owner's rule says it should only go up. Reason: five tests of the removed `grow` step went away, and tests that ran once per step now run for 2 steps instead of 3 or 4; 8 new cases did not make up for all of it. Two behaviours of step A then had no test (old steps cannot be started; the new test keeps its own run record), so one test was added for each: 967. Details in D-087.
+
+## 11. Step B result (in Databricks, 2026-11-27 local time; 28 November UTC)
+Two one-time runs, one try each, **0 failures**. Serverless: Python 3.11.10, Spark 4.2.0. Code: commit `fb17b57`.
+
+| | normal1 (2,000 customers) | normal2 (adds 2,000) |
+|---|---|---|
+| Waiting to start / running | 225 s / 437 s | 155 s / 438 s |
+| Rows written, with answer rows | 81,866 | 80,977 |
+| Saves | 28 | 23 |
+| Writing | 52.3 s (6.5 s per group of 250) | 46.3 s (5.8 s per group) |
+| of it: Spark write / read-back / building | 42.8 / 4.9 / 3.6 s | 26.7 / 4.1 / 13.4 s |
+| Spark checks (data questions) | 259.6 s (118) | 277.2 s (121) |
+| Full checker | 17.3 s | 47.6 s |
+| Creating objects / loading answers | 41.9 / 14.7 s | 5.8 / 13.0 s |
+| Python peak memory | 2,399 MB | 2,430 MB |
+| Hint tests outside limits (warnings at this size) | 6 of 36 | 3 of 36 |
+
+### Pass marks
+| Mark | Result |
+|---|---|
+| Same data as this computer | **Met:** both fingerprints equal (`143bd008375ac09a`, `fa73ca614a70ded6`) |
+| Adding part 2 changes nothing in part 1 | **Met:** all 30 files watched unchanged |
+| Required checks pass; the two checkers agree | **Met:** 358 of 358 Spark checks; 402 of 402 rules; 72 and 144 stories; no disagreement |
+| Checks can fail | **Met:** all 6 planted faults counted exactly in both runs |
+| No repeats | **Met:** the 402 rules, with unique ids and no shared e-mail, phone or national id |
+| Answers stay private | **Met**, checked afterwards in the files: 730 results under `monitoring`, 0 about the answers; run records count input rows only; no private file in the input area |
+
+162,843 rows in all (160,363 input, 2,480 answer rows). Old setup after the runs (read-only): same other catalogs, same old-app tables, same 18 retired-catalog tables, same 11 jobs, no active run. New: the one catalog.
+
+### What the measurements show, and do not
+- **Memory:** the peak read about 2.4 GB at the first stage, before any data was made, and never rose. So making and checking this data never pushed the program above that level. It does **not** show how much memory the data used, what the limit is, or anything about Spark's own memory.
+- **Spark checks** took 260 to 277 s here against 244 s for the earlier 30,318-row test, with about 2.7 and 5.4 times the rows. This suggests their time follows the number of questions more than the rows, at these sizes; **not proven**.
+- **Full checker:** 17 s then 48 s (on the laptop 31 s then 82 s). It grew faster than the data in both places.
+- **Compute units used:** not measured (needs a query that uses compute; not run).
+
+### Toward 10 million payments (rough, not measured)
+At about 6 s per group of 250, **writing** for 500,000 customers (2,000 groups) would be about 3 to 3.5 hours, if the time per group stayed the same; that is untested at any larger size. **The full checker is the clearest blocker:** it holds all data in memory and a part is not accepted without it, so its story and hint checks need Spark versions before much larger sizes. How Spark checks and the daily allowance behave at larger sizes is unknown.
+
+**2026-11-27: the owner accepted step B** ("I accept step B, commit it without pushing"). This does not start Phase 3, a larger size, another run or the query for computing used.

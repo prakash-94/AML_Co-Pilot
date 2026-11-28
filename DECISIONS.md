@@ -1242,7 +1242,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-087 - The normal-data test gets its own place and steps; earlier test places are retired
 - Date: 2026-11-27
-- Status: Accepted (step A built on a laptop; no run in Databricks)
+- Status: Accepted; both runs passed in Databricks on 2026-11-27 (docs/platform/NORMAL_DATABRICKS_PLAN.md section 11)
 - The problem: The normal data cannot be added to the earlier test datasets, and the earlier steps no longer match their data (`grow` would be refused).
 - Options considered:
 1. New catalog `aml_platform_dev3_normal`; steps `normal1` and `normal2` up to 4,000 customers; the two speed-test catalogs join the first pilot's on the retired list, kept and never written; old steps removed; memory recorded per stage - good: no step that cannot work remains; nothing deleted / bad: the old steps cannot be run again without the earlier code

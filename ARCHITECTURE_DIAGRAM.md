@@ -152,7 +152,7 @@ flowchart LR
     JOB -->|"summary with timings: a failed or missing result is not a success"| LAUNCH
 ```
 
-Test place for the normal data: catalog `aml_platform_dev3_normal` (not created yet). The catalogs of earlier tests (`aml_platform_dev`, `aml_platform_dev2_parts`, `aml_platform_dev2_whole`) exist and are retired: kept, never written (D-073, D-087). The first pilot's monitoring tables still hold facts about the answers. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
+Test place for the normal data: catalog `aml_platform_dev3_normal` (two parts, 4,000 customers, 162,843 rows, both accepted). The catalogs of earlier tests (`aml_platform_dev`, `aml_platform_dev2_parts`, `aml_platform_dev2_whole`) exist and are retired: kept, never written (D-073, D-087). The first pilot's monitoring tables still hold facts about the answers. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
 
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |
