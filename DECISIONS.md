@@ -1240,6 +1240,22 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: Before the large dataset is built.
 - Evidence: `paired_offices` in `population.py`; before: 18 of 60 test datasets would fail, after: 0
 
+## D-087 - The normal-data test gets its own place and steps; earlier test places are retired
+- Date: 2026-11-27
+- Status: Accepted (step A built on a laptop; no run in Databricks)
+- The problem: The normal data cannot be added to the earlier test datasets, and the earlier steps no longer match their data (`grow` would be refused).
+- Options considered:
+1. New catalog `aml_platform_dev3_normal`; steps `normal1` and `normal2` up to 4,000 customers; the two speed-test catalogs join the first pilot's on the retired list, kept and never written; old steps removed; memory recorded per stage - good: no step that cannot work remains; nothing deleted / bad: the old steps cannot be run again without the earlier code
+2. Keep the old steps beside the new ones - bad: they would be refused when run, and need catalogs the code should not touch
+3. Upload the laptop's files instead of generating in Databricks - bad: does not show that Databricks can make the data or add a part
+- Decision: option 1.
+- Why: A clean, honest set of steps.
+- Trade-off we accept: Earlier steps need the earlier code (for example commit 74b1231).
+- Who decided: the owner: "Approve step A. Retire the old test areas and keep them". Details by Claude.
+- Tests removed, and why: `test_growing_passes_every_check_and_matches_the_laptop`, `test_growing_writes_only_the_five_new_parts`, `test_growing_judges_row_rules_on_the_five_new_folders_only`, `test_the_grown_dataset_reaches_the_owners_target` and `test_growing_is_refused_when_only_the_first_part_exists` tested the removed `grow` step (its refusal case is covered by `test_a_second_part_is_refused_when_the_first_was_not_accepted`). Several tests that run once per step now have 2 cases instead of 3 or 4. The count went 966 -> 965 with the first new tests, then 967 after adding `test_a_step_of_an_earlier_test_can_no_longer_be_started` and `test_this_test_keeps_its_own_record_of_runs`, which cover behaviour that had no test.
+- Revisit when: Step B has run, or a larger size is proposed.
+- Evidence: `docs/platform/NORMAL_DATABRICKS_PLAN.md` section 10, `aml_platform/cloud/`, `tests/test_platform_cloud.py`
+
 ## Challenge log
 
 ### C-044 - The normal data sometimes could not be built, and single tests hid how often

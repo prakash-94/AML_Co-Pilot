@@ -389,15 +389,18 @@ def test_acceptance_is_not_kept_where_the_input_files_are(copy):
 
 
 # ── in Databricks (pretend Spark) ──
-def test_in_databricks_a_failed_spark_check_stops_acceptance(tmp_path):
+def test_in_databricks_a_failed_spark_check_stops_acceptance(tmp_path, monkeypatch):
     from test_platform_cloud import FakeSpark
+
+    # The quick "half" test recipe: what matters here is whether the part is accepted.
+    monkeypatch.setitem(DATASETS["normal"], "recipe", "half")
 
     good, bad = tmp_path / "good", tmp_path / "bad"
     for volumes, failing in ((good, {}), (bad, {("silver_account", "`account_id`"): 3})):
         spark = FakeSpark(volumes)
         spark.failing = failing
-        job.main(["--step", "whole", "--volumes-root", str(volumes)], spark=spark)
-    catalog = DATASETS["whole"]["catalog"]
+        job.main(["--step", "normal1", "--volumes-root", str(volumes)], spark=spark)
+    catalog = DATASETS["normal"]["catalog"]
     assert sorted(writer.accepted_parts(job.layout_for(str(good), catalog))) == [1]
     assert writer.accepted_parts(job.layout_for(str(bad), catalog)) == {}
 

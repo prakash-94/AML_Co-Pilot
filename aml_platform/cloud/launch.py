@@ -1,11 +1,9 @@
-"""Run from this computer to start one step of the speed test in Databricks.
+"""Run from this computer to start one step of a data test in Databricks.
 
     python -m aml_platform.cloud.launch show
         prints what would be uploaded and started. Uses no network and reads no secret.
-    python -m aml_platform.cloud.launch run --step part1 --yes-use-databricks
-    python -m aml_platform.cloud.launch run --step part2 --yes-use-databricks
-    python -m aml_platform.cloud.launch run --step whole --yes-use-databricks
-    python -m aml_platform.cloud.launch run --step grow --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step normal1 --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step normal2 --yes-use-databricks
 
 Safety: nothing touches Databricks without --yes-use-databricks. Each run is a ONE-TIME serverless run
 (no saved job, no schedule) with automatic retries off. After 2 failed runs it refuses to start more.
@@ -29,8 +27,8 @@ from aml_platform.generator import writer
 from aml_platform.generator.config import RECIPES
 
 ROOT = Path(__file__).resolve().parents[2]
-# A new record: the first pilot's record (databricks_runs.json) is kept as it was.
-RECORD = ROOT / "local_data" / "databricks_speed_runs.json"
+# A new record: those of earlier tests (databricks_runs.json, databricks_speed_runs.json) are kept.
+RECORD = ROOT / "local_data" / "databricks_normal_runs.json"
 MAX_FAILED_RUNS = 2
 POLL_SECONDS, MAX_POLLS, MAX_POLL_ERRORS = 30, 90, 5  # about 45 minutes in all
 RUN_TIMEOUT_SECONDS = 1800
@@ -88,7 +86,7 @@ def run_request(
 ) -> dict:
     """Input: the uploaded folder and the run's facts. Output: the body of a one-time run request."""
     request = {
-        "run_name": f"aml-platform-speed-{step}",
+        "run_name": f"aml-platform-{step}",
         "timeout_seconds": RUN_TIMEOUT_SECONDS,
         # The same token for the same attempt: sending the request twice cannot start two runs.
         "idempotency_token": f"aml-{step}-{upload_fingerprint()}-{attempt}",
@@ -338,7 +336,7 @@ def start(client, step: str, version: str, mode: str, record: Path, sleep=time.s
     fingerprint = expected_fingerprint(step)
     check_can_be_added_to(client, step)
     user = call(client, "GET", "/api/2.0/preview/scim/v2/Me")["userName"]
-    place = f"/Users/{user}/aml_platform_speed/{upload_fingerprint()}"
+    place = f"/Users/{user}/aml_platform_normal/{upload_fingerprint()}"
     say(f"uploaded {upload(client, place)} files to a folder used only by this test")
     attempt = sum(r["step"] == step for r in runs) + 1
     body = run_request(f"/Workspace{place}", step, version, fingerprint, attempt, mode)
@@ -400,7 +398,7 @@ def show() -> None:
     for relative in files_to_upload():
         say(f"  {relative}")
     request = run_request(
-        "<your own workspace folder>", "part1", "<commit>", "<local fingerprint>", 1, "standard"
+        "<your own workspace folder>", "normal1", "<commit>", "<local fingerprint>", 1, "standard"
     )
     say("one-time run request:\n" + json.dumps(request, indent=1))
 

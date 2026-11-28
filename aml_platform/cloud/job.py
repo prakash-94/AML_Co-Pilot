@@ -1,9 +1,7 @@
 """The program that runs inside Databricks, as a one-time serverless run.
 
-    --step part1    new place: bad-row proof, make a half-size part, check it, accept it
-    --step part2    add a second half-size part to it: earlier files must not change; check the new rows
-    --step whole    another new place: make the pilot as one part, check it, accept it
-    --step grow     add five more half-size parts to the two of part2, about 100,000 rows in all
+    --step normal1  new place: bad-row proof, make a half-size normal part, check it, accept it
+    --step normal2  add a second one: earlier files must not change; check the new rows
 
 Each step times its stages (D-078). One save covers a whole part (D-076).
 
@@ -76,12 +74,26 @@ def bytes_by_area(layout: Layout) -> dict[str, int]:
     }
 
 
+def peak_memory_mb() -> int | None:
+    """Output: the most memory this Python program has used so far, in MB; None where unreadable.
+
+    This is the program that makes the data and runs the full checker. Spark's own memory is
+    elsewhere and is not measured.
+    """
+    try:
+        import resource  # exists on Linux, where Databricks runs; not on Windows
+    except ImportError:
+        return None
+    return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)  # Linux gives KB
+
+
 class Stopwatch:
-    """Times named stages."""
+    """Times named stages and records the program's peak memory after each."""
 
     def __init__(self):
         """Starts with nothing timed."""
         self.seconds: dict[str, float] = {}
+        self.memory: dict[str, int | None] = {}
 
     def time(self, stage: str, work):
         """Input: a stage name and a function. Output: its result. The time is added to the stage."""
@@ -90,6 +102,9 @@ class Stopwatch:
         self.seconds[stage] = round(
             self.seconds.get(stage, 0.0) + time.perf_counter() - started, 1
         )
+        self.memory[stage] = peak_memory_mb()
+        # Written as it happens: if the run stops, the log shows how far it got and with what memory.
+        say(f"stage {stage}: {self.seconds[stage]} s, peak memory {self.memory[stage]} MB")
         return result
 
 
@@ -128,14 +143,17 @@ def run_step(spark, args: argparse.Namespace) -> dict:
         raise RuntimeError("an earlier part has not been accepted, so nothing may be added")
     before = watch.time("fingerprint_existing_files", lambda: frozen_files(layout))
     sink = SparkSink(spark)
-    made = writer.generate(
-        cfg,
-        layout,
-        log=say,
-        sink=sink,
-        version=args.code_version,
-        parts=parts,
-        save_by="part",
+    made = watch.time(
+        "write",
+        lambda: writer.generate(
+            cfg,
+            layout,
+            log=say,
+            sink=sink,
+            version=args.code_version,
+            parts=parts,
+            save_by="part",
+        ),
     )
     if made["status"] != "SUCCEEDED":
         raise RuntimeError(f"the data was not all written: {made['status']}")
@@ -159,6 +177,7 @@ def run_step(spark, args: argparse.Namespace) -> dict:
         check_and_report(spark, run_sql, layout, cfg, args, watch, accepted_before, proof["ok"])
     )
     summary["stage_seconds"] = watch.seconds
+    summary["peak_memory_mb"] = watch.memory
     summary["step_seconds"] = round(time.perf_counter() - started, 1)
     return summary
 

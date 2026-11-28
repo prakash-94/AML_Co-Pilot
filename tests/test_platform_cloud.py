@@ -8,6 +8,8 @@ import json
 import re
 import socket
 import sqlite3
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ import pytest
 from aml_platform import model
 from aml_platform.cloud import (
     DATASETS,
+    LARGEST_APPROVED_CUSTOMERS,
     MARKER,
     RETIRED_CATALOGS,
     STEPS,
@@ -26,7 +29,7 @@ from aml_platform.cloud import (
 )
 from aml_platform.cloud.spark_sink import SparkSink
 from aml_platform.generator import writer
-from aml_platform.generator.config import HALF_PART, RECIPES, GeneratorConfig
+from aml_platform.generator.config import HALF_PART, NORMAL_HALF, RECIPES, GeneratorConfig
 from aml_platform.generator.storage import Layout, parquet_bytes, read_rows
 from aml_platform.quality import checks, loader
 from aml_platform.quality.report import run_checks, save_results
@@ -38,8 +41,7 @@ from aml_platform.quality.sql_rules import (
 )
 
 PILOT = GeneratorConfig()
-WHOLE = DATASETS["whole"]["catalog"]
-GROWING = DATASETS["parts"]["catalog"]
+CATALOG = DATASETS["normal"]["catalog"]
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -349,27 +351,27 @@ def runner(spark):
 
 def test_a_new_workspace_gets_exactly_the_planned_objects(tmp_path):
     spark = FakeSpark(tmp_path)
-    assert objects.provision(runner(spark), WHOLE, create_catalog=True) == "catalog created"
-    assert spark.catalogs[WHOLE] == MARKER
+    assert objects.provision(runner(spark), CATALOG, create_catalog=True) == "catalog created"
+    assert spark.catalogs[CATALOG] == MARKER
     assert sorted(spark.tables) == sorted(
-        f"{WHOLE}.{n}" for n in (*objects.ANSWER_TABLES, *objects.RESULT_TABLES)
+        f"{CATALOG}.{n}" for n in (*objects.ANSWER_TABLES, *objects.RESULT_TABLES)
     )
     assert [s for s in spark.statements if s.startswith("CREATE VOLUME")] == [
-        f"CREATE VOLUME IF NOT EXISTS {WHOLE}.landing.files",
-        f"CREATE VOLUME IF NOT EXISTS {WHOLE}.eval.generator_files",
+        f"CREATE VOLUME IF NOT EXISTS {CATALOG}.landing.files",
+        f"CREATE VOLUME IF NOT EXISTS {CATALOG}.eval.generator_files",
     ]
     assert not any(".bronze" in s or ".silver." in s or ".gold" in s for s in spark.statements)
     for name in spark.tables:
-        wanted = len(model.tables()[name.removeprefix(f"{WHOLE}.")]["checks"])
+        wanted = len(model.tables()[name.removeprefix(f"{CATALOG}.")]["checks"])
         assert len(spark.constraints[name]) == wanted
 
 
 def test_running_setup_again_creates_nothing_twice(tmp_path):
     spark = FakeSpark(tmp_path)
-    objects.provision(runner(spark), WHOLE, create_catalog=True)
+    objects.provision(runner(spark), CATALOG, create_catalog=True)
     before = len(spark.statements)
     assert (
-        objects.provision(runner(spark), WHOLE, create_catalog=False)
+        objects.provision(runner(spark), CATALOG, create_catalog=False)
         == "catalog already made by this code"
     )
     again = spark.statements[before:]
@@ -379,17 +381,17 @@ def test_running_setup_again_creates_nothing_twice(tmp_path):
 def test_a_table_left_without_its_rules_gets_them(tmp_path):
     """A run can stop between creating a table and adding its CHECK rules."""
     spark = FakeSpark(tmp_path)
-    objects.provision(runner(spark), WHOLE, create_catalog=True)
-    name = f"{WHOLE}.eval.scenario"
+    objects.provision(runner(spark), CATALOG, create_catalog=True)
+    name = f"{CATALOG}.eval.scenario"
     spark.constraints[name].clear()
-    objects.provision(runner(spark), WHOLE, create_catalog=False)
+    objects.provision(runner(spark), CATALOG, create_catalog=False)
     assert len(spark.constraints[name]) == len(model.tables()["eval.scenario"]["checks"])
 
 
 @pytest.mark.parametrize(
     "catalogs, create, message",
     [
-        ({WHOLE: "someone else's catalog"}, True, "was not created by this code"),
+        ({CATALOG: "someone else's catalog"}, True, "was not created by this code"),
         ({"aml_platform_prod": ""}, True, "unexpected catalog"),
         ({"workspace": ""}, False, "does not exist"),
     ],
@@ -397,7 +399,7 @@ def test_a_table_left_without_its_rules_gets_them(tmp_path):
 def test_setup_refuses_anything_that_is_not_ours(tmp_path, catalogs, create, message):
     spark = FakeSpark(tmp_path, catalogs)
     with pytest.raises(objects.ProvisionError, match=message):
-        objects.provision(runner(spark), WHOLE, create_catalog=create)
+        objects.provision(runner(spark), CATALOG, create_catalog=create)
     assert not any(s.startswith(("CREATE", "ALTER", "INSERT")) for s in spark.statements)
 
 
@@ -410,21 +412,37 @@ def test_the_retired_catalog_and_foreign_catalogs_can_never_be_used(tmp_path, na
 
 
 def test_the_retired_catalog_may_exist_and_is_left_alone(tmp_path):
-    spark = FakeSpark(tmp_path, {RETIRED_CATALOGS[0]: MARKER})
-    objects.provision(runner(spark), WHOLE, create_catalog=True)
-    assert not [s for s in spark.statements if re.search(rf"{RETIRED_CATALOGS[0]}(?!\w)", s)]
+    spark = FakeSpark(tmp_path, {name: MARKER for name in RETIRED_CATALOGS})
+    objects.provision(runner(spark), CATALOG, create_catalog=True)
+    for name in RETIRED_CATALOGS:
+        assert not [s for s in spark.statements if re.search(rf"{name}(?!\w)", s)], name
 
 
-# ── the whole job: the three steps of the speed test ──
+def test_the_three_earlier_test_catalogs_are_retired():
+    assert set(RETIRED_CATALOGS) == {
+        "aml_platform_dev",
+        "aml_platform_dev2_parts",
+        "aml_platform_dev2_whole",
+    }
+    assert CATALOG not in RETIRED_CATALOGS
+
+
+# ── the whole job: the two steps ──
+# Most tests run the steps on the small "half" TEST recipe, which is quick to make: what they test
+# is how the job behaves. The real normal data goes through both steps once, in normal_run below.
 @pytest.fixture(scope="module")
-def expected(tmp_path_factory):
-    """What each step's data must be, made on 'this computer' (saved batch by batch)."""
+def half_expected(tmp_path_factory):
+    """Number of parts -> the data's fingerprint, made on 'this computer' (saved batch by batch)."""
     base = tmp_path_factory.mktemp("expected")
     return {
-        "part1": writer.generate(HALF_PART, base / "one", parts=1)["fingerprint"],
-        "part2": writer.generate(HALF_PART, base / "two", parts=2)["fingerprint"],
-        "whole": writer.generate(PILOT, base / "whole")["fingerprint"],
+        parts: writer.generate(HALF_PART, base / str(parts), parts=parts)["fingerprint"]
+        for parts in (1, 2)
     }
+
+
+@pytest.fixture
+def small(monkeypatch):
+    monkeypatch.setitem(DATASETS["normal"], "recipe", "half")
 
 
 def run_job(spark, volumes, step, fingerprint=None):
@@ -435,46 +453,50 @@ def run_job(spark, volumes, step, fingerprint=None):
 
 
 @pytest.fixture(scope="module")
-def job_run(tmp_path_factory, expected):
+def job_run(tmp_path_factory, half_expected):
     volumes = tmp_path_factory.mktemp("volumes")
-    spark = FakeSpark(volumes, {"workspace": "", "system": "", RETIRED_CATALOGS[0]: MARKER})
-    done = {step: run_job(spark, volumes, step, expected[step]) for step in expected}
-    layouts = {
-        name: job.layout_for(str(volumes), dataset["catalog"])
-        for name, dataset in DATASETS.items()
-    }
-    return spark, layouts, done
+    spark = FakeSpark(
+        volumes, {"workspace": "", "system": "", **{name: MARKER for name in RETIRED_CATALOGS}}
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(DATASETS["normal"], "recipe", "half")
+        done = {
+            step: run_job(spark, volumes, step, half_expected[STEPS[step]["parts"]])
+            for step in STEPS
+        }
+    return spark, job.layout_for(str(volumes), CATALOG), done
 
 
-@pytest.mark.parametrize("step", ["part1", "part2", "whole"])
-def test_every_step_passes_and_gives_the_same_data_as_the_laptop(job_run, expected, step):
+@pytest.mark.parametrize("step", ["normal1", "normal2"])
+def test_every_step_passes_and_gives_the_same_data_as_the_laptop(job_run, half_expected, step):
     found = job_run[2][step]
     assert launch.problems(step, found) == []
-    assert found["same_data_as_laptop"] is True and found["fingerprint"] == expected[step]
+    assert found["same_data_as_laptop"] is True
+    assert found["fingerprint"] == half_expected[STEPS[step]["parts"]]
     # 399 rules before, plus the three "no two customers share" rules
     assert found["full_checker"]["rules_passed"] == found["full_checker"]["rules_run"] == 402
     assert found["spark_checks"]["run"] == 358 and found["checks_can_fail"] is True
     assert found["bad_row_counts"] == canary.EXPECTED
 
 
-@pytest.mark.parametrize("step, saves", [("part1", 28), ("part2", 23), ("whole", 28)])
+@pytest.mark.parametrize("step, saves", [("normal1", 28), ("normal2", 23)])
 def test_each_table_is_saved_once_per_part(job_run, step, saves):
-    """Batch by batch the same data took 98 saves for the pilot, and 92 for a later part's 4 groups."""
+    """Batch by batch the same data took 98 saves for two groups of 500, and 92 for a later part."""
     assert job_run[2][step]["saves"] == saves
 
 
 def test_adding_the_second_part_changes_no_earlier_file(job_run):
-    first, second = job_run[2]["part1"], job_run[2]["part2"]
+    first, second = job_run[2]["normal1"], job_run[2]["normal2"]
     assert first["earlier_files"] == 0 and second["earlier_files"] > 0
     assert second["earlier_files_unchanged"] is True
     assert (first["accepted_parts"], second["accepted_parts"]) == ([1], [1, 2])
     assert (second["written"], second["skipped"]) == ([3, 4], [0, 1, 2])
 
 
-def test_a_changed_earlier_file_is_reported_not_assumed_away(tmp_path, monkeypatch):
+def test_a_changed_earlier_file_is_reported_not_assumed_away(small, tmp_path, monkeypatch):
     """The claim "nothing old changed" must come from comparing, so a difference has to show up."""
     spark = FakeSpark(tmp_path)
-    run_job(spark, tmp_path, "part1")
+    run_job(spark, tmp_path, "normal1")
     real, calls = job.frozen_files, []
 
     def second_look_differs(layout):
@@ -485,28 +507,26 @@ def test_a_changed_earlier_file_is_reported_not_assumed_away(tmp_path, monkeypat
         return found
 
     monkeypatch.setattr(job, "frozen_files", second_look_differs)
-    summary = run_job(spark, tmp_path, "part2")
+    summary = run_job(spark, tmp_path, "normal2")
     assert summary["earlier_files_unchanged"] is False
-    assert "adding the part changed an earlier file" in launch.problems("part2", summary)
+    assert "adding the part changed an earlier file" in launch.problems("normal2", summary)
 
 
 def test_the_files_watched_for_changes_include_data_receipts_and_acceptance(job_run):
-    names = [name.replace("\\", "/") for name in job.frozen_files(job_run[1]["parts"])]
-    for wanted in ("/landing_volume", "/_checkpoints/", "/_accepted/", "/eval/", ".parquet"):
-        if wanted == "/landing_volume":
-            wanted = "/landing/files/"
+    names = [name.replace("\\", "/") for name in job.frozen_files(job_run[1])]
+    for wanted in ("/landing/files/", "/_checkpoints/", "/_accepted/", "/eval/", ".parquet"):
         assert any(wanted in name for name in names), wanted
 
 
 def test_adding_a_part_judges_row_rules_on_the_new_rows_only(job_run):
-    first, second = (job_run[2][s]["spark_checks"] for s in ("part1", "part2"))
+    first, second = (job_run[2][s]["spark_checks"] for s in ("normal1", "normal2"))
     assert first["row_rules_judged_folders"] is None
     assert second["row_rules_judged_folders"] == [3]
 
 
 def test_the_row_rules_really_judge_only_the_new_rows(job_run):
     """Checking what the job says it judged missed a filter that was never put into the query."""
-    spark, layout = job_run[0], job_run[1]["parts"]
+    spark, layout = job_run[0], job_run[1]
 
     def judged(folders) -> int:
         results = spark_checks.run(runner(spark), layout, HALF_PART, 2, folders)
@@ -523,12 +543,12 @@ def test_the_row_rules_really_judge_only_the_new_rows(job_run):
 def test_the_checks_ask_far_fewer_questions_of_the_data(job_run):
     """30 one-pass questions, 88 for ids and links; adding a part counts 3 whole tables as well.
     Before step B the same 358 results took 381 questions."""
-    assert job_run[2]["whole"]["spark_checks"]["data_questions"] == 118
-    assert job_run[2]["part2"]["spark_checks"]["data_questions"] == 121
+    assert job_run[2]["normal1"]["spark_checks"]["data_questions"] == 118
+    assert job_run[2]["normal2"]["spark_checks"]["data_questions"] == 121
 
 
 def test_every_stage_is_timed(job_run):
-    found = job_run[2]["part2"]
+    found = job_run[2]["normal2"]
     assert set(found["writing_seconds"]) == {
         "build",
         "save",
@@ -536,20 +556,42 @@ def test_every_stage_is_timed(job_run):
         "spark_write",
         "read_back",
     }
-    assert {"create_objects", "load_answers", "spark_checks", "full_checker"} <= set(
-        found["stage_seconds"]
-    )
+    stages = {"create_objects", "write", "load_answers", "spark_checks", "full_checker"}
+    assert stages <= set(found["stage_seconds"])
+    assert set(found["peak_memory_mb"]) == set(found["stage_seconds"])
     assert found["customer_groups_written"] == 2 and found["seconds_per_customer_group"] >= 0
 
 
+def test_peak_memory_is_read_where_the_system_can_tell(monkeypatch):
+    reported = types.SimpleNamespace(ru_maxrss=2048 * 1024)  # Linux reports kilobytes
+    fake = types.SimpleNamespace(RUSAGE_SELF=0, getrusage=lambda who: reported)
+    monkeypatch.setitem(sys.modules, "resource", fake)
+    assert job.peak_memory_mb() == 2048
+
+
+def test_peak_memory_is_unknown_rather_than_made_up(monkeypatch):
+    monkeypatch.setitem(sys.modules, "resource", None)  # importing it now fails
+    assert job.peak_memory_mb() is None
+
+
+def test_each_stage_writes_its_time_and_memory_to_the_log_as_it_ends(monkeypatch, capsys):
+    """If a run stops for lack of memory, the log must show how far it got."""
+    monkeypatch.setattr(job, "peak_memory_mb", lambda: 321)
+    watch = job.Stopwatch()
+    watch.time("write", lambda: None)
+    assert watch.memory == {"write": 321}
+    text = capsys.readouterr().out
+    assert "stage write: " in text and "peak memory 321 MB" in text
+
+
 def test_the_answers_of_both_parts_are_loaded(job_run):
-    first, second = (job_run[2][s]["answer_table_rows"] for s in ("part1", "part2"))
+    first, second = (job_run[2][s]["answer_table_rows"] for s in ("normal1", "normal2"))
     assert first["eval.scenario"] == 72 and second["eval.scenario"] == 144
 
 
 def test_the_report_is_written_in_the_private_place(job_run):
-    layout = job_run[1]["parts"]
-    for step in ("part1", "part2"):
+    layout = job_run[1]
+    for step in STEPS:
         report = (layout.private / "reports" / f"databricks_report_{step}.md").read_text(
             encoding="utf-8"
         )
@@ -566,21 +608,20 @@ def test_the_job_never_drops_deletes_overwrites_or_touches_the_retired_catalog(j
     written = [
         s for s in statements if s.startswith(("CREATE CATALOG", "CREATE TABLE", "INSERT", "ALTER"))
     ]
-    ours = [d["catalog"].upper() for d in DATASETS.values()]
-    assert all(any(name in s for name in ours) for s in written)
-    retired = rf"{RETIRED_CATALOGS[0].upper()}(?!\w)"
-    assert not [s for s in statements if re.search(retired, s)]
+    assert all(CATALOG.upper() in s for s in written)
+    for name in RETIRED_CATALOGS:
+        assert not [s for s in statements if re.search(rf"{name.upper()}(?!\w)", s)], name
 
 
-def test_different_data_is_reported_and_does_not_stop_the_run(tmp_path):
-    found = run_job(FakeSpark(tmp_path), tmp_path, "whole", "0" * 64)
+def test_different_data_is_reported_and_does_not_stop_the_run(small, tmp_path):
+    found = run_job(FakeSpark(tmp_path), tmp_path, "normal1", "0" * 64)
     assert found["same_data_as_laptop"] is False
 
 
-def test_a_failing_spark_check_is_reported_and_nothing_is_accepted(tmp_path):
+def test_a_failing_spark_check_is_reported_and_nothing_is_accepted(small, tmp_path):
     spark = FakeSpark(tmp_path)
     spark.failing = {("silver_account", "`account_id` IS NULL"): 3}
-    summary = run_job(spark, tmp_path, "whole")
+    summary = run_job(spark, tmp_path, "normal1")
     assert summary["spark_checks"]["failed"] == ["silver.account required:account_id: 3"]
     assert summary["spark_and_sqlite_disagree"] == [
         "silver.account required:account_id: Spark 3, SQLite 0"
@@ -588,21 +629,21 @@ def test_a_failing_spark_check_is_reported_and_nothing_is_accepted(tmp_path):
     assert summary["accepted_parts"] == []
 
 
-def test_a_second_part_is_refused_when_the_first_was_not_accepted(tmp_path):
+def test_a_second_part_is_refused_when_the_first_was_not_accepted(small, tmp_path):
     spark = FakeSpark(tmp_path)
     spark.failing = {("silver_account", "`account_id` IS NULL"): 3}
-    run_job(spark, tmp_path, "part1")
-    layout = job.layout_for(str(tmp_path), GROWING)
+    run_job(spark, tmp_path, "normal1")
+    layout = job.layout_for(str(tmp_path), CATALOG)
     before = job.frozen_files(layout)
     spark.failing = {}
     with pytest.raises(RuntimeError, match="has not been accepted"):
-        run_job(spark, tmp_path, "part2")
+        run_job(spark, tmp_path, "normal2")
     assert job.frozen_files(layout) == before
 
 
-def test_a_second_part_is_refused_when_there_is_no_first(tmp_path):
+def test_a_second_part_is_refused_when_there_is_no_first(small, tmp_path):
     with pytest.raises(objects.ProvisionError, match="does not exist"):
-        run_job(FakeSpark(tmp_path), tmp_path, "part2")
+        run_job(FakeSpark(tmp_path), tmp_path, "normal2")
 
 
 @pytest.mark.parametrize("rule", sorted(canary.EXPECTED))
@@ -614,27 +655,27 @@ def test_a_check_that_cannot_fail_is_caught_by_the_bad_rows(tmp_path, rule):
     assert proof["ok"] is False and proof["found"][rule] == 0
 
 
-def test_a_run_whose_checks_cannot_fail_accepts_nothing(tmp_path):
+def test_a_run_whose_checks_cannot_fail_accepts_nothing(small, tmp_path):
     spark = FakeSpark(tmp_path)
     spark.blind_to = {"check:1"}
-    summary = run_job(spark, tmp_path, "whole")
+    summary = run_job(spark, tmp_path, "normal1")
     assert summary["checks_can_fail"] is False and summary["accepted_parts"] == []
-    assert launch.problems("whole", summary)
+    assert launch.problems("normal1", summary)
 
 
 def test_answers_are_not_loaded_twice_and_a_wrong_count_is_refused(job_run):
-    spark, layout = job_run[0], job_run[1]["whole"]
+    spark, layout = job_run[0], job_run[1]
     before = {k: len(v) for k, v in spark.tables.items()}
-    objects.load_answers(runner(spark), WHOLE, layout)
+    objects.load_answers(runner(spark), CATALOG, layout)
     assert {k: len(v) for k, v in spark.tables.items()} == before
-    name = f"{WHOLE}.eval.scenario"
+    name = f"{CATALOG}.eval.scenario"
     saved = set(spark.tables[name])
     try:
         spark.tables[name] = set(list(saved)[:5])
-        assert objects.load_answers(runner(spark), WHOLE, layout)["eval.scenario"] == len(saved)
+        assert objects.load_answers(runner(spark), CATALOG, layout)["eval.scenario"] == len(saved)
         spark.tables[name] = saved | {("a stranger's row", 1)}
         with pytest.raises(objects.ProvisionError, match="holds 145 rows"):
-            objects.load_answers(runner(spark), WHOLE, layout)
+            objects.load_answers(runner(spark), CATALOG, layout)
     finally:
         spark.tables[name] = saved
 
@@ -654,39 +695,39 @@ def by_part(tmp_path, cfg=HALF_PART, **options):
     return writer.generate(cfg, tmp_path / "p", save_by="part", **options)
 
 
-def test_saving_by_part_gives_the_same_rows_with_fewer_saves(tmp_path, expected):
+def test_saving_by_part_gives_the_same_rows_with_fewer_saves(tmp_path, half_expected):
     summary = by_part(tmp_path, parts=2)
-    assert (summary["fingerprint"], summary["saves"]) == (expected["part2"], 51)
+    assert (summary["fingerprint"], summary["saves"]) == (half_expected[2], 51)
     receipts = sorted(p.name for p in (tmp_path / "p" / writer.CHECKPOINTS).iterdir())
     assert receipts == ["batch=0000.json", "batch=0003.json"]
     writer.verify_dataset(tmp_path / "p", HALF_PART)
     assert run_checks(tmp_path / "p").usable
 
 
-def test_a_stop_between_two_parts_then_restart_saving_by_part(tmp_path, expected):
+def test_a_stop_between_two_parts_then_restart_saving_by_part(tmp_path, half_expected):
     first = by_part(tmp_path, parts=2, stop_after=1)
     assert (first["status"], first["written"]) == ("PARTIAL", [0, 1, 2])
     second = by_part(tmp_path, parts=2)
     assert (second["written"], second["skipped"]) == ([3, 4], [0, 1, 2])
-    assert second["fingerprint"] == expected["part2"]
+    assert second["fingerprint"] == half_expected[2]
 
 
-def test_a_crash_before_a_part_receipt_redoes_the_whole_part(tmp_path, expected):
+def test_a_crash_before_a_part_receipt_redoes_the_whole_part(tmp_path, half_expected):
     by_part(tmp_path, parts=1)
     identity = writer.run_identity(HALF_PART, "part")
     with pytest.raises(KeyboardInterrupt):
         writer.write_unit(HALF_PART, tmp_path / "p", [3, 4], identity, fail_before_receipt=True)
     summary = by_part(tmp_path, parts=2)
-    assert summary["written"] == [3, 4] and summary["fingerprint"] == expected["part2"]
+    assert summary["written"] == [3, 4] and summary["fingerprint"] == half_expected[2]
     writer.verify_dataset(tmp_path / "p", HALF_PART)
 
 
-def test_a_half_written_part_receipt_is_repaired(tmp_path, expected):
+def test_a_half_written_part_receipt_is_repaired(tmp_path, half_expected):
     by_part(tmp_path, parts=2)
     receipt = writer.receipt_path(tmp_path / "p", 3)
     receipt.write_text(receipt.read_text()[:40])
     summary = by_part(tmp_path, parts=2)
-    assert summary["written"] == [3, 4] and summary["fingerprint"] == expected["part2"]
+    assert summary["written"] == [3, 4] and summary["fingerprint"] == half_expected[2]
 
 
 def test_an_accepted_part_saved_whole_is_never_rewritten(tmp_path):
@@ -829,7 +870,7 @@ def test_showing_the_plan_uses_no_network_and_no_secret(no_network, capsys):
     assert "<your own workspace folder>" in text and "disable_auto_optimization" in text
 
 
-@pytest.mark.parametrize("step", ["part1", "part2", "whole", "grow"])
+@pytest.mark.parametrize("step", ["normal1", "normal2"])
 def test_nothing_happens_without_the_confirmation_flag(no_network, tmp_path, capsys, step):
     record = tmp_path / "runs.json"
     assert launch.main(["run", "--step", step], client_factory=forbidden_client, record=record) == 2
@@ -846,7 +887,7 @@ def test_only_code_and_the_model_are_uploaded():
 
 
 def test_the_run_request_is_one_time_without_retries_or_schedule():
-    body = launch.run_request("/Workspace/x", "part1", "abc", "f" * 64, 1, "standard")
+    body = launch.run_request("/Workspace/x", "normal1", "abc", "f" * 64, 1, "standard")
     task = body["tasks"][0]
     assert task["disable_auto_optimization"] is True and task["max_retries"] == 0
     assert (
@@ -854,10 +895,10 @@ def test_the_run_request_is_one_time_without_retries_or_schedule():
         and body["timeout_seconds"] == 1800
     )
     assert body["performance_target"] == "STANDARD" and "schedule" not in json.dumps(body)
-    assert "performance_target" not in launch.run_request("/w", "part1", "a", "f", 1, "optimized")
+    assert "performance_target" not in launch.run_request("/w", "normal1", "a", "f", 1, "optimized")
     assert (
         body["idempotency_token"]
-        != launch.run_request("/w", "part1", "a", "f", 2, "standard")["idempotency_token"]
+        != launch.run_request("/w", "normal1", "a", "f", 2, "standard")["idempotency_token"]
     )
     assert len(body["idempotency_token"]) <= 64
 
@@ -875,7 +916,7 @@ class FakeDatabricks:
 
     def __init__(self, state=("TERMINATED", "SUCCESS", ""), log="", fail_reads=False):
         self.state, self.log, self.fail_reads, self.requests = state, log, fail_reads, []
-        self.made_with = writer.run_identity(HALF_PART, "part")
+        self.made_with = writer.run_identity(NORMAL_HALF, "part")
 
     def __enter__(self):
         return self
@@ -919,7 +960,7 @@ def ready(monkeypatch):
     monkeypatch.setattr(launch, "expected_fingerprint", lambda step: "f" * 64)
 
 
-def go(tmp_path, client, step="part1"):
+def go(tmp_path, client, step="normal1"):
     return launch.main(
         ["run", "--step", step, "--yes-use-databricks"],
         client_factory=lambda: client,
@@ -929,15 +970,15 @@ def go(tmp_path, client, step="part1"):
 
 
 def test_a_run_is_submitted_once_and_its_summary_recorded(ready, tmp_path, capsys, job_run):
-    client = FakeDatabricks(log="noise\n" + log_of(job_run[2]["part1"]) + "\n")
+    client = FakeDatabricks(log="noise\n" + log_of(job_run[2]["normal1"]) + "\n")
     assert go(tmp_path, client) == 0
     assert client.count("/submit") == 1 and client.count("/workspace/import") == len(
         launch.files_to_upload()
     )
     entry = json.loads((tmp_path / "runs.json").read_text())[0]
-    assert (entry["outcome"], entry["summary"]) == ("succeeded", job_run[2]["part1"])
+    assert (entry["outcome"], entry["summary"]) == ("succeeded", job_run[2]["normal1"])
     paths = [k["json"]["path"] for _, p, k in client.requests if p.endswith("/import")]
-    assert all(p.startswith("/Users/someone@example.com/aml_platform_speed/") for p in paths)
+    assert all(p.startswith("/Users/someone@example.com/aml_platform_normal/") for p in paths)
     assert "someone@example.com" not in capsys.readouterr().out
 
 
@@ -965,12 +1006,11 @@ def test_a_run_that_cannot_be_followed_is_never_started_again(ready, tmp_path):
 @pytest.mark.parametrize(
     "history, step, message",
     [
-        ([{"step": "part1", "outcome": "failed"}] * 2, "part1", "which is the limit"),
-        ([{"step": "part1", "outcome": "quota"}], "whole", "usage quota"),
-        ([{"step": "part1", "outcome": "submitted"}], "part1", "no recorded result"),
-        ([], "part2", "before 'part2'"),
-        ([{"step": "part1", "outcome": "succeeded"}], "grow", "before 'grow'"),
-        ([{"step": "whole", "outcome": "succeeded"}], "whole", "already succeeded"),
+        ([{"step": "normal1", "outcome": "failed"}] * 2, "normal1", "which is the limit"),
+        ([{"step": "normal1", "outcome": "quota"}], "normal2", "usage quota"),
+        ([{"step": "normal1", "outcome": "submitted"}], "normal1", "no recorded result"),
+        ([], "normal2", "before 'normal2'"),
+        ([{"step": "normal1", "outcome": "succeeded"}], "normal1", "already succeeded"),
     ],
 )
 def test_the_limits_and_the_order_are_enforced_before_anything_is_sent(
@@ -992,14 +1032,9 @@ def test_an_error_from_databricks_does_not_show_the_address(ready, tmp_path, cap
     assert "403" in text and "not allowed" in text and "https://" not in text
 
 
-@pytest.mark.parametrize("step", ["part1", "part2", "whole"])
-def test_the_expected_data_of_each_step_is_made_fresh_on_this_computer(expected, step):
-    assert launch.expected_fingerprint(step) == expected[step]
-
-
 def test_a_step_that_needs_no_other_may_run_first(ready, tmp_path):
-    assert go(tmp_path, FakeDatabricks(log='AML_SUMMARY_BEGIN {} AML_SUMMARY_END'), "whole") == 1
-    assert launch.read_record(tmp_path / "runs.json")[0]["step"] == "whole"
+    assert go(tmp_path, FakeDatabricks(log="AML_SUMMARY_BEGIN {} AML_SUMMARY_END")) == 1
+    assert launch.read_record(tmp_path / "runs.json")[0]["step"] == "normal1"
 
 
 # ── added by the review of the Databricks part (D-071, D-072) ──
@@ -1023,7 +1058,7 @@ def test_a_writer_that_changes_a_value_is_caught(tmp_path):
 @pytest.mark.parametrize("outcome", ["unknown", "unverified", "checks_failed"])
 def test_a_doubtful_earlier_run_blocks_every_further_run(ready, tmp_path, outcome):
     """A run that could not be followed may still be writing: a second one must not start beside it."""
-    (tmp_path / "runs.json").write_text(json.dumps([{"step": "part1", "outcome": outcome}]))
+    (tmp_path / "runs.json").write_text(json.dumps([{"step": "normal1", "outcome": outcome}]))
     client = FakeDatabricks()
     assert go(tmp_path, client) == 2 and client.requests == []
 
@@ -1078,20 +1113,20 @@ def log_of(summary) -> str:
 
 
 def after_first(tmp_path):
-    (tmp_path / "runs.json").write_text(json.dumps([{"step": "part1", "outcome": "succeeded"}]))
+    (tmp_path / "runs.json").write_text(json.dumps([{"step": "normal1", "outcome": "succeeded"}]))
 
 
 @pytest.mark.parametrize("log", ["", "AML_SUMMARY_BEGIN\n{cut off\nAML_SUMMARY_END"])
 def test_a_run_without_readable_results_does_not_count_as_success(ready, tmp_path, log):
     after_first(tmp_path)
-    assert go(tmp_path, FakeDatabricks(log=log), "part2") == 1
+    assert go(tmp_path, FakeDatabricks(log=log), "normal2") == 1
     assert outcomes(tmp_path)[-1] == "unverified"
 
 
 def test_the_summary_the_job_really_prints_counts_as_success(ready, tmp_path, job_run):
     """Ties the launcher's checks to what the job produces, so their field names cannot drift apart."""
     after_first(tmp_path)
-    assert go(tmp_path, FakeDatabricks(log=log_of(job_run[2]["part2"])), "part2") == 0
+    assert go(tmp_path, FakeDatabricks(log=log_of(job_run[2]["normal2"])), "normal2") == 0
     assert outcomes(tmp_path)[-1] == "succeeded"
 
 
@@ -1118,13 +1153,13 @@ def test_the_summary_the_job_really_prints_counts_as_success(ready, tmp_path, jo
 def test_a_finished_run_with_a_bad_or_missing_result_is_not_a_success(
     ready, tmp_path, capsys, job_run, key, value
 ):
-    summary = dict(job_run[2]["part2"])
+    summary = dict(job_run[2]["normal2"])
     if value == "missing":
         del summary[key]
     else:
         summary[key] = value
     after_first(tmp_path)
-    assert go(tmp_path, FakeDatabricks(log=log_of(summary)), "part2") == 1
+    assert go(tmp_path, FakeDatabricks(log=log_of(summary)), "normal2") == 1
     assert outcomes(tmp_path)[-1] == "checks_failed"
     assert "problem:" in capsys.readouterr().out
 
@@ -1154,56 +1189,58 @@ def test_a_failed_run_does_not_print_the_users_address_or_the_workspace(ready, t
     assert "someone@example.com" not in text and "dbc-1" not in text and "<a user>" in text
 
 
-# ── growing to about 100,000 rows (D-079) ──
-# The seven half-size parts as made on a laptop. Like the pilot's fingerprint, it changes only when
-# the data is meant to change.
-SEVEN_PARTS = "2b0b53ba07b177d20f11074fcc91e1fc685acf8fbdc63a19d5684ce4378a2bbb"
+# ── the real normal data through both steps (D-087) ──
+# The data as made on a laptop. Like the pilot's fingerprint, these change only when the data is meant
+# to change.
+NORMAL_FINGERPRINTS = {
+    "normal1": "143bd008375ac09a03f2d28af2eb3636d14a592bfa3b05a3d6decde64113469b",
+    "normal2": "fa73ca614a70ded64eab3e712e70d6b25f101e5df1ce4cc085da8359f27fc3d8",
+}
 
 
 @pytest.fixture(scope="module")
-def grown_run(tmp_path_factory):
-    """The whole path in the pretend Databricks: part 1, part 2, then five more."""
-    volumes = tmp_path_factory.mktemp("grown_volumes")
+def normal_run(tmp_path_factory):
+    """Both steps in the pretend Databricks on the real recipe: 2,000 customers, then 2,000 more."""
+    volumes = tmp_path_factory.mktemp("normal_volumes")
     spark = FakeSpark(volumes)
-    run_job(spark, volumes, "part1")
-    run_job(spark, volumes, "part2")
-    summary = run_job(spark, volumes, "grow", launch.expected_fingerprint("grow"))
-    return job.layout_for(str(volumes), GROWING), summary
+    done = {step: run_job(spark, volumes, step, NORMAL_FINGERPRINTS[step]) for step in STEPS}
+    return job.layout_for(str(volumes), CATALOG), done
 
 
-def test_growing_passes_every_check_and_matches_the_laptop(grown_run):
-    summary = grown_run[1]
-    assert launch.problems("grow", summary) == []
-    assert summary["fingerprint"] == SEVEN_PARTS and summary["same_data_as_laptop"] is True
-    assert summary["accepted_parts"] == [1, 2, 3, 4, 5, 6, 7]
-    assert summary["full_checker"]["stories"] == summary["full_checker"]["stories_matching"] == 504
+@pytest.mark.parametrize("step, saves", [("normal1", 28), ("normal2", 23)])
+def test_the_normal_data_passes_every_check_and_matches_the_laptop(normal_run, step, saves):
+    summary = normal_run[1][step]
+    assert launch.problems(step, summary) == []
+    assert summary["fingerprint"] == NORMAL_FINGERPRINTS[step]
+    assert summary["same_data_as_laptop"] is True and summary["saves"] == saves
+    assert summary["full_checker"]["rules_passed"] == summary["full_checker"]["rules_run"] == 402
+    assert summary["spark_checks"]["run"] == 358 and summary["checks_can_fail"] is True
 
 
-def test_growing_writes_only_the_five_new_parts(grown_run):
-    summary = grown_run[1]
-    assert summary["written"] == list(range(5, 15)) and summary["skipped"] == [0, 1, 2, 3, 4]
-    assert (summary["saves"], summary["customer_groups_written"]) == (115, 10)
-    assert summary["earlier_files"] == 55 and summary["earlier_files_unchanged"] is True
+def test_adding_the_second_normal_part_keeps_the_first_and_judges_only_new_rows(normal_run):
+    second = normal_run[1]["normal2"]
+    assert second["earlier_files_unchanged"] is True and second["accepted_parts"] == [1, 2]
+    checks_run = second["spark_checks"]
+    assert checks_run["row_rules_judged_folders"] == [9]  # part 2 begins at batch 9
+    assert checks_run["data_questions"] == 121
 
 
-def test_growing_judges_row_rules_on_the_five_new_folders_only(grown_run):
-    checks_run = grown_run[1]["spark_checks"]
-    assert checks_run["row_rules_judged_folders"] == [5, 7, 9, 11, 13]
-    assert (checks_run["run"], checks_run["data_questions"]) == (358, 121)
-
-
-def test_the_grown_dataset_reaches_the_owners_target(grown_run):
-    layout = grown_run[0]
-    receipts = writer.receipts_for(layout, list(range(7 * HALF_PART.batches + 1)))
-    assert len(receipts) == 7
-    assert sum(f["rows"] for r in receipts for f in r["files"].values()) == 104_147
-    customers = sum(
-        f["rows"]
-        for r in receipts
-        for name, f in r["files"].items()
-        if name.startswith("landing/customer/")
+def test_the_two_steps_make_exactly_the_planned_data(normal_run):
+    layout = normal_run[0]
+    receipts = writer.receipts_for(layout, list(range(2 * NORMAL_HALF.batches + 1)))
+    files = [(name, facts["rows"]) for r in receipts for name, facts in r["files"].items()]
+    total = lambda feed: sum(n for name, n in files if name.startswith(f"landing/{feed}/"))
+    assert len(receipts) == 2 and sum(n for _, n in files) == 162_843
+    assert (total("customer"), total("account"), total("payment_transaction")) == (
+        4000,
+        8000,
+        80_000,
     )
-    assert customers == 7 * HALF_PART.customers == 3500
+
+
+@pytest.mark.parametrize("step", ["normal1", "normal2"])
+def test_the_expected_data_of_each_step_is_made_fresh_on_this_computer(step):
+    assert launch.expected_fingerprint(step) == NORMAL_FINGERPRINTS[step]
 
 
 def test_no_step_goes_beyond_the_approved_target():
@@ -1211,22 +1248,30 @@ def test_no_step_goes_beyond_the_approved_target():
     largest = max(
         RECIPES[DATASETS[s["dataset"]]["recipe"]].customers * s["parts"] for s in STEPS.values()
     )
-    assert largest == 3500
-    assert [name for name, s in STEPS.items() if s["parts"] > 2] == ["grow"]
+    assert largest == LARGEST_APPROVED_CUSTOMERS == 4000
+    assert list(STEPS) == ["normal1", "normal2"]
+    assert [d["recipe"] for d in DATASETS.values()] == ["normal-half"]
 
 
-def test_growing_is_refused_when_only_the_first_part_exists(tmp_path):
-    spark = FakeSpark(tmp_path)
-    run_job(spark, tmp_path, "part1")
-    layout = job.layout_for(str(tmp_path), GROWING)
-    before = job.frozen_files(layout)
-    with pytest.raises(RuntimeError, match="has not been accepted"):
-        run_job(spark, tmp_path, "grow")
-    assert job.frozen_files(layout) == before
+def test_a_step_of_an_earlier_test_can_no_longer_be_started(no_network):
+    """Their catalogs are retired, and their data came from earlier code."""
+    for step in ("part1", "part2", "whole", "grow"):
+        with pytest.raises(SystemExit):
+            launch.main(
+                ["run", "--step", step, "--yes-use-databricks"], client_factory=forbidden_client
+            )
+        with pytest.raises(SystemExit):
+            job.parser().parse_args(["--step", step])
 
 
-def after_part2(tmp_path):
-    done = [{"step": s, "outcome": "succeeded"} for s in ("part1", "part2")]
+def test_this_test_keeps_its_own_record_of_runs():
+    """Earlier records must neither count against the new limit of failed runs nor be written to."""
+    assert launch.RECORD.name == "databricks_normal_runs.json"
+    assert launch.RECORD.name not in ("databricks_runs.json", "databricks_speed_runs.json")
+
+
+def after_part1(tmp_path):
+    done = [{"step": "normal1", "outcome": "succeeded"}]
     (tmp_path / "runs.json").write_text(json.dumps(done))
 
 
@@ -1236,22 +1281,22 @@ def after_part2(tmp_path):
 )
 def test_nothing_starts_when_the_data_cannot_be_added_to(ready, tmp_path, capsys, key, value):
     """Found before the run, so no quota and none of the allowed failures are used."""
-    after_part2(tmp_path)
+    after_part1(tmp_path)
     client = FakeDatabricks()
     client.made_with = {**client.made_with, key: value}
-    assert go(tmp_path, client, "grow") == 2
+    assert go(tmp_path, client, "normal2") == 2
     assert client.count("/submit") == 0 and client.count("/workspace/import") == 0
     assert f"a different {key}" in capsys.readouterr().out
-    assert [r["step"] for r in launch.read_record(tmp_path / "runs.json")] == ["part1", "part2"]
+    assert [r["step"] for r in launch.read_record(tmp_path / "runs.json")] == ["normal1"]
 
 
 def test_nothing_starts_when_the_existing_datas_settings_cannot_be_read(ready, tmp_path):
-    after_part2(tmp_path)
+    after_part1(tmp_path)
     client = Breaking("/run_config.json", status=404)
-    assert go(tmp_path, client, "grow") == 2 and client.count("/submit") == 0
+    assert go(tmp_path, client, "normal2") == 2 and client.count("/submit") == 0
 
 
 def test_the_question_about_existing_data_is_asked_only_when_adding(ready, tmp_path, job_run):
-    client = FakeDatabricks(log=log_of(job_run[2]["whole"]))
-    assert go(tmp_path, client, "whole") == 0
+    client = FakeDatabricks(log=log_of(job_run[2]["normal1"]))
+    assert go(tmp_path, client) == 0
     assert client.count("/run_config.json") == 0
