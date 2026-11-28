@@ -34,7 +34,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - `aml_copilot/evaluation/` measures the pipeline against known right answers and runs the weekly health check (the "canary").
 - `aml_copilot/service/` the rules around a job (run once, daily limit, final decisions), the audit log, and the Delta table storage.
 - `aml_copilot/dbx/` the Databricks glue: job entry points, review logic, the web page's server and page files (`static/`).
-- `aml_platform/` the NEW platform, kept apart from the existing app (D-056). So far: `generator/` makes the synthetic data, `quality/` checks it, and `cloud/` runs the pilot in Databricks (done once for the pilot; too slow as built for larger sizes, C-039). Its output goes to `local_data/` (ignored by git, because it includes the answer key).
+- `aml_platform/` the NEW platform, kept apart from the existing app (D-056). So far: `generator/` makes the synthetic data, `quality/` checks it, and `cloud/` runs the pilot in Databricks (pilot size only; the faster version of 2026-11-27 met the writing target and narrowly missed the checking target, see docs/platform/SPEED_AND_PARTS_PLAN.md section 9). Its output goes to `local_data/` (ignored by git, because it includes the answer key).
 - `typology_docs/` the written knowledge base: 7 laundering patterns and the SAR writing standard.
 - `databricks/` the job scripts, review notebook, reporting SQL and web-app launcher; `databricks.yml` defines everything deployed.
 - `scripts/` helper commands: deploy, copy secrets, review from a terminal, run the page locally.

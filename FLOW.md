@@ -303,8 +303,8 @@ A "batch" is one group of customers with everything they did. A "receipt" is a s
 | A quality rule, separation check or pattern check fails | The check command reports it and ends with exit code 1 |
 | A shortcut (leak) test outside its limit | Reported; blocks only from 10,000 customers upward |
 
-## 10. Running the data test in Databricks (first pilot RAN; the faster version NOT YET RUN)
-The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_platform_cloud.py`). The first pilot's real run is described in docs/platform/PHASE2_DATABRICKS_REPORT.md; it used the earlier code. What follows is the current code (docs/platform/SPEED_AND_PARTS_PLAN.md).
+## 10. Running the data test in Databricks (RAN: first pilot, then the faster version, up to pilot size)
+The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_platform_cloud.py`). The first pilot's real run is described in docs/platform/PHASE2_DATABRICKS_REPORT.md; it used the earlier code. What follows is the current code, which ran all three steps on 2026-11-27 (docs/platform/SPEED_AND_PARTS_PLAN.md section 9).
 
 ```
 step part1:  new catalog -> bad-row proof -> make part 1 -> check -> accept

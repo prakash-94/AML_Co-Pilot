@@ -61,6 +61,8 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P2-K | Accept step A, and approve step B? | **Done 2026-11-27:** "I accept step A. Commit it without pushing, then start step B" |
 | P2-L | Accept step B? | **Done 2026-11-27:** accepted |
 | P2-M | Approve step C: three one-time Databricks runs in two new catalogs? | **Approved 2026-11-27:** "I accept step B. Commit it without pushing. I approve step C with two new catalogs" |
+| P2-N | Accept step C (writing target met, checking target missed by about 15 s)? | **Done 2026-11-27:** accepted |
+| P2-O | Plan to reach about 100,000 rows | **Local build approved 2026-11-27:** "I accept step C. Commit it without pushing. Build the 100,000-row plan on my computer only" |
 | P2-A | Try the pilot in Databricks? | **Done:** it ran on 2026-11-26 and was reviewed on 2026-11-27 |
 | P2-E | The Databricks generator took about 30 s per batch; estimate about 33 hours of writing for 20 million. Which way to make it faster? Options A to D in docs/platform/PHASE2_DATABRICKS_REPORT.md | Measure option A (fewer, larger Spark writes) at pilot size first; no larger data until a plan is approved |
 | P2-B | Reduce the remaining clues (payment counts, company share) before any detector is measured? | Not before Phase 6: changing activity volume also changes how realistic the data is |

@@ -1,6 +1,6 @@
 # Plan - faster Databricks runs, and adding data in parts
 
-**Status (2026-11-27): step A is built on this computer and tested; the owner accepted it on 2026-11-27 and approved starting step B. Step B is built and tested with a pretend Spark (section 8). On 2026-11-27 the owner accepted it and approved step C with two new catalogs. Step C has not run yet. Nothing in steps A or B was run in Databricks.** The owner approved step A with the three recommendations in section 6 ("Approve step A with your recommendations."). Sections 1 to 5 are the plan as approved; section 7 reports step A.
+**Status (2026-11-27): step A is built on this computer and tested; the owner accepted it on 2026-11-27 and approved starting step B. Step B is built and tested with a pretend Spark (section 8). On 2026-11-27 the owner accepted it and approved step C with two new catalogs. **Step C ran on 2026-11-27: all three runs succeeded; one speed target was missed (section 9).** Nothing in steps A or B was run in Databricks.** The owner approved step A with the three recommendations in section 6 ("Approve step A with your recommendations."). Sections 1 to 5 are the plan as approved; section 7 reports step A.
 Asked for by the owner: "plan the speed fixes and adding data in parts". Continues P2-E (speed).
 
 **Words used here.** A *group* is 250 customers, as today. A **part** is a pack of whole groups that is added, saved and restarted as one piece. A *recipe* is the settings that decide what every part looks like.
@@ -202,3 +202,44 @@ The one-pass queries and the bad-row queries are also **really run** in SQLite b
 | whole | `--step whole` | The pilot as one part in `aml_platform_dev2_whole`; writing and checking time against the first pilot | - |
 
 Three one-time runs, each separately started; at most 2 failed runs, then stop. No dataset is larger than the pilot. The pass marks of section 4 stand. The compute they will use is **not known** (the first pilot's three runs used 0.93 DBU). Command: `python -m aml_platform.cloud.launch run --step part1 --yes-use-databricks`, only after the owner approves.
+
+## 9. Step C result (in Databricks, 2026-11-27 local time)
+Owner approval: "I accept step B. Commit it without pushing. I approve step C with two new catalogs". The approval did not say whether anything urgent needed the daily allowance; the runs went ahead on the approval, and the owner was told so while the first run ran. No quota error occurred. Three one-time runs, one try each, 0 failures. Serverless: Python 3.11.10, Spark 4.2.0.
+
+| | part1 (500 customers) | part2 (adds 500) | whole (1,000, one part) |
+|---|---|---|---|
+| Waiting to start / running | 215 s / 432 s | 124 s / 399 s | 145 s / 370 s |
+| Rows written (with answer rows) | 15,582 | 14,808 | 30,318 |
+| Saves | 28 | 23 | 28 |
+| Writing, in all | 46.4 s | 32.6 s | 36.7 s |
+| of it: Spark write / read-back / building | 42.1 / 3.0 / 0.7 s | 24.7 / 2.4 / 3.4 s | 31.3 / 3.4 / 1.2 s |
+| Writing per group of 250 | 23.2 s | 16.3 s | **9.2 s** |
+| Spark checks (data questions) | 267.7 s (118) | 282.8 s (121) | 244.0 s (118) |
+| Loading answers / second checker | 14.8 / 6.7 s | 12.9 / 13.4 s | 11.0 / 10.0 s |
+| Creating objects | 46.5 s | 6.0 s | 28.2 s |
+
+### Pass marks (fixed before the run)
+| Mark | Result |
+|---|---|
+| Adding the second part changes no earlier file | **Met:** all 30 files watched (data, receipt, acceptance record) unchanged |
+| Dataset 2 gives fingerprint `bd91b055ffd131c7` | **Met** |
+| Writing per group, 4 groups per save, at least 3 times faster than 28 to 32 s | **Met, narrowly:** 9.2 s, about 3.1 to 3.4 times faster |
+| Checking the 1,000-customer set under 4 minutes | **Missed, narrowly:** 244 s of Spark checks plus 11 s of loading answers = 255 s. The earlier figure, about 13 minutes including loading, was inferred; against it this is about 3 times faster |
+| Checks agree with the second checker; every kind of bad row caught | **Met** in all three runs: 358 of 358, 399 of 399, 6 of 6 planted fault kinds. **This is the first time the Spark checks were seen to fail in real Spark** (on the bad rows) |
+| `monitoring` holds nothing about the answer key | **Met**, checked afterwards in the files of both catalogs: 0 results about the answers; run records count input rows only |
+
+### Also confirmed in real Spark (open points B2 to B4, O1, O6)
+The `batch=...` folder name appears as a column (part2 judged row rules on folder 3 only); the new queries, the bad-row views and the add-only-new-rows insert were accepted; a whole part was saved in one go at this size; the read-back comparison passed. Memory was not measured. B5 (restart inside a run) was not exercised.
+
+### Other results
+- All data equals this computer's: part1 `c8379cde4ab99e9a`, part2 `d096c6fb07545185`, whole `bd91b055ffd131c7`.
+- Hint tests outside their limits (informational below 10,000 customers): 3 of 35 for one half-size part, 1 of 35 for two half-size parts and for the pilot.
+- Judging only new rows did not make part2's checks faster (282.8 s against 267.7 s). At this size the time seems to follow the number of questions, not rows; **not proven**.
+- Old setup after the runs (read-only): same other catalogs, same old-app tables, same retired-catalog tables, same 11 jobs, no active run. New: the two test catalogs.
+- Compute units used: **not measured** (needs a query that uses compute; not run).
+
+### What this means for the full size (rough estimate, not a measurement)
+At 9.2 s per group of 250, writing for 1,000,000 customers (4,000 groups) would be about 10 hours, against about 33 estimated before. It assumes the time per group stays the same although full-size groups hold twice the payments, with 4 groups per part. Larger parts could mean fewer saves; neither is measured. Checking at large sizes is not estimated.
+
+## 10. Owner's new target (2026-11-27)
+The owner wrote "continue process till 100000" and then "rows": grow to about 100,000 rows. The plan shown: add 5 more half-size parts to the two-part dataset (7 parts), first on this computer, then, after a separate approval, in one Databricks run. The owner accepted step C and approved building it on this computer only: "I accept step C. Commit it without pushing. Build the 100,000-row plan on my computer only".

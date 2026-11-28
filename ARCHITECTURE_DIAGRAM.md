@@ -1,6 +1,6 @@
 # ARCHITECTURE_DIAGRAM.md
 
-Last updated: faster writing and checking (step B), 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
+Last updated: speed test in Databricks (step C), 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
 The diagrams are written in Mermaid, a text format that GitHub draws as a picture.
 
 ## 1. Existing architecture (one account at a time)
@@ -132,7 +132,7 @@ A dataset grows by adding parts made with one fixed recipe; a part never depends
 
 The checker judges planted stories two ways: on the payments the answer key lists, and (informational) on every payment of the story's accounts.
 
-### 2b. In Databricks (first pilot ran; the version drawn here has NOT run there)
+### 2b. In Databricks (the version drawn here ran on 2026-11-27, pilot size at most)
 
 ```mermaid
 flowchart LR
@@ -152,7 +152,7 @@ flowchart LR
     JOB -->|"summary with timings: a failed or missing result is not a success"| LAUNCH
 ```
 
-Test places: catalogs `aml_platform_dev2_parts` and `aml_platform_dev2_whole` (not created yet). The first pilot's catalog `aml_platform_dev` exists, ran the earlier code, and is retired (D-073); its monitoring tables still hold facts about the answers. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
+Test places: catalogs `aml_platform_dev2_parts` (two half-size parts) and `aml_platform_dev2_whole` (the pilot as one part). The first pilot's catalog `aml_platform_dev` exists, ran the earlier code, and is retired (D-073); its monitoring tables still hold facts about the answers. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
 
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |

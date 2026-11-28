@@ -1079,7 +1079,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-076 - In Databricks one save covers a whole part
 - Date: 2026-11-27
-- Status: Accepted (built; tested with a pretend Spark; not run in Databricks)
+- Status: Accepted; ran in Databricks on 2026-11-27 (step C)
 - The problem: Each table saved took about 1 to 2 s whatever its size (rough, whole-second file times), with 23 saves per group of 250 customers.
 - Options considered:
 1. One save per table per part, one receipt per part; the laptop keeps one save per batch; the way of saving is part of the run's identity - good: 28 saves instead of 98 for the pilot; same rows and fingerprint / bad: a whole part is held in memory; restart redoes a whole part; two layouts
@@ -1094,7 +1094,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-077 - One pass per table, new rows only when adding, and proof that checks can fail
 - Date: 2026-11-27
-- Status: Accepted (built; tested with a pretend Spark and in SQLite; not run in Databricks)
+- Status: Accepted; ran in Databricks on 2026-11-27 (step C)
 - The problem: 381 statements read data; no check had ever been seen to fail in real Spark.
 - Options considered:
 1. One query per table for required values, CHECK rules, types and row count; unique ids and links separate; row rules on new parts only; four bad rows must be counted exactly before a part can be accepted - good: 118 statements; this computer still asks one query per rule, so the two forms check each other / bad: one long query is harder to read
@@ -1109,7 +1109,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-078 - The speed test: two new catalogs, three steps, expected data made fresh
 - Date: 2026-11-27
-- Status: Accepted (built; not run). The two catalogs differ from the approved plan, which named one; the owner confirmed them: "I accept step B. Commit it without pushing. I approve step C with two new catalogs"
+- Status: Accepted; ran in Databricks on 2026-11-27 (step C). The two catalogs differ from the approved plan, which named one; the owner confirmed them: "I accept step B. Commit it without pushing. I approve step C with two new catalogs"
 - The problem: The test needs two datasets. Made with the same seed, their ids would collide in shared answer and result tables.
 - Options considered:
 1. One catalog per dataset, from a fixed list; the old catalog on a retired list the code can never use; steps part1, part2, whole; the start script makes the expected data itself in a temporary folder; at most 2 failed runs - good: no mixing; same layout for both / bad: two catalogs instead of one
