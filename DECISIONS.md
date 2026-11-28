@@ -1256,6 +1256,22 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: Step B has run, or a larger size is proposed.
 - Evidence: `docs/platform/NORMAL_DATABRICKS_PLAN.md` section 10, `aml_platform/cloud/`, `tests/test_platform_cloud.py`
 
+## D-088 - A third part takes the data past 1% of the target
+- Date: 2026-11-28
+- Status: Accepted; step B (one Databricks run) approved on 2026-11-28 ("complete untill loqds to databricks"), result not yet recorded
+- The problem: The owner wants more than 1% of the target before thinking about the next phase. The data in Databricks is 0.8%.
+- Options considered:
+1. Add a third `normal-half` part: 6,000 customers, 120,000 payments (1.2%) - good: keeps the accepted data, one more run / bad: 0.2 points more than asked
+2. Reach exactly 5,000 customers with a new part size - bad: parts of two sizes cannot be mixed, so it needs a new dataset made from the start
+3. Rebuild the full checker in Spark first - not needed at this size (it took 59 s on a laptop at 6,000 customers); still needed before much larger sizes
+- Decision: option 1: a step `normal3`, and the largest approved size goes from 4,000 to 6,000 customers.
+- Why: It is the smallest step past 1% that keeps the data already checked.
+- Trade-off we accept: Time, memory and compute in Databricks at this size are not measured until the run.
+- Who decided: the owner: "make progress to 1 % and then we thonk bronze", then "Approve step A to reach 1.2%." Details by Claude.
+- Tests removed, and why: none. Two were renamed because they now cover three steps (`test_the_three_steps_make_exactly_the_planned_data`, `test_the_answers_of_every_part_are_loaded`), and expected numbers changed in tests that share a run which now holds three parts.
+- Revisit when: Step B has run, or a size above 6,000 is proposed.
+- Evidence: `docs/platform/NORMAL_DATABRICKS_PLAN.md` section 12, `aml_platform/cloud/__init__.py`, `tests/test_platform_cloud.py`
+
 ## Challenge log
 
 ### C-044 - The normal data sometimes could not be built, and single tests hid how often

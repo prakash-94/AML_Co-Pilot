@@ -150,3 +150,44 @@ Two one-time runs, one try each, **0 failures**. Serverless: Python 3.11.10, Spa
 At about 6 s per group of 250, **writing** for 500,000 customers (2,000 groups) would be about 3 to 3.5 hours, if the time per group stayed the same; that is untested at any larger size. **The full checker is the clearest blocker:** it holds all data in memory and a part is not accepted without it, so its story and hint checks need Spark versions before much larger sizes. How Spark checks and the daily allowance behave at larger sizes is unknown.
 
 **2026-11-27: the owner accepted step B** ("I accept step B, commit it without pushing"). This does not start Phase 3, a larger size, another run or the query for computing used.
+
+## 12. Going past 1% of the target: a third part (2026-11-28)
+The owner asked to pass 1% before thinking about Bronze ("make progress to 1 % and then we thonk bronze"), then approved step A ("Approve step A to reach 1.2%.").
+
+| | Now in Databricks | With a third part | Target |
+|---|---|---|---|
+| Customers | 4,000 | 6,000 (1.2%) | 500,000 |
+| Accounts | 8,000 | 12,000 (1.2%) | 1,000,000 |
+| Payments | 80,000 | 120,000 (1.2%) | 10,000,000 |
+
+Parts hold 2,000 customers, so exactly 1% (5,000) cannot be reached by adding a part (D-088).
+
+- **Step A (this computer only):** allow 6,000 customers, add the step `normal3`, with tests; make all three parts in a new folder, checking after each.
+- **Step B (one Databricks run, needs its own approval):** commit step A here without pushing, then `run --step normal3`. Same pass marks as section 5. It uses the daily allowance shared with the old app. The run limit stays 30 minutes.
+
+### Step A result (on this computer; nothing ran in Databricks)
+Made in `local_data/normal_6000`, one part at a time.
+
+| | 1 part | 2 parts | 3 parts |
+|---|---|---|---|
+| Rows added, with answer rows | 81,866 | 80,977 | 81,219 |
+| Writing the new part | 6.8 s | 6.8 s | 7.7 s |
+| Full checker | 11.7 s | 31.4 s | 58.7 s |
+| Rules passed | 402/402 | 402/402 | 402/402 |
+| Planted stories matching | 72/72 | 144/144 | 216/216 |
+| Answer-key separation checks | 4/4 | 4/4 | 4/4 |
+| Hint tests outside limits (warnings at this size) | 6/36 | 3/36 | 3/36 |
+| Earlier files watched / changed | 0 / 0 | 200 / 0 | 393 / 0 |
+
+- With 1 and 2 parts the data fingerprints **equal those of the two Databricks runs**. With 3 parts it is `c25d0cc31645c6f7`; step B must match it.
+- In all: 244,062 rows (240,363 input, 3,699 answer rows).
+- **A separate look, without the project's checker:** 120,000 payments with no repeated id and no two the same even ignoring the id; no repeated customer or account id; 6,000 e-mails, 6,000 phone numbers and 5,712 national ids, none repeated.
+- The code that makes data is unchanged since the commit that ran in Databricks (`fb17b57`), so the data there can be added to. The launcher's real run record allows `normal3` next.
+- **Not measured:** how long the run takes in Databricks, its memory and compute at 6,000 customers.
+
+### Noticed for later: the hint tests start blocking at 10,000 customers
+Three facts still separate guilty from innocent customers a little more than allowed. With 3 parts: date of birth 0.637 and KYC risk rating 0.609 (limit 0.60), monthly volume among companies 0.372 (limit 0.40). They have moved toward the allowed range as parts were added, but that does **not** show they will be inside it. From 10,000 customers (five parts) a test outside its limit **stops acceptance**. Before going past 8,000 customers, this must be looked at on this computer.
+
+978 tests passed in one full run (11 new); `ruff check .` clean.
+
+**2026-11-28: the owner said to finish through loading into Databricks** ("complete untill loqds to databricks"). Claude replied, before doing it, that this means: save step A here without pushing, then one run that adds part 3, with no retry without asking. It does not start Phase 3 or a larger size.

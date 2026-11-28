@@ -50,10 +50,10 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Lint: `ruff check aml_copilot tests seed_high_risk_accounts.py` (the same command the CI uses).
 - New platform, make the pilot data (safe to run again after a stop): `python -m aml_platform.generator run --out local_data/pilot_p0`.
 - New platform, add data in parts (D-074): `python -m aml_platform.generator run --out <folder> --recipe half --parts 1`, then the same with `--parts 2`. Two half-size parts are the size of the pilot.
-- New platform, make "normal" data (D-080, D-084): `python -m aml_platform.generator run --out <new folder> --recipe normal` (4,000 customers; `normal-half` is half). The owner approved testing it up to 4,000 customers on a laptop.
+- New platform, make "normal" data (D-080, D-084): `python -m aml_platform.generator run --out <new folder> --recipe normal` (4,000 customers; `normal-half` is half). The owner approved testing it up to 6,000 customers on a laptop (D-088). From 10,000 customers the hint tests block: read docs/platform/NORMAL_DATABRICKS_PLAN.md section 12 first.
 - New platform, check that data and write a report: `python -m aml_platform.generator check --out local_data/pilot_p0`. After any change to the generator or the data model, use a new output folder.
 - Making data larger than the pilot (1,000 customers, 2,000 accounts, 10,000 payments) needs the owner's approval.
-- Databricks (new platform): `python -m aml_platform.cloud.launch show` is safe (no network). `... run --step normal1|normal2 --yes-use-databricks` uses a daily quota shared with other work: only after the owner approves that run. See docs/platform/NORMAL_DATABRICKS_PLAN.md.
+- Databricks (new platform): `python -m aml_platform.cloud.launch show` is safe (no network). `... run --step normal1|normal2|normal3 --yes-use-databricks` uses a daily quota shared with other work: only after the owner approves that run. See docs/platform/NORMAL_DATABRICKS_PLAN.md.
 - Rebuild the document index: `python -m aml_copilot.retrieval build`.
 - Measure quality (spends money unless you omit `--yes`): `python -m aml_copilot.evaluation run --yes --cap 3`.
 - Deploy to Databricks: `python scripts/dbx_deploy.py validate` then `deploy`; start the page with `run copilot`; run one account with `run investigate --params account_id=ACC-H-00000`.
@@ -82,7 +82,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - After each run, tell me the total number of tests and how many are new. The count only goes up. If a test is removed, explain why in DECISIONS.md.
 - Tests must not need the internet, real keys or real data. Use fakes.
 - Test command: `pytest -q`
-- Baseline on 2026-11-27 (normal-data Databricks steps, branch `production-hardening`): 967 tests (965 in the last full run, about 24 minutes, plus 2 added after it and run on their own); `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 339 in `tests/test_platform_*.py`.)
+- Baseline on 2026-11-28 (third part of the normal data, branch `production-hardening`): 978 tests, all passed in one full run (about 11 minutes; earlier full runs took over 20); `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 350 in `tests/test_platform_*.py`.)
 - The data design is defined in `docs/design/model_spec.py`; after changing it run `python docs/design/model_spec.py`, then the tests. This design file lives outside `aml_copilot/` on purpose: it is not application code.
 - A test that touches settings must not leak into the real environment: `tests/test_dbx.py` has an automatic fixture, `private_environment`, for that.
 - To run one test: `pytest tests/test_webapp.py::test_a_request_with_no_identity_is_401 -q`.

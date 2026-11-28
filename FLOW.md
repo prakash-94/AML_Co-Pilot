@@ -305,13 +305,14 @@ A "batch" is one group of customers with everything they did. A "receipt" is a s
 | A quality rule, separation check or pattern check fails | The check command reports it and ends with exit code 1 |
 | A shortcut (leak) test outside its limit | Reported; blocks only from 10,000 customers upward |
 
-## 10. Running the data test in Databricks (RAN: normal data up to 4,000 customers, 2026-11-27)
+## 10. Running the data test in Databricks (RAN: normal data up to 4,000 customers, 2026-11-27; `normal3` built, not run)
 The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_platform_cloud.py`). Earlier real runs used earlier code: the first pilot (docs/platform/PHASE2_DATABRICKS_REPORT.md) and the speed test (docs/platform/SPEED_AND_PARTS_PLAN.md section 9). What follows is the current code, for the normal data (docs/platform/NORMAL_DATABRICKS_PLAN.md).
 
 ```
 step normal1:  new catalog -> bad-row proof -> make part 1 (2,000 customers) -> check -> accept
 step normal2:  first confirm this code may add to the data -> bad-row proof -> fingerprint old files
                -> add part 2 (2,000 more) -> old files unchanged? -> check new rows -> accept
+step normal3:  the same as normal2, adding part 3 (6,000 customers in all, D-088)
 ```
 Each stage writes its time and the program's peak memory to the run's log as it ends (D-087).
 
@@ -333,7 +334,7 @@ Each stage writes its time and the program's peak memory to the run's log as it 
 | A table left without its CHECK rules | The missing rules are added |
 | Spark writes a different number of rows or a different value | `OutputError`; no receipt is written |
 | The bad rows are not counted exactly | Reported; nothing is accepted |
-| `normal2` while part 1 is not accepted | Stops before writing |
+| `normal2` or `normal3` while an earlier part is not accepted | Stops before writing |
 | Data differs from the laptop's | Reported in the summary; the run still finishes |
 | A failed run | Recorded; not retried. After 2, or one quota error, the launcher refuses to start more |
 | The run cannot be followed, or the answer to the start request is lost | Recorded as `unknown` or `submitted`; all further runs refused until looked at |

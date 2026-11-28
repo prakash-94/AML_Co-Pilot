@@ -64,8 +64,10 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P2-N | Accept step C (writing target met, checking target missed by about 15 s)? | **Done 2026-11-27:** accepted |
 | P2-U | Approve the plan to test the normal data in Databricks? | **Step A approved 2026-11-27:** "Approve step A. Retire the old test areas and keep them" |
 | P2-V | Accept step A and approve the two Databricks runs? | **Approved 2026-11-27:** "I accept step A. Commit it without pushing. Approve step B: both runs. Nothing urgent needs the daily allowance." |
-| P2-W | Accept step B? | **Done 2026-11-27:** accepted. Still to choose: start Phase 3 (Bronze) with the 4,000-customer data, or first rebuild the full checker in Spark |
+| P2-W | Accept step B? | **Done 2026-11-27:** accepted. On 2026-11-28 the owner chose to pass 1% of the target before thinking about Bronze |
 | P2-X | One small query to learn the computing used by the two runs? It uses a little of the daily allowance | Yes |
+| P2-Y | Approve building the third part on this computer (step A, to 1.2%)? | **Approved 2026-11-28:** "Approve step A to reach 1.2%." |
+| P2-Z | Accept step A, and approve the one Databricks run that adds part 3 (step B)? | **Approved 2026-11-28:** "complete untill loqds to databricks" |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |

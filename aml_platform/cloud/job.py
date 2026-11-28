@@ -2,6 +2,7 @@
 
     --step normal1  new place: bad-row proof, make a half-size normal part, check it, accept it
     --step normal2  add a second one: earlier files must not change; check the new rows
+    --step normal3  add a third one, with the same rules as the second
 
 Each step times its stages (D-078). One save covers a whole part (D-076).
 

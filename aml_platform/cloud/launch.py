@@ -4,6 +4,7 @@
         prints what would be uploaded and started. Uses no network and reads no secret.
     python -m aml_platform.cloud.launch run --step normal1 --yes-use-databricks
     python -m aml_platform.cloud.launch run --step normal2 --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step normal3 --yes-use-databricks
 
 Safety: nothing touches Databricks without --yes-use-databricks. Each run is a ONE-TIME serverless run
 (no saved job, no schedule) with automatic retries off. After 2 failed runs it refuses to start more.
