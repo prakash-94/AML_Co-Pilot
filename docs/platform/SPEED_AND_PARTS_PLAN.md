@@ -1,6 +1,6 @@
 # Plan - faster Databricks runs, and adding data in parts
 
-**Status (2026-11-27): step A is built on this computer and tested; the owner accepted it on 2026-11-27 and approved starting step B. Step B is built and tested with a pretend Spark (section 8); the owner accepted it and approved step C with two new catalogs. Step C has not run yet. Nothing in steps A or B was run in Databricks.** The owner approved step A with the three recommendations in section 6 ("Approve step A with your recommendations."). Sections 1 to 5 are the plan as approved; section 7 reports step A.
+**Status (2026-11-27): step A is built on this computer and tested; the owner accepted it on 2026-11-27 and approved starting step B. Step B is built and tested with a pretend Spark (section 8). On 2026-11-27 the owner accepted it and approved step C with two new catalogs. Step C has not run yet. Nothing in steps A or B was run in Databricks.** The owner approved step A with the three recommendations in section 6 ("Approve step A with your recommendations."). Sections 1 to 5 are the plan as approved; section 7 reports step A.
 Asked for by the owner: "plan the speed fixes and adding data in parts". Continues P2-E (speed).
 
 **Words used here.** A *group* is 250 customers, as today. A **part** is a pack of whole groups that is added, saved and restarted as one piece. A *recipe* is the settings that decide what every part looks like.

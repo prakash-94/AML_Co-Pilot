@@ -1109,7 +1109,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-078 - The speed test: two new catalogs, three steps, expected data made fresh
 - Date: 2026-11-27
-- Status: Accepted (built; not run). The two catalogs differ from the first plan, which named one; **the owner confirmed them** on 2026-11-27 ("I accept step B. Commit it without pushing. I approve step C with two new catalogs")
+- Status: Accepted (built; not run). The two catalogs differ from the approved plan, which named one; the owner confirmed them: "I accept step B. Commit it without pushing. I approve step C with two new catalogs"
 - The problem: The test needs two datasets. Made with the same seed, their ids would collide in shared answer and result tables.
 - Options considered:
 1. One catalog per dataset, from a fixed list; the old catalog on a retired list the code can never use; steps part1, part2, whole; the start script makes the expected data itself in a temporary folder; at most 2 failed runs - good: no mixing; same layout for both / bad: two catalogs instead of one
