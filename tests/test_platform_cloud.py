@@ -7,21 +7,38 @@ real Spark or Databricks accept any of it. That is first seen in a real, separat
 import json
 import re
 import socket
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from aml_platform import model
-from aml_platform.cloud import CATALOG, MARKER, job, launch, objects, spark_checks
+from aml_platform.cloud import (
+    DATASETS,
+    MARKER,
+    RETIRED_CATALOGS,
+    canary,
+    job,
+    launch,
+    objects,
+    spark_checks,
+)
 from aml_platform.cloud.spark_sink import SparkSink
 from aml_platform.generator import writer
-from aml_platform.generator.config import GeneratorConfig
+from aml_platform.generator.config import HALF_PART, GeneratorConfig
 from aml_platform.generator.storage import Layout, parquet_bytes, read_rows
 from aml_platform.quality import checks, loader
-from aml_platform.quality.report import run_checks
-from aml_platform.quality.sql_rules import table_rule_queries
+from aml_platform.quality.report import run_checks, save_results
+from aml_platform.quality.sql_rules import (
+    one_pass_query,
+    row_conditions,
+    set_rule_queries,
+    table_rule_queries,
+)
 
 PILOT = GeneratorConfig()
+WHOLE = DATASETS["whole"]["catalog"]
+GROWING = DATASETS["parts"]["catalog"]
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -81,7 +98,65 @@ class FakeSpark:
     def __init__(self, volumes: Path, catalogs: dict | None = None):
         self.volumes, self.catalogs = volumes, dict(catalogs or {"workspace": "", "system": ""})
         self.tables, self.constraints, self.statements = {}, {}, []
+        # failing: (view, text inside a condition or query) -> the number of failing rows to report
         self.incoming, self.failing, self.lose_a_row = [], {}, False
+        self.view_folders, self.view_feeds, self.blind_to = {}, {}, set()
+        self.canary = sqlite3.connect(":memory:")
+
+    def _view_rows(self, view: str, folders: set[int] | None = None) -> int:
+        """Rows of a pretend view, counted from the real files, optionally from some folders only."""
+        base = Path(self.view_folders[self.view_feeds[view]])
+        return sum(
+            len(read_rows(path))
+            for path in base.glob("batch=*/*.parquet")
+            if folders is None or int(path.parent.name.split("=")[1]) in folders
+        )
+
+    def _planted(self, view: str, text: str) -> int:
+        return next(
+            (n for (where, part), n in self.failing.items() if where == view and part in text), 0
+        )
+
+    def _one_pass(self, statement: str):
+        view = re.search(r" FROM (\w+)(?: WHERE .*)?$", statement)[1]
+        chosen = re.search(r"WHERE `aml_batch` IN \(([\d, ]+)\)$", statement)
+        folders = {int(n) for n in chosen[1].split(",")} if chosen else None
+        row = {"rows_checked": self._view_rows(view, folders)}
+        pattern = r"coalesce\(sum\(CASE WHEN (.*?) THEN 1 ELSE 0 END\), 0\) AS (r\d+)"
+        for condition, name in re.findall(pattern, statement):
+            row[name] = self._planted(view, condition)
+        return Result([row])
+
+    def _canary(self, statement: str):
+        """The bad-row proof is REALLY run, in SQLite. Only the text-to-number step is imitated."""
+        if statement.startswith("CREATE OR REPLACE TEMP VIEW canary_child"):
+            self.canary.execute("DROP TABLE IF EXISTS canary_child")
+            self.canary.execute("CREATE TABLE canary_child (id, code, parent_id, amount, aml_invalid)")
+            for row_id, code, parent, text in canary.ROWS:
+                number = float(text) if re.fullmatch(r"-?\d+(\.\d+)?", text) else None
+                self.canary.execute(
+                    "INSERT INTO canary_child VALUES (?, ?, ?, ?, ?)",
+                    (row_id, code, parent, number, int(number is None)),
+                )
+            return Result([])
+        if statement.startswith("CREATE OR REPLACE TEMP VIEW "):
+            name = statement.split()[5]
+            self.canary.execute(f"DROP VIEW IF EXISTS {name}")
+            self.canary.execute(statement.replace("OR REPLACE TEMP ", ""))
+            return Result([])
+        cursor = self.canary.execute(statement)
+        names = [column[0] for column in cursor.description]
+        row = dict(zip(names, cursor.fetchone()))
+        if statement.startswith("SELECT count(*) AS rows_checked"):
+            _, rule_ids = canary.rule_queries()[0]
+            for number, rule_id in enumerate(rule_ids):
+                if rule_id in self.blind_to:
+                    row[f"r{number}"] = 0
+        else:
+            for rule_id, query in canary.rule_queries()[1]:
+                if rule_id in self.blind_to and query == statement:
+                    row = {name: 0 for name in row}
+        return Result([row])
 
     def createDataFrame(self, data, schema):
         return Frame(self, data, re.findall(r"`([^`]+)` STRING", schema))
@@ -125,7 +200,9 @@ class FakeSpark:
             self.constraints[found[1]].add(found[2])
             return Result([])
         if found := re.match(
-            r"INSERT INTO (\S+) SELECT .* FROM parquet\.`([^`]+)`$", statement, re.DOTALL
+            r"INSERT INTO (\S+) SELECT .* FROM parquet\.`([^`]+)` AS s WHERE NOT EXISTS",
+            statement,
+            re.DOTALL,
         ):
             self.tables[found[1]] |= {(found[2], n) for n in range(self._file_rows(found[2]))}
             return Result([])
@@ -138,27 +215,28 @@ class FakeSpark:
             return Result([])
         if found := re.fullmatch(r"SELECT count\(\*\) AS n FROM parquet\.`([^`]+)`", statement):
             return Result([{"n": self._file_rows(found[1])}])
-        if found := re.fullmatch(rf"SELECT count\(\*\) AS n FROM ({CATALOG}\.\S+)", statement):
+        if found := re.fullmatch(r"SELECT count\(\*\) AS n FROM (aml_platform\w*\.\S+)", statement):
             return Result([{"n": len(self.tables[found[1]])}])
-        if statement.startswith("CREATE OR REPLACE TEMP VIEW "):
-            return Result([])
         if found := re.fullmatch(r"DESCRIBE DETAIL (\S+)", statement):
             return Result([{"sizeInBytes": 100 + len(self.tables[found[1]])}])
+        if "canary" in statement:
+            return self._canary(statement)
         if found := re.fullmatch(
-            r"SELECT count\(\*\) FROM silver_(customer|account|payment_transaction)", statement
+            r"CREATE OR REPLACE TEMP VIEW (raw_\w+) AS SELECT \* FROM parquet\.`([^`]+)`", statement
         ):
-            feed = self.volumes / CATALOG / "landing" / "files" / found[1]
-            return Result([{"count(1)": self._file_rows(str(feed))}])
+            self.view_folders[found[1]] = found[2]
+            return Result([])
+        if statement.startswith("CREATE OR REPLACE TEMP VIEW "):
+            view = statement.split()[5]
+            self.view_feeds[view] = re.search(r"FROM (raw_\w+) r", statement)[1]
+            return Result([])
+        if statement.startswith("SELECT count(*) AS rows_checked"):
+            return self._one_pass(statement)
+        if found := re.fullmatch(r"SELECT count\(\*\) FROM (silver_\w+|eval_\w+)", statement):
+            return Result([{"count(1)": self._view_rows(found[1])}])
         if statement.startswith(("SELECT count(*) FROM ", "SELECT coalesce(sum(n - 1), 0)")):
-            return Result(
-                [
-                    {
-                        "count(1)": next(
-                            (n for text, n in self.failing.items() if text in statement), 0
-                        )
-                    }
-                ]
-            )
+            view = re.search(r"FROM ((?:silver|eval)_\w+)", statement)[1]
+            return Result([{"count(1)": self._planted(view, statement)}])
         raise AssertionError(f"unexpected statement: {statement[:200]}")
 
 
@@ -270,27 +348,27 @@ def runner(spark):
 
 def test_a_new_workspace_gets_exactly_the_planned_objects(tmp_path):
     spark = FakeSpark(tmp_path)
-    assert objects.provision(runner(spark), create_catalog=True) == "catalog created"
-    assert spark.catalogs[CATALOG] == MARKER
+    assert objects.provision(runner(spark), WHOLE, create_catalog=True) == "catalog created"
+    assert spark.catalogs[WHOLE] == MARKER
     assert sorted(spark.tables) == sorted(
-        f"{CATALOG}.{n}" for n in (*objects.ANSWER_TABLES, *objects.RESULT_TABLES)
+        f"{WHOLE}.{n}" for n in (*objects.ANSWER_TABLES, *objects.RESULT_TABLES)
     )
     assert [s for s in spark.statements if s.startswith("CREATE VOLUME")] == [
-        f"CREATE VOLUME IF NOT EXISTS {CATALOG}.landing.files",
-        f"CREATE VOLUME IF NOT EXISTS {CATALOG}.eval.generator_files",
+        f"CREATE VOLUME IF NOT EXISTS {WHOLE}.landing.files",
+        f"CREATE VOLUME IF NOT EXISTS {WHOLE}.eval.generator_files",
     ]
     assert not any(".bronze" in s or ".silver." in s or ".gold" in s for s in spark.statements)
     for name in spark.tables:
-        wanted = len(model.tables()[name.removeprefix(f"{CATALOG}.")]["checks"])
+        wanted = len(model.tables()[name.removeprefix(f"{WHOLE}.")]["checks"])
         assert len(spark.constraints[name]) == wanted
 
 
 def test_running_setup_again_creates_nothing_twice(tmp_path):
     spark = FakeSpark(tmp_path)
-    objects.provision(runner(spark), create_catalog=True)
+    objects.provision(runner(spark), WHOLE, create_catalog=True)
     before = len(spark.statements)
     assert (
-        objects.provision(runner(spark), create_catalog=False)
+        objects.provision(runner(spark), WHOLE, create_catalog=False)
         == "catalog already made by this code"
     )
     again = spark.statements[before:]
@@ -300,17 +378,17 @@ def test_running_setup_again_creates_nothing_twice(tmp_path):
 def test_a_table_left_without_its_rules_gets_them(tmp_path):
     """A run can stop between creating a table and adding its CHECK rules."""
     spark = FakeSpark(tmp_path)
-    objects.provision(runner(spark), create_catalog=True)
-    name = f"{CATALOG}.eval.scenario"
+    objects.provision(runner(spark), WHOLE, create_catalog=True)
+    name = f"{WHOLE}.eval.scenario"
     spark.constraints[name].clear()
-    objects.provision(runner(spark), create_catalog=False)
+    objects.provision(runner(spark), WHOLE, create_catalog=False)
     assert len(spark.constraints[name]) == len(model.tables()["eval.scenario"]["checks"])
 
 
 @pytest.mark.parametrize(
     "catalogs, create, message",
     [
-        ({CATALOG: "someone else's catalog"}, True, "was not created by this code"),
+        ({WHOLE: "someone else's catalog"}, True, "was not created by this code"),
         ({"aml_platform_prod": ""}, True, "unexpected catalog"),
         ({"workspace": ""}, False, "does not exist"),
     ],
@@ -318,57 +396,166 @@ def test_a_table_left_without_its_rules_gets_them(tmp_path):
 def test_setup_refuses_anything_that_is_not_ours(tmp_path, catalogs, create, message):
     spark = FakeSpark(tmp_path, catalogs)
     with pytest.raises(objects.ProvisionError, match=message):
-        objects.provision(runner(spark), create_catalog=create)
+        objects.provision(runner(spark), WHOLE, create_catalog=create)
     assert not any(s.startswith(("CREATE", "ALTER", "INSERT")) for s in spark.statements)
 
 
-# ── the whole job, both steps ──
+@pytest.mark.parametrize("name", [*RETIRED_CATALOGS, "workspace", "aml_platform_prod"])
+def test_the_retired_catalog_and_foreign_catalogs_can_never_be_used(tmp_path, name):
+    spark = FakeSpark(tmp_path, {name: MARKER})
+    with pytest.raises(objects.ProvisionError, match="not a catalog this code may use"):
+        objects.provision(runner(spark), name, create_catalog=True)
+    assert spark.statements == []
+
+
+def test_the_retired_catalog_may_exist_and_is_left_alone(tmp_path):
+    spark = FakeSpark(tmp_path, {RETIRED_CATALOGS[0]: MARKER})
+    objects.provision(runner(spark), WHOLE, create_catalog=True)
+    assert not [s for s in spark.statements if re.search(rf"{RETIRED_CATALOGS[0]}(?!\w)", s)]
+
+
+# ── the whole job: the three steps of the speed test ──
 @pytest.fixture(scope="module")
-def job_run(tmp_path_factory, local_pilot):
+def expected(tmp_path_factory):
+    """What each step's data must be, made on 'this computer' (saved batch by batch)."""
+    base = tmp_path_factory.mktemp("expected")
+    return {
+        "part1": writer.generate(HALF_PART, base / "one", parts=1)["fingerprint"],
+        "part2": writer.generate(HALF_PART, base / "two", parts=2)["fingerprint"],
+        "whole": writer.generate(PILOT, base / "whole")["fingerprint"],
+    }
+
+
+def run_job(spark, volumes, step, fingerprint=None):
+    options = ["--step", step, "--volumes-root", str(volumes), "--code-version", "abc1234"]
+    if fingerprint:
+        options += ["--expect-fingerprint", fingerprint]
+    return job.main(options, spark=spark)
+
+
+@pytest.fixture(scope="module")
+def job_run(tmp_path_factory, expected):
     volumes = tmp_path_factory.mktemp("volumes")
-    spark = FakeSpark(volumes)
-    options = [
-        "--volumes-root",
-        str(volumes),
-        "--code-version",
-        "abc1234",
-        "--expect-fingerprint",
-        local_pilot[1],
-    ]
-    first = job.main(["--step", "first", *options], spark=spark)
-    second = job.main(["--step", "resume", *options], spark=spark)
-    return spark, job.layout_for(str(volumes)), first, second
+    spark = FakeSpark(volumes, {"workspace": "", "system": "", RETIRED_CATALOGS[0]: MARKER})
+    done = {step: run_job(spark, volumes, step, expected[step]) for step in expected}
+    layouts = {
+        name: job.layout_for(str(volumes), dataset["catalog"])
+        for name, dataset in DATASETS.items()
+    }
+    return spark, layouts, done
 
 
-def test_the_first_step_stops_on_purpose_after_two_batches(job_run):
-    first = job_run[2]
-    assert (first["status"], first["written"], first["catalog"]) == (
-        "PARTIAL",
-        [0, 1],
-        "catalog created",
+@pytest.mark.parametrize("step", ["part1", "part2", "whole"])
+def test_every_step_passes_and_gives_the_same_data_as_the_laptop(job_run, expected, step):
+    found = job_run[2][step]
+    assert launch.problems(step, found) == []
+    assert found["same_data_as_laptop"] is True and found["fingerprint"] == expected[step]
+    assert found["full_checker"]["rules_passed"] == found["full_checker"]["rules_run"] == 399
+    assert found["spark_checks"]["run"] == 358 and found["checks_can_fail"] is True
+    assert found["bad_row_counts"] == canary.EXPECTED
+
+
+@pytest.mark.parametrize("step, saves", [("part1", 28), ("part2", 23), ("whole", 28)])
+def test_each_table_is_saved_once_per_part(job_run, step, saves):
+    """Batch by batch the same data took 98 saves for the pilot, and 92 for a later part's 4 groups."""
+    assert job_run[2][step]["saves"] == saves
+
+
+def test_adding_the_second_part_changes_no_earlier_file(job_run):
+    first, second = job_run[2]["part1"], job_run[2]["part2"]
+    assert first["earlier_files"] == 0 and second["earlier_files"] > 0
+    assert second["earlier_files_unchanged"] is True
+    assert (first["accepted_parts"], second["accepted_parts"]) == ([1], [1, 2])
+    assert (second["written"], second["skipped"]) == ([3, 4], [0, 1, 2])
+
+
+def test_a_changed_earlier_file_is_reported_not_assumed_away(tmp_path, monkeypatch):
+    """The claim "nothing old changed" must come from comparing, so a difference has to show up."""
+    spark = FakeSpark(tmp_path)
+    run_job(spark, tmp_path, "part1")
+    real, calls = job.frozen_files, []
+
+    def second_look_differs(layout):
+        found = real(layout)
+        calls.append(1)
+        if len(calls) == 2:
+            found[next(iter(found))] = "a different fingerprint"
+        return found
+
+    monkeypatch.setattr(job, "frozen_files", second_look_differs)
+    summary = run_job(spark, tmp_path, "part2")
+    assert summary["earlier_files_unchanged"] is False
+    assert "adding the part changed an earlier file" in launch.problems("part2", summary)
+
+
+def test_the_files_watched_for_changes_include_data_receipts_and_acceptance(job_run):
+    names = [name.replace("\\", "/") for name in job.frozen_files(job_run[1]["parts"])]
+    for wanted in ("/landing_volume", "/_checkpoints/", "/_accepted/", "/eval/", ".parquet"):
+        if wanted == "/landing_volume":
+            wanted = "/landing/files/"
+        assert any(wanted in name for name in names), wanted
+
+
+def test_adding_a_part_judges_row_rules_on_the_new_rows_only(job_run):
+    first, second = (job_run[2][s]["spark_checks"] for s in ("part1", "part2"))
+    assert first["row_rules_judged_folders"] is None
+    assert second["row_rules_judged_folders"] == [3]
+
+
+def test_the_row_rules_really_judge_only_the_new_rows(job_run):
+    """Checking what the job says it judged missed a filter that was never put into the query."""
+    spark, layout = job_run[0], job_run[1]["parts"]
+
+    def judged(folders) -> int:
+        results = spark_checks.run(runner(spark), layout, HALF_PART, 2, folders)
+        assert [r for r in results if not r.passed] == []
+        return next(
+            r.rows_checked
+            for r in results
+            if (r.table, r.rule_id) == ("silver.payment_transaction", "check:1")
+        )
+
+    assert (judged(None), judged([3])) == (10000, 5000)
+
+
+def test_the_checks_ask_far_fewer_questions_of_the_data(job_run):
+    """30 one-pass questions, 88 for ids and links; adding a part counts 3 whole tables as well.
+    Before step B the same 358 results took 381 questions."""
+    assert job_run[2]["whole"]["spark_checks"]["data_questions"] == 118
+    assert job_run[2]["part2"]["spark_checks"]["data_questions"] == 121
+
+
+def test_every_stage_is_timed(job_run):
+    found = job_run[2]["part2"]
+    assert set(found["writing_seconds"]) == {
+        "build",
+        "save",
+        "measure_files",
+        "spark_write",
+        "read_back",
+    }
+    assert {"create_objects", "load_answers", "spark_checks", "full_checker"} <= set(
+        found["stage_seconds"]
     )
-    assert "fingerprint" not in first
+    assert found["customer_groups_written"] == 2 and found["seconds_per_customer_group"] >= 0
 
 
-def test_the_second_step_finishes_proves_restart_and_compares_the_data(job_run, local_pilot):
-    second = job_run[3]
-    assert second["status"] == "SUCCEEDED" and second["restart_skipped_finished_batches"] is True
-    assert second["same_data_as_laptop"] is True and second["fingerprint"] == local_pilot[1]
-    assert second["spark_checks"]["failed"] == [] and second["spark_and_sqlite_disagree"] == []
-    assert second["full_checker"]["rules_passed"] == second["full_checker"]["rules_run"] == 399
-    assert (
-        set(second["file_bytes"]) == {"landing", "answers", "receipts"}
-        and len(second["table_bytes"]) == 6
-    )
+def test_the_answers_of_both_parts_are_loaded(job_run):
+    first, second = (job_run[2][s]["answer_table_rows"] for s in ("part1", "part2"))
+    assert first["eval.scenario"] == 72 and second["eval.scenario"] == 144
 
 
 def test_the_report_is_written_in_the_private_place(job_run):
-    layout = job_run[1]
-    report = (layout.private / "reports" / "databricks_report.md").read_text(encoding="utf-8")
-    assert "inside Databricks" in report and not list(layout.landing.rglob("*.md"))
+    layout = job_run[1]["parts"]
+    for step in ("part1", "part2"):
+        report = (layout.private / "reports" / f"databricks_report_{step}.md").read_text(
+            encoding="utf-8"
+        )
+        assert "inside Databricks" in report
+    assert not list(layout.landing.rglob("*.md"))
 
 
-def test_the_job_never_drops_deletes_or_overwrites(job_run):
+def test_the_job_never_drops_deletes_overwrites_or_touches_the_retired_catalog(job_run):
     statements = [s.upper() for s in job_run[0].statements]
     assert len(statements) > 300
     for word in ("DROP ", "DELETE ", "TRUNCATE ", "OVERWRITE", "UPDATE ", "MERGE ", "VACUUM"):
@@ -377,42 +564,147 @@ def test_the_job_never_drops_deletes_or_overwrites(job_run):
     written = [
         s for s in statements if s.startswith(("CREATE CATALOG", "CREATE TABLE", "INSERT", "ALTER"))
     ]
-    assert all(CATALOG.upper() in s for s in written)
+    ours = [d["catalog"].upper() for d in DATASETS.values()]
+    assert all(any(name in s for name in ours) for s in written)
+    retired = rf"{RETIRED_CATALOGS[0].upper()}(?!\w)"
+    assert not [s for s in statements if re.search(retired, s)]
 
 
 def test_different_data_is_reported_and_does_not_stop_the_run(tmp_path):
-    spark = FakeSpark(tmp_path)
-    options = ["--volumes-root", str(tmp_path), "--expect-fingerprint", "0" * 64]
-    job.main(["--step", "first", *options], spark=spark)
-    assert job.main(["--step", "resume", *options], spark=spark)["same_data_as_laptop"] is False
+    found = run_job(FakeSpark(tmp_path), tmp_path, "whole", "0" * 64)
+    assert found["same_data_as_laptop"] is False
 
 
-def test_a_failing_spark_check_and_a_disagreement_are_reported(tmp_path):
+def test_a_failing_spark_check_is_reported_and_nothing_is_accepted(tmp_path):
     spark = FakeSpark(tmp_path)
-    spark.failing = {"FROM silver_account WHERE `account_id` IS NULL": 3}
-    job.main(["--step", "first", "--volumes-root", str(tmp_path)], spark=spark)
-    summary = job.main(["--step", "resume", "--volumes-root", str(tmp_path)], spark=spark)
+    spark.failing = {("silver_account", "`account_id` IS NULL"): 3}
+    summary = run_job(spark, tmp_path, "whole")
     assert summary["spark_checks"]["failed"] == ["silver.account required:account_id: 3"]
     assert summary["spark_and_sqlite_disagree"] == [
         "silver.account required:account_id: Spark 3, SQLite 0"
     ]
+    assert summary["accepted_parts"] == []
+
+
+def test_a_second_part_is_refused_when_the_first_was_not_accepted(tmp_path):
+    spark = FakeSpark(tmp_path)
+    spark.failing = {("silver_account", "`account_id` IS NULL"): 3}
+    run_job(spark, tmp_path, "part1")
+    layout = job.layout_for(str(tmp_path), GROWING)
+    before = job.frozen_files(layout)
+    spark.failing = {}
+    with pytest.raises(RuntimeError, match="has not been accepted"):
+        run_job(spark, tmp_path, "part2")
+    assert job.frozen_files(layout) == before
+
+
+def test_a_second_part_is_refused_when_there_is_no_first(tmp_path):
+    with pytest.raises(objects.ProvisionError, match="does not exist"):
+        run_job(FakeSpark(tmp_path), tmp_path, "part2")
+
+
+@pytest.mark.parametrize("rule", sorted(canary.EXPECTED))
+def test_a_check_that_cannot_fail_is_caught_by_the_bad_rows(tmp_path, rule):
+    """Each kind of check, made blind in turn: the proof must notice every one."""
+    spark = FakeSpark(tmp_path)
+    spark.blind_to = {rule}
+    proof = canary.self_test(runner(spark))
+    assert proof["ok"] is False and proof["found"][rule] == 0
+
+
+def test_a_run_whose_checks_cannot_fail_accepts_nothing(tmp_path):
+    spark = FakeSpark(tmp_path)
+    spark.blind_to = {"check:1"}
+    summary = run_job(spark, tmp_path, "whole")
+    assert summary["checks_can_fail"] is False and summary["accepted_parts"] == []
+    assert launch.problems("whole", summary)
 
 
 def test_answers_are_not_loaded_twice_and_a_wrong_count_is_refused(job_run):
-    spark, layout = job_run[0], job_run[1]
+    spark, layout = job_run[0], job_run[1]["whole"]
     before = {k: len(v) for k, v in spark.tables.items()}
-    inserts = len([s for s in spark.statements if s.startswith("INSERT")])
-    objects.load_answers(runner(spark), layout)
-    assert len([s for s in spark.statements if s.startswith("INSERT")]) == inserts
+    objects.load_answers(runner(spark), WHOLE, layout)
     assert {k: len(v) for k, v in spark.tables.items()} == before
-    name = f"{CATALOG}.eval.scenario"
+    name = f"{WHOLE}.eval.scenario"
     saved = set(spark.tables[name])
-    spark.tables[name] = set(list(saved)[:5])
     try:
-        with pytest.raises(objects.ProvisionError, match="holds 5 rows"):
-            objects.load_answers(runner(spark), layout)
+        spark.tables[name] = set(list(saved)[:5])
+        assert objects.load_answers(runner(spark), WHOLE, layout)["eval.scenario"] == len(saved)
+        spark.tables[name] = saved | {("a stranger's row", 1)}
+        with pytest.raises(objects.ProvisionError, match="holds 145 rows"):
+            objects.load_answers(runner(spark), WHOLE, layout)
     finally:
         spark.tables[name] = saved
+
+
+def test_new_answer_rows_are_matched_by_their_full_key(job_run):
+    statement = next(
+        s
+        for s in job_run[0].statements
+        if s.startswith("INSERT INTO") and "eval.scenario_entity" in s
+    )
+    for key in ("scenario_id", "entity_type", "entity_id", "entity_role"):
+        assert f"t.`{key}` = s.`{key}`" in statement
+
+
+# ── saving a whole part at once ──
+def by_part(tmp_path, cfg=HALF_PART, **options):
+    return writer.generate(cfg, tmp_path / "p", save_by="part", **options)
+
+
+def test_saving_by_part_gives_the_same_rows_with_fewer_saves(tmp_path, expected):
+    summary = by_part(tmp_path, parts=2)
+    assert (summary["fingerprint"], summary["saves"]) == (expected["part2"], 51)
+    receipts = sorted(p.name for p in (tmp_path / "p" / writer.CHECKPOINTS).iterdir())
+    assert receipts == ["batch=0000.json", "batch=0003.json"]
+    writer.verify_dataset(tmp_path / "p", HALF_PART)
+    assert run_checks(tmp_path / "p").usable
+
+
+def test_a_stop_between_two_parts_then_restart_saving_by_part(tmp_path, expected):
+    first = by_part(tmp_path, parts=2, stop_after=1)
+    assert (first["status"], first["written"]) == ("PARTIAL", [0, 1, 2])
+    second = by_part(tmp_path, parts=2)
+    assert (second["written"], second["skipped"]) == ([3, 4], [0, 1, 2])
+    assert second["fingerprint"] == expected["part2"]
+
+
+def test_a_crash_before_a_part_receipt_redoes_the_whole_part(tmp_path, expected):
+    by_part(tmp_path, parts=1)
+    identity = writer.run_identity(HALF_PART, "part")
+    with pytest.raises(KeyboardInterrupt):
+        writer.write_unit(HALF_PART, tmp_path / "p", [3, 4], identity, fail_before_receipt=True)
+    summary = by_part(tmp_path, parts=2)
+    assert summary["written"] == [3, 4] and summary["fingerprint"] == expected["part2"]
+    writer.verify_dataset(tmp_path / "p", HALF_PART)
+
+
+def test_a_half_written_part_receipt_is_repaired(tmp_path, expected):
+    by_part(tmp_path, parts=2)
+    receipt = writer.receipt_path(tmp_path / "p", 3)
+    receipt.write_text(receipt.read_text()[:40])
+    summary = by_part(tmp_path, parts=2)
+    assert summary["written"] == [3, 4] and summary["fingerprint"] == expected["part2"]
+
+
+def test_an_accepted_part_saved_whole_is_never_rewritten(tmp_path):
+    by_part(tmp_path)
+    save_results(tmp_path / "p", run_checks(tmp_path / "p"))
+    victim = next((tmp_path / "p" / "landing" / "customer").rglob("*.parquet"))
+    victim.write_bytes(victim.read_bytes() + b"x")
+    with pytest.raises(writer.OutputError, match="must never change"):
+        by_part(tmp_path, parts=2)
+
+
+def test_the_way_of_saving_cannot_change_for_an_existing_dataset(tmp_path):
+    by_part(tmp_path)
+    with pytest.raises(writer.OutputError, match="different settings or code"):
+        writer.generate(HALF_PART, tmp_path / "p", parts=2, save_by="batch")
+
+
+def test_an_unknown_way_of_saving_is_refused(tmp_path):
+    with pytest.raises(writer.ConfigError, match="save_by must be one of"):
+        writer.generate(HALF_PART, tmp_path / "p", save_by="table")
 
 
 # ── the Spark SQL text ──
@@ -423,16 +715,52 @@ def test_the_rule_queries_use_backticks_so_spark_reads_names_as_names():
     assert len(queries) > 200 and not [q for q in queries if '"' in q]
 
 
+def spark_rules(full: str, table: dict, tables: dict) -> set[str]:
+    _, one_pass = spark_checks.table_pass(full, table, None)
+    return {*one_pass, *(rule for rule, _ in set_rule_queries(full, table, tables))}
+
+
 def test_spark_and_this_computer_run_the_same_table_rules(local_pilot):
     data = loader.load(local_pilot[0])
     local = {(r.table, r.rule_id) for r in checks.table_rules(data)}
     tables = spark_checks.checked_tables()
-    spark = {
-        (full, rule)
-        for full, t in tables.items()
-        for rule, _ in table_rule_queries(full, t, tables)
-    }
-    assert spark | {(full, "valid_types") for full in tables} == local
+    spark = {(full, rule) for full, t in tables.items() for rule in spark_rules(full, t, tables)}
+    assert spark == local
+
+
+def one_pass_counts(db, table: dict, view: str, where: str | None = None) -> dict:
+    query, rule_ids = one_pass_query(view, row_conditions(table), where)
+    cursor = db.execute(query)
+    row = dict(zip([c[0] for c in cursor.description], cursor.fetchone()))
+    return {"rows": row["rows_checked"], **{i: row[f"r{n}"] for n, i in enumerate(rule_ids)}}
+
+
+@pytest.mark.parametrize("spoil", [False, True])
+def test_the_one_pass_query_counts_exactly_what_one_query_per_rule_counts(local_pilot, spoil):
+    """Both forms are REALLY run here, on the pilot's data, clean and with bad values put in."""
+    data = loader.load(local_pilot[0])
+    if spoil:
+        data.db.execute("UPDATE silver_account SET account_type = 'NONSENSE' WHERE rowid <= 7")
+        data.db.execute("UPDATE silver_account SET opened_date = NULL WHERE rowid <= 3")
+        data.db.execute("UPDATE silver_payment_transaction SET amount = -5 WHERE rowid <= 4")
+    tables, wrong = spark_checks.checked_tables(), 0
+    for full, table in tables.items():
+        found = one_pass_counts(data.db, table, full.replace(".", "_"))
+        single = dict(table_rule_queries(full, table, tables))
+        for rule_id, _ in row_conditions(table):
+            assert found[rule_id] == data.one(single[rule_id]), (full, rule_id)
+            wrong += found[rule_id]
+    assert (wrong > 0) == spoil
+
+
+def test_the_one_pass_query_judges_only_the_folders_asked_for():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE t (amount, aml_batch)")
+    db.executemany("INSERT INTO t VALUES (?, ?)", [(-1, 1), (-1, 3), (5, 3), (-1, 4)])
+    table = {"columns": [], "checks": ["amount > 0"]}
+    assert one_pass_counts(db, table, "t") == {"rows": 4, "check:1": 3}
+    assert one_pass_counts(db, table, "t", "`aml_batch` IN (3)") == {"rows": 2, "check:1": 1}
+    assert one_pass_counts(db, table, "t", "`aml_batch` IN (9)") == {"rows": 0, "check:1": 0}
 
 
 def test_every_checked_table_gets_a_view_with_all_its_columns(tmp_path):
@@ -440,9 +768,16 @@ def test_every_checked_table_gets_a_view_with_all_its_columns(tmp_path):
         statement = spark_checks.typed_view(full, table)
         assert statement.startswith("CREATE OR REPLACE TEMP VIEW ")
         assert all(f"AS `{c['name']}`" in statement for c in table["columns"]), full
+        assert "AS `aml_invalid`" in statement and "r.`batch` AS INT) AS `aml_batch`" in statement
     raw = spark_checks.raw_views(split_layout(tmp_path))
     assert len(raw) == len(model.feed_columns()) + 3
     assert all(s.startswith("CREATE OR REPLACE TEMP VIEW raw_") for s in raw)
+
+
+def test_no_data_column_has_a_name_the_checks_use_for_themselves():
+    names = {c["name"] for t in model.tables().values() for c in t["columns"]}
+    names |= {c for columns in model.feed_columns().values() for c in columns}
+    assert not names & {"batch", "aml_batch", "aml_invalid"}
 
 
 def test_view_columns_read_the_right_files_columns():
@@ -463,12 +798,10 @@ def test_view_columns_read_the_right_files_columns():
 
 def test_the_type_check_covers_typed_columns_only():
     tables = model.tables()
-    query = spark_checks.invalid_values_query("silver.account", tables["silver.account"])
+    condition = spark_checks.invalid_condition("silver.account", tables["silver.account"])
+    assert "r.`opened_date` IS NOT NULL" in condition and "`account_id`" not in condition
     assert (
-        "`opened_date` IS NOT NULL" in query and "`account_id`" not in query and query.endswith(")")
-    )
-    assert (
-        spark_checks.invalid_values_query("eval.scenario_record", tables["eval.scenario_record"])
+        spark_checks.invalid_condition("eval.scenario_record", tables["eval.scenario_record"])
         is None
     )
 
@@ -494,7 +827,7 @@ def test_showing_the_plan_uses_no_network_and_no_secret(no_network, capsys):
     assert "<your own workspace folder>" in text and "disable_auto_optimization" in text
 
 
-@pytest.mark.parametrize("step", ["first", "resume"])
+@pytest.mark.parametrize("step", ["part1", "part2", "whole"])
 def test_nothing_happens_without_the_confirmation_flag(no_network, tmp_path, capsys, step):
     record = tmp_path / "runs.json"
     assert launch.main(["run", "--step", step], client_factory=forbidden_client, record=record) == 2
@@ -511,7 +844,7 @@ def test_only_code_and_the_model_are_uploaded():
 
 
 def test_the_run_request_is_one_time_without_retries_or_schedule():
-    body = launch.run_request("/Workspace/x", "first", "abc", "f" * 64, 1, "standard")
+    body = launch.run_request("/Workspace/x", "part1", "abc", "f" * 64, 1, "standard")
     task = body["tasks"][0]
     assert task["disable_auto_optimization"] is True and task["max_retries"] == 0
     assert (
@@ -519,10 +852,10 @@ def test_the_run_request_is_one_time_without_retries_or_schedule():
         and body["timeout_seconds"] == 1800
     )
     assert body["performance_target"] == "STANDARD" and "schedule" not in json.dumps(body)
-    assert "performance_target" not in launch.run_request("/w", "first", "a", "f", 1, "optimized")
+    assert "performance_target" not in launch.run_request("/w", "part1", "a", "f", 1, "optimized")
     assert (
         body["idempotency_token"]
-        != launch.run_request("/w", "first", "a", "f", 2, "standard")["idempotency_token"]
+        != launch.run_request("/w", "part1", "a", "f", 2, "standard")["idempotency_token"]
     )
     assert len(body["idempotency_token"]) <= 64
 
@@ -578,10 +911,10 @@ class FakeDatabricks:
 
 @pytest.fixture
 def ready(monkeypatch):
-    monkeypatch.setattr(launch, "expected_fingerprint", lambda: "f" * 64)
+    monkeypatch.setattr(launch, "expected_fingerprint", lambda step: "f" * 64)
 
 
-def go(tmp_path, client, step="first"):
+def go(tmp_path, client, step="part1"):
     return launch.main(
         ["run", "--step", step, "--yes-use-databricks"],
         client_factory=lambda: client,
@@ -590,18 +923,16 @@ def go(tmp_path, client, step="first"):
     )
 
 
-def test_a_run_is_submitted_once_and_its_summary_recorded(ready, tmp_path, capsys):
-    client = FakeDatabricks(
-        log='noise\nAML_SUMMARY_BEGIN\n{"status": "PARTIAL"}\nAML_SUMMARY_END\n'
-    )
+def test_a_run_is_submitted_once_and_its_summary_recorded(ready, tmp_path, capsys, job_run):
+    client = FakeDatabricks(log="noise\n" + log_of(job_run[2]["part1"]) + "\n")
     assert go(tmp_path, client) == 0
     assert client.count("/submit") == 1 and client.count("/workspace/import") == len(
         launch.files_to_upload()
     )
     entry = json.loads((tmp_path / "runs.json").read_text())[0]
-    assert (entry["outcome"], entry["summary"]) == ("succeeded", {"status": "PARTIAL"})
+    assert (entry["outcome"], entry["summary"]) == ("succeeded", job_run[2]["part1"])
     paths = [k["json"]["path"] for _, p, k in client.requests if p.endswith("/import")]
-    assert all(p.startswith("/Users/someone@example.com/aml_platform_pilot/") for p in paths)
+    assert all(p.startswith("/Users/someone@example.com/aml_platform_speed/") for p in paths)
     assert "someone@example.com" not in capsys.readouterr().out
 
 
@@ -629,11 +960,11 @@ def test_a_run_that_cannot_be_followed_is_never_started_again(ready, tmp_path):
 @pytest.mark.parametrize(
     "history, step, message",
     [
-        ([{"step": "first", "outcome": "failed"}] * 3, "first", "which is the limit"),
-        ([{"step": "first", "outcome": "quota"}], "first", "usage quota"),
-        ([{"step": "first", "outcome": "submitted"}], "first", "no recorded result"),
-        ([], "resume", "before 'resume'"),
-        ([{"step": "first", "outcome": "succeeded"}], "first", "already succeeded"),
+        ([{"step": "part1", "outcome": "failed"}] * 2, "part1", "which is the limit"),
+        ([{"step": "part1", "outcome": "quota"}], "whole", "usage quota"),
+        ([{"step": "part1", "outcome": "submitted"}], "part1", "no recorded result"),
+        ([], "part2", "before 'part2'"),
+        ([{"step": "whole", "outcome": "succeeded"}], "whole", "already succeeded"),
     ],
 )
 def test_the_limits_and_the_order_are_enforced_before_anything_is_sent(
@@ -655,14 +986,14 @@ def test_an_error_from_databricks_does_not_show_the_address(ready, tmp_path, cap
     assert "403" in text and "not allowed" in text and "https://" not in text
 
 
-def test_a_local_pilot_made_with_other_code_is_refused(tmp_path, monkeypatch):
-    writer.generate(PILOT, tmp_path / "p")
-    assert launch.expected_fingerprint(tmp_path / "p")
-    monkeypatch.setattr(writer, "code_fingerprint", lambda: "changed")
-    with pytest.raises(launch.LaunchError, match="made with other code"):
-        launch.expected_fingerprint(tmp_path / "p")
-    with pytest.raises(launch.LaunchError):
-        launch.expected_fingerprint(tmp_path / "nothing")
+@pytest.mark.parametrize("step", ["part1", "part2", "whole"])
+def test_the_expected_data_of_each_step_is_made_fresh_on_this_computer(expected, step):
+    assert launch.expected_fingerprint(step) == expected[step]
+
+
+def test_a_step_that_needs_no_other_may_run_first(ready, tmp_path):
+    assert go(tmp_path, FakeDatabricks(log='AML_SUMMARY_BEGIN {} AML_SUMMARY_END'), "whole") == 1
+    assert launch.read_record(tmp_path / "runs.json")[0]["step"] == "whole"
 
 
 # ── added by the review of the Databricks part (D-071, D-072) ──
@@ -686,7 +1017,7 @@ def test_a_writer_that_changes_a_value_is_caught(tmp_path):
 @pytest.mark.parametrize("outcome", ["unknown", "unverified", "checks_failed"])
 def test_a_doubtful_earlier_run_blocks_every_further_run(ready, tmp_path, outcome):
     """A run that could not be followed may still be writing: a second one must not start beside it."""
-    (tmp_path / "runs.json").write_text(json.dumps([{"step": "first", "outcome": outcome}]))
+    (tmp_path / "runs.json").write_text(json.dumps([{"step": "part1", "outcome": outcome}]))
     client = FakeDatabricks()
     assert go(tmp_path, client) == 2 and client.requests == []
 
@@ -741,20 +1072,20 @@ def log_of(summary) -> str:
 
 
 def after_first(tmp_path):
-    (tmp_path / "runs.json").write_text(json.dumps([{"step": "first", "outcome": "succeeded"}]))
+    (tmp_path / "runs.json").write_text(json.dumps([{"step": "part1", "outcome": "succeeded"}]))
 
 
 @pytest.mark.parametrize("log", ["", "AML_SUMMARY_BEGIN\n{cut off\nAML_SUMMARY_END"])
 def test_a_run_without_readable_results_does_not_count_as_success(ready, tmp_path, log):
     after_first(tmp_path)
-    assert go(tmp_path, FakeDatabricks(log=log), "resume") == 1
+    assert go(tmp_path, FakeDatabricks(log=log), "part2") == 1
     assert outcomes(tmp_path)[-1] == "unverified"
 
 
 def test_the_summary_the_job_really_prints_counts_as_success(ready, tmp_path, job_run):
     """Ties the launcher's checks to what the job produces, so their field names cannot drift apart."""
     after_first(tmp_path)
-    assert go(tmp_path, FakeDatabricks(log=log_of(job_run[3])), "resume") == 0
+    assert go(tmp_path, FakeDatabricks(log=log_of(job_run[2]["part2"])), "part2") == 0
     assert outcomes(tmp_path)[-1] == "succeeded"
 
 
@@ -768,7 +1099,11 @@ def test_the_summary_the_job_really_prints_counts_as_success(ready, tmp_path, jo
         ("spark_checks", {"run": 0, "failed": []}),
         ("spark_and_sqlite_disagree", ["silver.account check:1"]),
         ("full_checker", {"usable": False}),
-        ("restart_skipped_finished_batches", False),
+        ("earlier_files_unchanged", False),
+        ("earlier_files", 0),
+        ("checks_can_fail", False),
+        ("checks_can_fail", "missing"),
+        ("accepted_parts", [1]),
         ("spark_checks", "missing"),
         ("full_checker", "missing"),
         ("spark_and_sqlite_disagree", "missing"),
@@ -777,13 +1112,13 @@ def test_the_summary_the_job_really_prints_counts_as_success(ready, tmp_path, jo
 def test_a_finished_run_with_a_bad_or_missing_result_is_not_a_success(
     ready, tmp_path, capsys, job_run, key, value
 ):
-    summary = dict(job_run[3])
+    summary = dict(job_run[2]["part2"])
     if value == "missing":
         del summary[key]
     else:
         summary[key] = value
     after_first(tmp_path)
-    assert go(tmp_path, FakeDatabricks(log=log_of(summary)), "resume") == 1
+    assert go(tmp_path, FakeDatabricks(log=log_of(summary)), "part2") == 1
     assert outcomes(tmp_path)[-1] == "checks_failed"
     assert "problem:" in capsys.readouterr().out
 

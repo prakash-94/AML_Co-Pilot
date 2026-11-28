@@ -1,6 +1,6 @@
 # Plan - faster Databricks runs, and adding data in parts
 
-**Status (2026-11-27): step A is built on this computer and tested; the owner accepted it on 2026-11-27 and approved starting step B. Step C is not started. Nothing was run in Databricks.** The owner approved step A with the three recommendations in section 6 ("Approve step A with your recommendations."). Sections 1 to 5 are the plan as approved; section 7 reports step A.
+**Status (2026-11-27): step A is built on this computer and tested; the owner accepted it on 2026-11-27 and approved starting step B. Step B is built and tested with a pretend Spark (section 8); the owner accepted it and approved step C with two new catalogs. Step C has not run yet. Nothing in steps A or B was run in Databricks.** The owner approved step A with the three recommendations in section 6 ("Approve step A with your recommendations."). Sections 1 to 5 are the plan as approved; section 7 reports step A.
 Asked for by the owner: "plan the speed fixes and adding data in parts". Continues P2-E (speed).
 
 **Words used here.** A *group* is 250 customers, as today. A **part** is a pack of whole groups that is added, saved and restarted as one piece. A *recipe* is the settings that decide what every part looks like.
@@ -159,3 +159,46 @@ The pass marks are targets chosen by Claude, not predictions. At most 2 failed r
 | Acceptance records sit in the private area, which later ingestion cannot read | Phase 3 decides how it learns which parts are accepted |
 | Two programs adding to one dataset at once are not prevented | As before |
 | That each part has exactly the recipe is proven by tests; the checker compares totals | Consider a per-part rule in step B |
+
+## 8. Step B result (on this computer, with a pretend Spark)
+### What changed
+| Plan item | Built |
+|---|---|
+| One save per table per part | `save_by="part"` in `generate`; one receipt per part, written last. The laptop still saves batch by batch (D-076) |
+| One pass per table | `table_pass`, `one_pass_query` (D-077) |
+| Row rules on new rows only when adding | Filtered by the folder number Spark reads from `batch=...`; unique ids, links and dataset row counts use all data |
+| Answer tables accept a new part | Only rows whose key is not there yet are inserted; a wrong total is refused |
+| Bad-row proof | `cloud/canary.py`: four made-up rows, six kinds of check, exact counts required before anything can be accepted |
+| Stopwatches | Writing: build, save, measuring files, Spark write, read-back. Checking: each stage |
+| New place | **Two** catalogs, `aml_platform_dev2_parts` and `aml_platform_dev2_whole`, not one: see D-078. `aml_platform_dev` cannot be used by the code |
+
+### Measured here (counts, not speed)
+| Check | Before | Now |
+|---|---|---|
+| Saves for the pilot | 98 | **28** |
+| Saves to add a half-size part (2 groups) | 46 | **23** |
+| Data-reading statements for 358 core check results | 381 | **118** (121 when adding a part: three whole-table counts) |
+| Same data when saved by part | - | Same fingerprints, pilot still `bd91b055ffd131c7...` |
+| Full test suite / lint | 859 | **904 passed**, 1 warning / `ruff check .` passes |
+| Planted bugs | - | First 20 of 21 caught (one test checked what the job said, not what it asked); after fixing that test, **21 of 21** |
+
+The one-pass queries and the bad-row queries are also **really run** in SQLite by the tests, on clean and on damaged data, and give the same counts as one query per rule.
+
+### Not proven until step C
+| # | Point |
+|---|---|
+| B1 | **How much faster anything is.** Fewer saves and questions do not prove less time |
+| B2 | That real Spark shows the `batch=...` folder name as a column (the new-rows filter depends on it) |
+| B3 | That real Spark accepts the new queries, the bad-row views and the add-only-new-rows insert |
+| B4 | That a whole part can be handed to Spark in one save at this size, and how much memory it takes |
+| B5 | Restart in the middle of a run: tested here only; the three test steps do not stop on purpose |
+| B6 | Saving by part makes the "file batch" hint test weaker (one folder holds a whole part); the row-position hint test still covers position |
+
+### Step C as it is now built
+| Step | Command ends with | What it shows | Needs first |
+|---|---|---|---|
+| part1 | `--step part1` | A half-size part in `aml_platform_dev2_parts` | - |
+| part2 | `--step part2` | Adding a part; no earlier file changes | part1 |
+| whole | `--step whole` | The pilot as one part in `aml_platform_dev2_whole`; writing and checking time against the first pilot | - |
+
+Three one-time runs, each separately started; at most 2 failed runs, then stop. No dataset is larger than the pilot. The pass marks of section 4 stand. The compute they will use is **not known** (the first pilot's three runs used 0.93 DBU). Command: `python -m aml_platform.cloud.launch run --step part1 --yes-use-databricks`, only after the owner approves.

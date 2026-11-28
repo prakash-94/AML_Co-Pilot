@@ -1077,6 +1077,52 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: Phase 3 creates the ingestion identity.
 - Evidence: `protect_finished_parts`, `accept_parts`, `verify_dataset` in `aml_platform/generator/writer.py`
 
+## D-076 - In Databricks one save covers a whole part
+- Date: 2026-11-27
+- Status: Accepted (built; tested with a pretend Spark; not run in Databricks)
+- The problem: Each table saved took about 1 to 2 s whatever its size (rough, whole-second file times), with 23 saves per group of 250 customers.
+- Options considered:
+1. One save per table per part, one receipt per part; the laptop keeps one save per batch; the way of saving is part of the run's identity - good: 28 saves instead of 98 for the pilot; same rows and fingerprint / bad: a whole part is held in memory; restart redoes a whole part; two layouts
+2. Part saves everywhere - bad: changes the laptop path and many tests for no gain there
+3. Let Spark save in parallel - bad: untested on Free Edition and more complex
+- Decision: option 1.
+- Why: It changes the least that can reduce the number of saves.
+- Trade-off we accept: As listed; the part size limit is unmeasured.
+- Who decided: the owner approved the plan and step B; details by Claude, open to change.
+- Revisit when: Step C shows the times.
+- Evidence: `write_unit`, `save_units`, `receipts_for` in `aml_platform/generator/writer.py`
+
+## D-077 - One pass per table, new rows only when adding, and proof that checks can fail
+- Date: 2026-11-27
+- Status: Accepted (built; tested with a pretend Spark and in SQLite; not run in Databricks)
+- The problem: 381 statements read data; no check had ever been seen to fail in real Spark.
+- Options considered:
+1. One query per table for required values, CHECK rules, types and row count; unique ids and links separate; row rules on new parts only; four bad rows must be counted exactly before a part can be accepted - good: 118 statements; this computer still asks one query per rule, so the two forms check each other / bad: one long query is harder to read
+2. Combine unique ids and links too - bad: more complex SQL, unproven
+3. Prove failing by damaging real data - bad: touches datasets
+- Decision: option 1.
+- Why: The biggest reduction for the least new SQL.
+- Trade-off we accept: Earlier rows are not judged again; this relies on their files being unchanged (D-075).
+- Who decided: the owner approved the plan and step B; details by Claude, open to change.
+- Revisit when: Step C shows the times, or a check needs to look across rows.
+- Evidence: `aml_platform/cloud/spark_checks.py`, `aml_platform/cloud/canary.py`, `aml_platform/quality/sql_rules.py`
+
+## D-078 - The speed test: two new catalogs, three steps, expected data made fresh
+- Date: 2026-11-27
+- Status: Accepted (built; not run). The two catalogs differ from the first plan, which named one; **the owner confirmed them** on 2026-11-27 ("I accept step B. Commit it without pushing. I approve step C with two new catalogs")
+- The problem: The test needs two datasets. Made with the same seed, their ids would collide in shared answer and result tables.
+- Options considered:
+1. One catalog per dataset, from a fixed list; the old catalog on a retired list the code can never use; steps part1, part2, whole; the start script makes the expected data itself in a temporary folder; at most 2 failed runs - good: no mixing; same layout for both / bad: two catalogs instead of one
+2. One catalog with separate volumes and renamed tables - bad: a second layout that differs from the approved design
+3. Test only one dataset - bad: loses either the adding proof or the comparable writing time
+- Decision: option 1.
+- Why: Keeps each dataset's layout as designed.
+- Trade-off we accept: Two catalogs to remove later (removal needs approval). Three runs have three start-up waits.
+- Who decided: Claude while building step B; open to change.
+- Tests replaced: the first pilot's two-step run no longer exists, so five tests in `tests/test_platform_cloud.py` were replaced: `test_the_first_step_stops_on_purpose_after_two_batches` and `test_the_second_step_finishes_proves_restart_and_compares_the_data` (by the three-step job tests and the part-save restart tests); `test_the_job_never_drops_deletes_or_overwrites` (renamed, now also covers the retired catalog); `test_a_failing_spark_check_and_a_disagreement_are_reported` (renamed, now also requires that nothing is accepted); `test_a_local_pilot_made_with_other_code_is_refused` (the start script no longer reads a saved local sample; replaced by a test that it makes the expected data fresh). The total went from 859 to 904.
+- Revisit when: A deployment pipeline replaces manual runs.
+- Evidence: `aml_platform/cloud/__init__.py`, `job.py`, `launch.py`
+
 ## Challenge log
 
 ### C-043 - Data could not be added without changing what existed

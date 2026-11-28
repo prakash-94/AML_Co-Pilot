@@ -9,6 +9,10 @@ Layout under the output folder (in Databricks the two areas are separate volumes
     landing/<feed>/batch=0001/part-0000.parquet   what detection may read (all columns are text)
     eval/<table>/batch=0001/part-0000.parquet     the answer key, kept apart
     _checkpoints/batch=0001.json             receipt, written LAST: row counts and fingerprints
+
+One SAVE covers one batch (the laptop's way) or one whole part (Databricks, where each saved table
+costs about the same whatever its size, D-076). A save is then named after its first batch, in the
+folders and the receipt. The rows, and the dataset fingerprint, are the same either way.
     _accepted/part=0001.json                 written when a part passes the checks; never rewritten
     monitoring/pipeline_run/<run id>.parquet      one row per run of this program
 """
@@ -40,6 +44,7 @@ __all__ = ["Layout", "OutputError", "generate", "parquet_bytes", "read_rows", "w
 PACKAGE = Path(__file__).resolve().parents[1]
 CHECKPOINTS = "_checkpoints"
 ACCEPTED = "_accepted"
+SAVE_BY = ("batch", "part")
 
 
 class OutputError(RuntimeError):
@@ -55,9 +60,10 @@ def code_fingerprint() -> str:
     return digest.hexdigest()[:16]
 
 
-def run_identity(cfg: GeneratorConfig) -> dict:
-    """Output: everything that decides what the files will contain."""
+def run_identity(cfg: GeneratorConfig, save_by: str = "batch") -> dict:
+    """Output: everything that decides what the files will contain and how they are laid out."""
     return {
+        "save_by": save_by,
         "settings": cfg.as_dict(),
         "code": code_fingerprint(),
         "generator_version": GENERATOR_VERSION,
@@ -144,26 +150,63 @@ def batches_in_part(cfg: GeneratorConfig, part: int) -> list[int]:
 
 
 def _read_receipt(place, batch: int) -> dict | None:
-    """Output: a batch's receipt, or None when it is missing or cannot be read (a half-written one)."""
+    """Output: the receipt named after a batch, or None when missing or unreadable (half-written)."""
     try:
         receipt = json.loads(receipt_path(place, batch).read_text(encoding="utf-8"))
-        receipt["files"], receipt["content_sha256"]
+        receipt["files"], _contents(receipt)
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return receipt
 
 
-def part_fingerprints(place, cfg: GeneratorConfig, part: int) -> dict | None:
-    """Output: fingerprints of a part's rows and of its files as written, or None without all receipts."""
-    content, files = hashlib.sha256(), hashlib.sha256()
-    for batch in batches_in_part(cfg, part):
-        receipt = _read_receipt(place, batch)
+def covered(receipt: dict) -> list[int]:
+    """Input: a receipt. Output: the batches its files hold."""
+    return receipt.get("batches") or [receipt["batch"]]
+
+
+def _contents(receipt: dict) -> dict[str, str]:
+    """Input: a receipt. Output: batch number (as text) -> fingerprint of that batch's rows."""
+    return receipt.get("batch_content") or {str(receipt["batch"]): receipt["content_sha256"]}
+
+
+def receipts_for(place, batches: list[int]) -> list[dict] | None:
+    """Input: batch numbers in order. Output: the receipts that cover exactly them.
+
+    None when one is missing or unreadable, or does not line up with the batches asked for.
+    """
+    found, position = [], 0
+    while position < len(batches):
+        receipt = _read_receipt(place, batches[position])
         if receipt is None:
             return None
-        content.update(receipt["content_sha256"].encode())
+        holds = covered(receipt)
+        if holds != batches[position : position + len(holds)]:
+            return None
+        found.append(receipt)
+        position += len(holds)
+    return found
+
+
+def _content_digest(receipts: list[dict]) -> str:
+    """Output: one fingerprint of the rows, batch by batch, however they were grouped into saves."""
+    digest = hashlib.sha256()
+    for receipt in receipts:
+        contents = _contents(receipt)
+        for batch in covered(receipt):
+            digest.update(contents[str(batch)].encode())
+    return digest.hexdigest()
+
+
+def part_fingerprints(place, cfg: GeneratorConfig, part: int) -> dict | None:
+    """Output: fingerprints of a part's rows and of its files as written, or None without all receipts."""
+    receipts = receipts_for(place, batches_in_part(cfg, part))
+    if receipts is None:
+        return None
+    files = hashlib.sha256()
+    for receipt in receipts:
         for relative, facts in sorted(receipt["files"].items()):
             files.update(f"{relative}:{facts['sha256']}".encode())
-    return {"content_sha256": content.hexdigest(), "files_sha256": files.hexdigest()}
+    return {"content_sha256": _content_digest(receipts), "files_sha256": files.hexdigest()}
 
 
 def accepted_parts(place) -> dict[int, dict]:
@@ -195,15 +238,17 @@ def verify_dataset(place, cfg: GeneratorConfig, parts: int | None = None) -> Non
     layout = Layout.of(place)
     parts = parts or max(1, started_parts(layout, cfg))
     problems, listed = [], set()
-    for batch in range(cfg.batches * parts + 1):
-        path = receipt_path(layout, batch)
-        try:
-            files = json.loads(path.read_text(encoding="utf-8"))["files"]
-        except (OSError, ValueError, KeyError) as error:
+    wanted = list(range(cfg.batches * parts + 1))
+    position = 0
+    while position < len(wanted):
+        receipt = _read_receipt(layout, wanted[position])
+        holds = covered(receipt) if receipt else []
+        if not holds or holds != wanted[position : position + len(holds)]:
             raise OutputError(
-                f"batch {batch} has no readable receipt: the dataset is incomplete."
-            ) from error
-        for relative, facts in files.items():
+                f"batch {wanted[position]} has no readable receipt: the dataset is incomplete."
+            )
+        position += len(holds)
+        for relative, facts in receipt["files"].items():
             listed.add(relative)
             file = layout.path(relative)
             if not file.is_file():
@@ -271,7 +316,17 @@ def protect_finished_parts(
     if parts > started and started and part_fingerprints(place, cfg, started) is not None:
         finished.add(started)
     for part in sorted(finished):
-        bad = [b for b in batches_in_part(cfg, part) if not valid_receipt(place, b, identity)]
+        batches = batches_in_part(cfg, part)
+        receipts = receipts_for(place, batches)
+        if receipts is None:
+            bad = [b for b in batches if not valid_receipt(place, b, identity)]
+        else:
+            bad = [
+                b
+                for r in receipts
+                if not valid_receipt(place, r["batch"], identity)
+                for b in covered(r)
+            ]
         if bad or (
             part in accepted and _changed_since_accepted(place, cfg, part, accepted[part])
         ):
@@ -317,28 +372,58 @@ def _clear_batch(layout: Layout, batch: int) -> None:
             shutil.rmtree(folder)
 
 
-def write_batch(
+def save_units(cfg: GeneratorConfig, parts: int, save_by: str) -> list[list[int]]:
+    """Output: the batches of each save, in order."""
+    if save_by == "part":
+        return [batches_in_part(cfg, part) for part in range(1, parts + 1)]
+    return [[batch] for batch in range(cfg.batches * parts + 1)]
+
+
+def _build_unit(cfg: GeneratorConfig, batches: list[int]) -> tuple[dict, dict[str, str]]:
+    """Output: (area, name) -> the rows of all these batches, and each batch's own row fingerprint.
+
+    All of a save's rows are held in memory at once.
+    """
+    collected, contents = {}, {}
+    for batch in batches:
+        tables = build_batch(cfg, batch, parts=cfg.locate(batch)[0] + 1 if batch else 1)
+        digest = hashlib.sha256()
+        for (area, name), rows in sorted(tables.items()):
+            # The fingerprint comes from the rows, not the file bytes, so writers can be compared.
+            digest.update(f"{area}/{name}".encode() + json.dumps(rows, sort_keys=True).encode())
+            collected.setdefault((area, name), []).extend(rows)
+        contents[str(batch)] = digest.hexdigest()
+    return collected, contents
+
+
+def write_unit(
     cfg: GeneratorConfig,
     place,
-    batch: int,
+    batches: list[int],
     identity: dict,
     fail_before_receipt: bool = False,
     sink=None,
 ) -> dict:
-    """Builds and writes one batch, then its receipt. Output: the receipt.
+    """Builds and saves these batches, one save per table, then their one receipt. Output: the receipt.
 
     Raises OutputError when the files do not hold as many rows as were built. fail_before_receipt
     simulates a crash, to test restarting.
     """
     started = time.perf_counter()
     layout, sink = Layout.of(place), sink or ParquetSink()
-    _clear_batch(layout, batch)
-    tables = build_batch(cfg, batch, parts=cfg.locate(batch)[0] + 1 if batch else 1)
-    files, digest = {}, hashlib.sha256()
+    for batch in batches:
+        _clear_batch(layout, batch)
+    tables, contents = _build_unit(cfg, batches)
+    built = time.perf_counter()
+    first, files, saving, measuring = batches[0], {}, 0.0, 0.0
     for (area, name), rows in sorted(tables.items()):
-        folder = f"{area}/{name}/batch={batch:04d}"
+        folder = f"{area}/{name}/batch={first:04d}"
         written = 0
-        for relative in sink.write(layout, folder, rows, columns_for(area, name)):
+        clock = time.perf_counter()
+        saved = sink.write(layout, folder, rows, columns_for(area, name))
+        saving += time.perf_counter() - clock
+        clock = time.perf_counter()
+        for relative in saved:
             file = layout.path(relative)
             count = row_count(file)
             written += count
@@ -347,23 +432,44 @@ def write_batch(
                 "bytes": file.stat().st_size,
                 "sha256": sha256_file(file),
             }
+        measuring += time.perf_counter() - clock
         if written != len(rows):
             raise OutputError(f"{folder}: built {len(rows)} rows but the files hold {written}")
-        # The fingerprint comes from the rows, not the file bytes, so different file writers can be compared.
-        digest.update(f"{area}/{name}".encode() + json.dumps(rows, sort_keys=True).encode())
     if fail_before_receipt:
         raise KeyboardInterrupt("simulated stop before the receipt was written")
     receipt = {
-        "batch": batch,
+        "batch": first,
         "code": identity["code"],
         "files": files,
-        "content_sha256": digest.hexdigest(),
+        **(
+            {"content_sha256": contents[str(first)]}
+            if len(batches) == 1
+            else {"batches": batches, "batch_content": contents}
+        ),
+        "saves": len(tables),
         "seconds": round(time.perf_counter() - started, 3),
+        "timings": {
+            "build": round(built - started, 3),
+            "save": round(saving, 3),
+            "measure_files": round(measuring, 3),
+        },
     }
     write_file(
-        receipt_path(layout, batch), (json.dumps(receipt, indent=1) + "\n").encode(), layout.atomic
+        receipt_path(layout, first), (json.dumps(receipt, indent=1) + "\n").encode(), layout.atomic
     )
     return receipt
+
+
+def write_batch(
+    cfg: GeneratorConfig,
+    place,
+    batch: int,
+    identity: dict,
+    fail_before_receipt: bool = False,
+    sink=None,
+) -> dict:
+    """Builds and saves one batch on its own. Output: the receipt. See write_unit."""
+    return write_unit(cfg, place, [batch], identity, fail_before_receipt, sink)
 
 
 def dataset_fingerprint(place, cfg: GeneratorConfig, parts: int | None = None) -> str:
@@ -372,14 +478,11 @@ def dataset_fingerprint(place, cfg: GeneratorConfig, parts: int | None = None) -
     Covers the given number of parts (default: every part started). Raises FileNotFoundError when a
     batch has no receipt.
     """
-    digest = hashlib.sha256()
-    for batch in range(cfg.batches * (parts or max(1, started_parts(place, cfg))) + 1):
-        digest.update(
-            json.loads(receipt_path(place, batch).read_text(encoding="utf-8"))[
-                "content_sha256"
-            ].encode()
-        )
-    return digest.hexdigest()
+    last = cfg.batches * (parts or max(1, started_parts(place, cfg)))
+    receipts = receipts_for(place, list(range(last + 1)))
+    if receipts is None:
+        raise FileNotFoundError("a batch has no readable receipt")
+    return _content_digest(receipts)
 
 
 def record_run(
@@ -421,18 +524,22 @@ def generate(
     sink=None,
     version: str | None = None,
     parts: int = 1,
+    save_by: str = "batch",
 ) -> dict:
     """Writes every batch that is not already complete, up to the wanted number of parts.
 
     Input: a recipe, an output folder or Layout, optionally a number of batches after which to stop (to
-    try restarting), a file writer (default: Parquet on this computer), the code version to record and
-    how many parts the dataset must have. Asking for more parts than exist adds them.
+    try restarting), a file writer (default: Parquet on this computer), the code version to record,
+    how many parts the dataset must have, and whether one save holds a batch or a whole part. Asking
+    for more parts than exist adds them. A stop can only fall between two saves.
     Output: a summary. Raises ConfigError, OutputError or GenerationError.
     """
     cfg.validate()
     if parts < 1:
         raise ConfigError("a dataset needs at least one part")
-    layout, identity = Layout.of(place), run_identity(cfg)
+    if save_by not in SAVE_BY:
+        raise ConfigError(f"save_by must be one of {', '.join(SAVE_BY)}")
+    layout, identity = Layout.of(place), run_identity(cfg, save_by)
     prepare_folder(layout, identity)
     protect_finished_parts(layout, cfg, identity, parts)
     run_id, started, clock = (
@@ -441,28 +548,33 @@ def generate(
         time.perf_counter(),
     )
     written, skipped, rows_out, status = [], [], 0, "FAILED"
+    saves, stages = 0, {"build": 0.0, "save": 0.0, "measure_files": 0.0}
     # The run record goes under monitoring, which detection can read. It counts input-file rows only:
     # with the total, subtracting the input rows gave the number of answer-key rows (D-070).
     input_rows = 0
     try:
-        for batch in range(cfg.batches * parts + 1):
-            if valid_receipt(layout, batch, identity):
-                skipped.append(batch)
+        for batches in save_units(cfg, parts, save_by):
+            receipt = valid_receipt(layout, batches[0], identity)
+            if receipt and covered(receipt) == batches:
+                skipped.extend(batches)
                 continue
             if stop_after is not None and len(written) >= stop_after:
                 status = "PARTIAL"
                 break
-            receipt = write_batch(cfg, layout, batch, identity, sink=sink)
-            written.append(batch)
-            rows_out += sum(f["rows"] for f in receipt["files"].values())
+            receipt = write_unit(cfg, layout, batches, identity, sink=sink)
+            written.extend(batches)
+            saves += receipt["saves"]
+            for stage, seconds in receipt["timings"].items():
+                stages[stage] += seconds
+            count = sum(f["rows"] for f in receipt["files"].values())
+            rows_out += count
             input_rows += sum(
                 f["rows"]
                 for name, f in receipt["files"].items()
                 if name.startswith(f"{LANDING}/")
             )
-            log(
-                f"batch {batch}: {sum(f['rows'] for f in receipt['files'].values())} rows in {receipt['seconds']}s"
-            )
+            label = f"batch {batches[0]}" + (f" to {batches[-1]}" if len(batches) > 1 else "")
+            log(f"{label}: {count} rows in {receipt['seconds']}s, {receipt['saves']} saves")
         else:
             status = "SUCCEEDED"
     finally:
@@ -475,6 +587,8 @@ def generate(
         "written": written,
         "skipped": skipped,
         "rows_written": rows_out,
+        "saves": saves,
+        "stage_seconds": {stage: round(seconds, 3) for stage, seconds in stages.items()},
         "seconds": round(time.perf_counter() - clock, 3),
         "fingerprint": dataset_fingerprint(layout, cfg, parts) if complete else None,
     }

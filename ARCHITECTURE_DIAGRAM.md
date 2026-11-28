@@ -1,6 +1,6 @@
 # ARCHITECTURE_DIAGRAM.md
 
-Last updated: adding data in parts (step A), 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
+Last updated: faster writing and checking (step B), 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
 The diagrams are written in Mermaid, a text format that GitHub draws as a picture.
 
 ## 1. Existing architecture (one account at a time)
@@ -132,26 +132,27 @@ A dataset grows by adding parts made with one fixed recipe; a part never depends
 
 The checker judges planted stories two ways: on the payments the answer key lists, and (informational) on every payment of the story's accounts.
 
-### 2b. The pilot in Databricks (ran once successfully, pilot size only)
+### 2b. In Databricks (first pilot ran; the version drawn here has NOT run there)
 
 ```mermaid
 flowchart LR
     LAUNCH["launch.py on this computer: needs a confirmation flag"] -->|"one-time serverless run, no retries"| JOB["job.py in Databricks"]
-    JOB --> SINK["SparkSink: one batch at a time"]
+    JOB --> BAD["bad-row proof: the checks must be able to fail"]
+    BAD --> SINK["SparkSink: one save per table per part"]
     SINK --> LV[("volume landing.files: feeds only")]
-    SINK --> PV[("volume eval.generator_files: answers, receipts, run settings, report")]
-    PV --> AT[("eval tables")]
-    LV --> SQL["Spark SQL core checks, same rule text as the laptop"]
+    SINK --> PV[("volume eval.generator_files: answers, receipts, acceptance records, report")]
+    PV --> AT[("eval tables: new rows added")]
+    LV --> SQL["Spark SQL core checks: one pass per table"]
     LV --> FULL["Full checker, SQLite"]
     PV --> FULL
-    FULL --> MON[("monitoring tables: runs and results that say nothing about the answers")]
-    FULL --> PRIVRES[("private eval area: results about the answers, leak results")]
-    JOB -->|"summary: a failed or missing result is not a success"| LAUNCH
+    SQL -->|"both must pass"| ACC["part accepted"]
+    FULL --> ACC
+    FULL --> MON[("monitoring tables: nothing about the answers")]
+    FULL --> PRIVRES[("private eval area: results about the answers")]
+    JOB -->|"summary with timings: a failed or missing result is not a success"| LAUNCH
 ```
 
-The reviewed code (D-070 to D-072) has not run in Databricks: the tables of the 2026-11-26 run still hold all results under monitoring.
-
-Built in Databricks, pilot only: the catalog, the schemas `landing`, `eval` and `monitoring`, two volumes and six tables. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
+Test places: catalogs `aml_platform_dev2_parts` and `aml_platform_dev2_whole` (not created yet). The first pilot's catalog `aml_platform_dev` exists, ran the earlier code, and is retired (D-073); its monitoring tables still hold facts about the answers. Not built: Bronze, Silver and Gold, and everything else in the target picture above.
 
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |

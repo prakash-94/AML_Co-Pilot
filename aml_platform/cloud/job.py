@@ -1,13 +1,17 @@
 """The program that runs inside Databricks, as a one-time serverless run.
 
-    --step first    create the pilot's objects, write 2 batches, stop on purpose
-    --step resume   finish the pilot (proving restart), load the small tables, check, measure, report
+    --step part1    new place: bad-row proof, make a half-size part, check it, accept it
+    --step part2    add a second half-size part to it: earlier files must not change; check the new rows
+    --step whole    another new place: make the pilot as one part, check it, accept it
+
+Each step times its stages (D-078). One save covers a whole part (D-076).
 
 It prints one summary between AML_SUMMARY_BEGIN and AML_SUMMARY_END, which the launcher reads. It raises
 on a real error and never calls sys.exit(0), which Databricks reports as a failure.
 """
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -22,15 +26,14 @@ def _use_uploaded_code(argv: list[str]) -> None:
 
 _use_uploaded_code(sys.argv[1:])
 
-from aml_platform.cloud import CATALOG, VOLUMES, objects, spark_checks
+from aml_platform.cloud import DATASETS, STEPS, VOLUMES, canary, objects, spark_checks
 from aml_platform.cloud.spark_sink import SparkSink
 from aml_platform.generator import writer
-from aml_platform.generator.config import GeneratorConfig
+from aml_platform.generator.config import RECIPES, GeneratorConfig
 from aml_platform.generator.storage import Layout
 from aml_platform.quality.report import render, run_checks, save_results
 
 BEGIN, END = "AML_SUMMARY_BEGIN", "AML_SUMMARY_END"
-FIRST_STEP_BATCHES = 2
 
 
 def say(message: str) -> None:
@@ -40,18 +43,18 @@ def say(message: str) -> None:
 
 def parser() -> argparse.ArgumentParser:
     """Output: the options of the job."""
-    options = argparse.ArgumentParser(description="AML platform pilot inside Databricks")
+    options = argparse.ArgumentParser(description="AML platform data test inside Databricks")
     options.add_argument("--root", help="folder holding the uploaded code")
-    options.add_argument("--step", choices=("first", "resume"), required=True)
+    options.add_argument("--step", choices=tuple(STEPS), required=True)
     options.add_argument("--code-version", default="unknown")
     options.add_argument("--expect-fingerprint", help="data fingerprint produced on the laptop")
     options.add_argument("--volumes-root", default="/Volumes")
     return options
 
 
-def layout_for(volumes_root: str) -> Layout:
-    """Output: the two volumes. Files are not swapped into place by renaming on volumes."""
-    base = Path(volumes_root) / CATALOG
+def layout_for(volumes_root: str, catalog: str) -> Layout:
+    """Output: a dataset's two volumes. Files are not swapped into place by renaming on volumes."""
+    base = Path(volumes_root) / catalog
     return Layout(
         base / "landing" / VOLUMES["landing"], base / "eval" / VOLUMES["eval"], atomic=False
     )
@@ -72,57 +75,152 @@ def bytes_by_area(layout: Layout) -> dict[str, int]:
     }
 
 
-def run_step(spark, args: argparse.Namespace, cfg: GeneratorConfig) -> dict:
+class Stopwatch:
+    """Times named stages."""
+
+    def __init__(self):
+        """Starts with nothing timed."""
+        self.seconds: dict[str, float] = {}
+
+    def time(self, stage: str, work):
+        """Input: a stage name and a function. Output: its result. The time is added to the stage."""
+        started = time.perf_counter()
+        result = work()
+        self.seconds[stage] = round(
+            self.seconds.get(stage, 0.0) + time.perf_counter() - started, 1
+        )
+        return result
+
+
+def frozen_files(layout: Layout) -> dict[str, str]:
+    """Output: name -> fingerprint of every data file, receipt and acceptance record that exists."""
+    records = [
+        path
+        for folder in (writer.CHECKPOINTS, writer.ACCEPTED)
+        for path in (layout.private / folder).glob("*.json")
+    ]
+    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in [*layout.data_files(), *records]}
+
+
+def run_step(spark, args: argparse.Namespace) -> dict:
     """Runs one step. Output: the summary. Raises when the step cannot be completed safely."""
-    started, run_sql, layout = time.perf_counter(), sql_runner(spark), layout_for(args.volumes_root)
-    first = args.step == "first"
+    started, run_sql, step = time.perf_counter(), sql_runner(spark), STEPS[args.step]
+    dataset, parts = DATASETS[step["dataset"]], step["parts"]
+    catalog, cfg = dataset["catalog"], RECIPES[dataset["recipe"]]
+    layout, watch = layout_for(args.volumes_root, catalog), Stopwatch()
     summary = {
         "step": args.step,
         "python": sys.version.split()[0],
         "spark": getattr(spark, "version", "?"),
+        "parts": parts,
     }
-    summary["catalog"] = objects.provision(run_sql, create_catalog=first)
+    summary["catalog"] = watch.time(
+        "create_objects",
+        lambda: objects.provision(run_sql, catalog, create_catalog=step["after"] is None),
+    )
+    proof = watch.time("bad_row_proof", lambda: canary.self_test(run_sql))
+    summary["checks_can_fail"], summary["bad_row_counts"] = proof["ok"], proof["found"]
+    accepted_before = sorted(writer.accepted_parts(layout))
+    if step["after"] and accepted_before[: parts - 1] != list(range(1, parts)):
+        raise RuntimeError("the earlier part has not been accepted, so nothing may be added")
+    before = watch.time("fingerprint_existing_files", lambda: frozen_files(layout))
+    sink = SparkSink(spark)
     made = writer.generate(
         cfg,
         layout,
-        stop_after=FIRST_STEP_BATCHES if first else None,
         log=say,
-        sink=SparkSink(spark),
+        sink=sink,
         version=args.code_version,
+        parts=parts,
+        save_by="part",
     )
-    summary.update({k: made[k] for k in ("status", "written", "skipped", "rows_written")})
-    summary["generate_seconds"] = made["seconds"]
-    if not first:
-        if made["status"] != "SUCCEEDED":
-            raise RuntimeError(f"the pilot did not finish: {made['status']}")
-        summary.update(check_and_report(spark, run_sql, layout, cfg, args))
-        # Restart is proven when this run skipped the batches the first run had finished.
-        summary["restart_skipped_finished_batches"] = set(made["skipped"]) >= set(
-            range(FIRST_STEP_BATCHES)
-        )
+    if made["status"] != "SUCCEEDED":
+        raise RuntimeError(f"the data was not all written: {made['status']}")
+    after = watch.time("fingerprint_existing_files", lambda: frozen_files(layout))
+    groups = len([b for b in made["written"] if b])  # batch 0 is reference data, not customers
+    summary.update({k: made[k] for k in ("status", "written", "skipped", "rows_written", "saves")})
+    summary.update(
+        {
+            "generate_seconds": made["seconds"],
+            "writing_seconds": {
+                **made["stage_seconds"],
+                **{k: round(v, 3) for k, v in sink.seconds.items()},
+            },
+            "customer_groups_written": groups,
+            "seconds_per_customer_group": round(made["seconds"] / groups, 1) if groups else None,
+            "earlier_files": len(before),
+            "earlier_files_unchanged": all(after.get(k) == v for k, v in before.items()),
+        }
+    )
+    summary.update(
+        check_and_report(spark, run_sql, layout, cfg, args, watch, accepted_before, proof["ok"])
+    )
+    summary["stage_seconds"] = watch.seconds
     summary["step_seconds"] = round(time.perf_counter() - started, 1)
     return summary
 
 
-def check_and_report(spark, run_sql, layout: Layout, cfg: GeneratorConfig, args) -> dict:
+def check_and_report(
+    spark,
+    run_sql,
+    layout: Layout,
+    cfg: GeneratorConfig,
+    args,
+    watch: Stopwatch,
+    accepted_before: list[int],
+    checks_can_fail: bool,
+) -> dict:
     """Loads the small tables, runs both kinds of checks, saves the results and writes the report."""
-    fingerprint = writer.dataset_fingerprint(layout, cfg)
-    answers = objects.load_answers(run_sql, layout)
-    spark_results = spark_checks.run(run_sql, layout, cfg)
-    outcome = run_checks(layout)
+    step = STEPS[args.step]
+    catalog, parts = DATASETS[step["dataset"]]["catalog"], step["parts"]
+    fingerprint = writer.dataset_fingerprint(layout, cfg, parts)
+    answers = watch.time("load_answers", lambda: objects.load_answers(run_sql, catalog, layout))
+    new = [p for p in range(1, parts + 1) if p not in accepted_before]
+    # When everything is new, every row is judged; otherwise row rules judge the new parts only.
+    folders = None
+    if 0 < len(new) < parts:
+        folders = [
+            receipt["batch"]
+            for part in new
+            for receipt in writer.receipts_for(layout, writer.batches_in_part(cfg, part))
+        ]
+    statements = []
+
+    def counted(statement: str) -> list[dict]:
+        """Runs a statement and remembers it, to report how many questions the checks asked."""
+        statements.append(statement)
+        return run_sql(statement)
+
+    spark_results = watch.time(
+        "spark_checks", lambda: spark_checks.run(counted, layout, cfg, parts, folders)
+    )
+    outcome = watch.time("full_checker", lambda: run_checks(layout))
     failed = [f"{r.table} {r.rule_id}: {r.rows_failed}" for r in spark_results if not r.passed]
     differences = spark_checks.disagreements(spark_results, outcome.rules)
-    # A part is accepted only when both kinds of checks passed (D-075).
-    save_results(
-        layout, outcome, version=args.code_version, accept=not failed and not differences
+    # A part is accepted only when the checks can fail and none of them did (D-075, D-077).
+    watch.time(
+        "save_results",
+        lambda: save_results(
+            layout,
+            outcome,
+            version=args.code_version,
+            accept=checks_can_fail and not failed and not differences,
+        ),
     )
-    tables = objects.load_results(spark, run_sql, layout)
+    tables = watch.time(
+        "load_results", lambda: objects.load_results(spark, run_sql, catalog, layout)
+    )
     found = {
         "fingerprint": fingerprint,
         "same_data_as_laptop": None
         if not args.expect_fingerprint
         else fingerprint == args.expect_fingerprint,
-        "spark_checks": {"run": len(spark_results), "failed": failed},
+        "spark_checks": {
+            "run": len(spark_results),
+            "failed": failed,
+            "data_questions": sum(not s.startswith("CREATE") for s in statements),
+            "row_rules_judged_folders": folders,
+        },
         "spark_and_sqlite_disagree": differences,
         "full_checker": {
             "rules_passed": sum(r.passed for r in outcome.rules),
@@ -134,10 +232,11 @@ def check_and_report(spark, run_sql, layout: Layout, cfg: GeneratorConfig, args)
             "shortcut_tests_outside_limits": len(outcome.leaks),
             "usable": outcome.usable,
         },
+        "accepted_parts": sorted(writer.accepted_parts(layout)),
         "answer_table_rows": answers,
         "result_table_rows": tables,
         "file_bytes": bytes_by_area(layout),
-        "table_bytes": objects.table_sizes(run_sql),
+        "table_bytes": watch.time("measure_tables", lambda: objects.table_sizes(run_sql, catalog)),
     }
     # The report goes in the private volume: it describes the answer key.
     text = render(outcome).replace(
@@ -145,7 +244,9 @@ def check_and_report(spark, run_sql, layout: Layout, cfg: GeneratorConfig, args)
         "The checks below ran **inside Databricks** with the SQLite checker; the Spark SQL results are in the run summary.",
     )
     writer.write_file(
-        layout.private / "reports" / "databricks_report.md", text.encode(), layout.atomic
+        layout.private / "reports" / f"databricks_report_{args.step}.md",
+        text.encode(),
+        layout.atomic,
     )
     return found
 
@@ -157,7 +258,7 @@ def main(argv: list[str], spark=None) -> dict:
         from pyspark.sql import SparkSession  # only exists inside Databricks
 
         spark = SparkSession.builder.getOrCreate()
-    summary = run_step(spark, args, GeneratorConfig())
+    summary = run_step(spark, args)
     say(BEGIN)
     say(json.dumps(summary, indent=1))
     say(END)

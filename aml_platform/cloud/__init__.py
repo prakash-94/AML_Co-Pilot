@@ -1,10 +1,26 @@
-"""Running the pilot in Databricks. See docs/platform/PHASE2_DATABRICKS_PLAN.md.
+"""Running the platform's data tests in Databricks. See docs/platform/SPEED_AND_PARTS_PLAN.md.
 
 launch.py is the ONLY part of the platform that uses the network, and only when told to with
---yes-use-databricks. job.py runs inside Databricks. It has run the pilot there; larger sizes have not run.
+--yes-use-databricks. job.py runs inside Databricks. The first pilot ran there (catalog
+aml_platform_dev); the faster version here has not run in Databricks yet.
 """
 
-CATALOG = "aml_platform_dev"
-# Written on the catalog this code creates. A catalog without it belongs to someone else and is never touched.
+# The first pilot's catalog. It is kept and never used again (D-073): nothing here may write to it.
+RETIRED_CATALOGS = ("aml_platform_dev",)
+
+# The two datasets of the speed test. Each has a catalog of its own: they share a seed, so their ids
+# would collide in shared tables (D-078).
+DATASETS = {
+    "parts": {"catalog": "aml_platform_dev2_parts", "recipe": "half"},  # grows from 1 part to 2
+    "whole": {"catalog": "aml_platform_dev2_whole", "recipe": "pilot"},  # one part, pilot size
+}
+# step -> the dataset it works on, how many parts it must then have, and the step needed first.
+# No dataset here is larger than the approved pilot.
+STEPS = {
+    "part1": {"dataset": "parts", "parts": 1, "after": None},
+    "part2": {"dataset": "parts", "parts": 2, "after": "part1"},
+    "whole": {"dataset": "whole", "parts": 1, "after": None},
+}
+# Written on every catalog this code creates. A catalog without it belongs to someone else.
 MARKER = "aml_platform pilot catalog, created by aml_platform/cloud"
 VOLUMES = {"landing": "files", "eval": "generator_files"}  # schema -> volume

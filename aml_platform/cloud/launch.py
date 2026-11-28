@@ -1,12 +1,13 @@
-"""Run from this computer to start the pilot in Databricks.
+"""Run from this computer to start one step of the speed test in Databricks.
 
     python -m aml_platform.cloud.launch show
         prints what would be uploaded and started. Uses no network and reads no secret.
-    python -m aml_platform.cloud.launch run --step first --yes-use-databricks
-    python -m aml_platform.cloud.launch run --step resume --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step part1 --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step part2 --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step whole --yes-use-databricks
 
 Safety: nothing touches Databricks without --yes-use-databricks. Each run is a ONE-TIME serverless run
-(no saved job, no schedule) with automatic retries off. After 3 failed runs it refuses to start more.
+(no saved job, no schedule) with automatic retries off. After 2 failed runs it refuses to start more.
 It also refuses after any run that hit the usage quota, may still be running, or did not show that its
 checks passed. The sign-in token is read from .env and never printed.
 """
@@ -17,17 +18,19 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from aml_platform.cloud import DATASETS, STEPS
 from aml_platform.generator import writer
-from aml_platform.generator.config import GeneratorConfig
+from aml_platform.generator.config import RECIPES
 
 ROOT = Path(__file__).resolve().parents[2]
-RECORD = ROOT / "local_data" / "databricks_runs.json"
-LOCAL_PILOT = ROOT / "local_data" / "pilot_p0"
-MAX_FAILED_RUNS = 3
+# A new record: the first pilot's record (databricks_runs.json) is kept as it was.
+RECORD = ROOT / "local_data" / "databricks_speed_runs.json"
+MAX_FAILED_RUNS = 2
 POLL_SECONDS, MAX_POLLS, MAX_POLL_ERRORS = 30, 90, 5  # about 45 minutes in all
 RUN_TIMEOUT_SECONDS = 1800
 FINISHED = ("TERMINATED", "SKIPPED", "INTERNAL_ERROR")
@@ -84,7 +87,7 @@ def run_request(
 ) -> dict:
     """Input: the uploaded folder and the run's facts. Output: the body of a one-time run request."""
     request = {
-        "run_name": f"aml-platform-pilot-{step}",
+        "run_name": f"aml-platform-speed-{step}",
         "timeout_seconds": RUN_TIMEOUT_SECONDS,
         # The same token for the same attempt: sending the request twice cannot start two runs.
         "idempotency_token": f"aml-{step}-{upload_fingerprint()}-{attempt}",
@@ -141,25 +144,21 @@ def check_allowed(runs: list[dict], step: str) -> None:
     done = {r["step"] for r in runs if r["outcome"] == "succeeded"}
     if step in done:
         raise LaunchError(f"the '{step}' step already succeeded. Nothing to do.")
-    if step == "resume" and "first" not in done:
-        raise LaunchError("run the 'first' step successfully before 'resume'.")
+    needed = STEPS[step]["after"]
+    if needed and needed not in done:
+        raise LaunchError(f"run the '{needed}' step successfully before '{step}'.")
 
 
-def expected_fingerprint(pilot: Path = LOCAL_PILOT) -> str:
-    """Output: the fingerprint of the laptop's pilot, made with the code about to be uploaded.
+def expected_fingerprint(step: str) -> str:
+    """Output: the fingerprint the step's data must have, made now on this computer with this code.
 
-    Raises LaunchError when that pilot is missing, damaged or made with other code.
+    A throwaway copy is generated in a temporary folder and removed again. It is saved batch by batch,
+    unlike in Databricks, so a match also shows that the way of saving does not change the data.
     """
-    cfg = GeneratorConfig()
-    try:
-        if writer.read_identity(pilot)["code"] != writer.code_fingerprint():
-            raise LaunchError(
-                f"{pilot} was made with other code. Generate the local pilot again first."
-            )
-        writer.verify_dataset(pilot, cfg, parts=1)
-        return writer.dataset_fingerprint(pilot, cfg, parts=1)
-    except (writer.OutputError, FileNotFoundError) as error:
-        raise LaunchError(f"the local pilot cannot be used: {error}") from error
+    spec = STEPS[step]
+    cfg = RECIPES[DATASETS[spec["dataset"]]["recipe"]]
+    with tempfile.TemporaryDirectory() as folder:
+        return writer.generate(cfg, Path(folder) / "expected", parts=spec["parts"])["fingerprint"]
 
 
 # ── talking to Databricks ──
@@ -259,19 +258,22 @@ def problems(step: str, summary: dict) -> list[str]:
     A job that ends normally is not proof: it reports failed checks and carries on, so that the results
     get saved. A missing result counts as a failed one, never as "all clear". See D-006 and D-071.
     """
-    if step == "first":
-        done = summary.get("status") in ("PARTIAL", "SUCCEEDED")
-        return [] if done else ["the first step did not write its batches"]
     spark = summary.get("spark_checks") or {}
     full = summary.get("full_checker") or {}
     passed = {
-        "the pilot did not finish": summary.get("status") == "SUCCEEDED",
+        "the data was not all written": summary.get("status") == "SUCCEEDED",
         "the data differs from this computer's": summary.get("same_data_as_laptop") is True,
+        "the checks did not catch the deliberately bad rows": summary.get("checks_can_fail") is True,
         "the Spark checks did not all pass": bool(spark.get("run")) and spark.get("failed") == [],
         "Spark and the SQLite checker disagree": summary.get("spark_and_sqlite_disagree") == [],
         "the full checker did not pass": full.get("usable") is True,
-        "restart was not shown": summary.get("restart_skipped_finished_batches") is True,
+        "not every part was accepted": summary.get("accepted_parts")
+        == list(range(1, STEPS[step]["parts"] + 1)),
     }
+    if STEPS[step]["after"]:
+        passed["adding the part changed an earlier file"] = (
+            bool(summary.get("earlier_files")) and summary.get("earlier_files_unchanged") is True
+        )
     return [reason for reason, ok in passed.items() if not ok]
 
 
@@ -307,10 +309,10 @@ def start(client, step: str, version: str, mode: str, record: Path, sleep=time.s
     """Uploads, starts one run, waits and reports. Output: 0 only when the run and its checks succeeded."""
     runs = read_record(record)
     check_allowed(runs, step)
-    fingerprint = expected_fingerprint()
+    fingerprint = expected_fingerprint(step)
     user = call(client, "GET", "/api/2.0/preview/scim/v2/Me")["userName"]
-    place = f"/Users/{user}/aml_platform_pilot/{upload_fingerprint()}"
-    say(f"uploaded {upload(client, place)} files to a folder used only by this pilot")
+    place = f"/Users/{user}/aml_platform_speed/{upload_fingerprint()}"
+    say(f"uploaded {upload(client, place)} files to a folder used only by this test")
     attempt = sum(r["step"] == step for r in runs) + 1
     body = run_request(f"/Workspace{place}", step, version, fingerprint, attempt, mode)
     entry = {
@@ -371,7 +373,7 @@ def show() -> None:
     for relative in files_to_upload():
         say(f"  {relative}")
     request = run_request(
-        "<your own workspace folder>", "first", "<commit>", "<local fingerprint>", 1, "standard"
+        "<your own workspace folder>", "part1", "<commit>", "<local fingerprint>", 1, "standard"
     )
     say("one-time run request:\n" + json.dumps(request, indent=1))
 
@@ -389,7 +391,7 @@ def main(
     commands = options.add_subparsers(dest="command", required=True)
     commands.add_parser("show", help="print what would happen; no network")
     run = commands.add_parser("run", help="upload and start one run in Databricks")
-    run.add_argument("--step", choices=("first", "resume"), required=True)
+    run.add_argument("--step", choices=tuple(STEPS), required=True)
     run.add_argument("--performance", choices=("standard", "optimized"), default="standard")
     run.add_argument(
         "--yes-use-databricks",

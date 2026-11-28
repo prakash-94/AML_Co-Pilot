@@ -303,25 +303,36 @@ A "batch" is one group of customers with everything they did. A "receipt" is a s
 | A quality rule, separation check or pattern check fails | The check command reports it and ends with exit code 1 |
 | A shortcut (leak) test outside its limit | Reported; blocks only from 10,000 customers upward |
 
-## 10. Running the pilot in Databricks (RAN, pilot size only)
-The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_platform_cloud.py`). The real run is described in docs/platform/PHASE2_DATABRICKS_REPORT.md.
+## 10. Running the data test in Databricks (first pilot RAN; the faster version NOT YET RUN)
+The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_platform_cloud.py`). The first pilot's real run is described in docs/platform/PHASE2_DATABRICKS_REPORT.md; it used the earlier code. What follows is the current code (docs/platform/SPEED_AND_PARTS_PLAN.md).
+
+```
+step part1:  new catalog -> bad-row proof -> make part 1 -> check -> accept
+step part2:  bad-row proof -> fingerprint old files -> add part 2 -> old files unchanged? -> check new rows -> accept
+step whole:  another new catalog -> bad-row proof -> make the pilot as one part -> check -> accept
+```
 
 | Step | Where | What and why |
 |---|---|---|
 | Show | `launch.py` `show` | Prints the upload list and the run request. No network |
-| Start | `main`, `start` in `aml_platform/cloud/launch.py` | Needs `--yes-use-databricks`. `check_allowed` enforces order, limits and blocking outcomes; `expected_fingerprint` reads the laptop's sample; `upload` sends only code and the model; the run is recorded, then one `runs/submit` with retries off (D-069, D-071) |
+| Start | `main`, `start` in `aml_platform/cloud/launch.py` | Needs `--yes-use-databricks`. `check_allowed` enforces order, limits and blocking outcomes; `expected_fingerprint` makes the step's data in a temporary folder; `upload` sends only code and the model; the run is recorded, then one `runs/submit` with retries off (D-069, D-071, D-078) |
 | Wait | `wait`, `outcome_of` | Only reads. Never submits again |
 | Judge | `run_output`, `summary_from`, `problems` | The log is read; a failed or missing result is not a success (D-071) |
-| Job | `main`, `run_step` in `aml_platform/cloud/job.py` | `objects.provision` creates or confirms the pilot's own objects, then `writer.generate` with `SparkSink` into two volumes (D-066, D-068). `SparkSink` reads each file back and compares it (D-072). Step `first` stops after 2 batches |
-| Finish | `check_and_report` | `load_answers`, `spark_checks.run` (D-067), `run_checks`, `save_results` (results about the answers stay in the private eval area, D-070), `load_results`, sizes, report in the private volume |
+| Prepare | `objects.provision` in the job | Creates or confirms only this dataset's own catalog. The retired catalog can never be used (D-073, D-078) |
+| Prove the checks can fail | `canary.self_test` | Four bad rows must be counted exactly (D-077) |
+| Write | `writer.generate` with `save_by="part"` and `SparkSink` | One save per table per part, then one receipt (D-076). `SparkSink` reads each file back and compares it (D-072) |
+| Prove nothing old changed | `frozen_files` before and after | Data files, receipts and acceptance records |
+| Check and accept | `check_and_report` | `load_answers` (new rows only), `spark_checks.run` (one pass per table; row rules on new parts only), `run_checks`, `save_results` (answer results stay private, D-070; accepts only if every check passed), `load_results`, sizes, timings, report in the private volume |
 
 | Problem | What the code does |
 |---|---|
-| A catalog with the same or a similar name that this code did not create | `ProvisionError`; nothing changed |
+| A catalog that is not one of the two test catalogs, or one of them without this code's mark | `ProvisionError`; nothing changed |
 | A table left without its CHECK rules | The missing rules are added |
 | Spark writes a different number of rows or a different value | `OutputError`; no receipt is written |
+| The bad rows are not counted exactly | Reported; nothing is accepted |
+| `part2` while part 1 is not accepted | Stops before writing |
 | Data differs from the laptop's | Reported in the summary; the run still finishes |
-| A failed run | Recorded; not retried. After 3, or one quota error (in the run's message or the task's error), the launcher refuses to start more |
+| A failed run | Recorded; not retried. After 2, or one quota error, the launcher refuses to start more |
 | The run cannot be followed, or the answer to the start request is lost | Recorded as `unknown` or `submitted`; all further runs refused until looked at |
 | The job ends normally but a check failed or no results came back | Recorded as `checks_failed` or `unverified`, exit code 1; all further runs refused |
 

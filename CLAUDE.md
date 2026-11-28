@@ -52,7 +52,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - New platform, add data in parts (D-074): `python -m aml_platform.generator run --out <folder> --recipe half --parts 1`, then the same with `--parts 2`. Two half-size parts are the size of the pilot.
 - New platform, check that data and write a report: `python -m aml_platform.generator check --out local_data/pilot_p0`. After any change to the generator or the data model, use a new output folder.
 - Making data larger than the pilot (1,000 customers, 2,000 accounts, 10,000 payments) needs the owner's approval.
-- Databricks (new platform): `python -m aml_platform.cloud.launch show` is safe (no network). `... run --step first|resume --yes-use-databricks` uses a daily quota shared with other work: only after the owner approves that run. See docs/platform/PHASE2_DATABRICKS_PLAN.md.
+- Databricks (new platform): `python -m aml_platform.cloud.launch show` is safe (no network). `... run --step part1|part2|whole --yes-use-databricks` uses a daily quota shared with other work: only after the owner approves that run. See docs/platform/SPEED_AND_PARTS_PLAN.md.
 - Rebuild the document index: `python -m aml_copilot.retrieval build`.
 - Measure quality (spends money unless you omit `--yes`): `python -m aml_copilot.evaluation run --yes --cap 3`.
 - Deploy to Databricks: `python scripts/dbx_deploy.py validate` then `deploy`; start the page with `run copilot`; run one account with `run investigate --params account_id=ACC-H-00000`.
@@ -81,7 +81,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - After each run, tell me the total number of tests and how many are new. The count only goes up. If a test is removed, explain why in DECISIONS.md.
 - Tests must not need the internet, real keys or real data. Use fakes.
 - Test command: `pytest -q`
-- Baseline on 2026-11-27 (adding data in parts, branch `production-hardening`): 859 tests, all passing; `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 231 in `tests/test_platform_*.py`.)
+- Baseline on 2026-11-27 (faster writing and checking, branch `production-hardening`): 904 tests, all passing; `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 276 in `tests/test_platform_*.py`.)
 - The data design is defined in `docs/design/model_spec.py`; after changing it run `python docs/design/model_spec.py`, then the tests. This design file lives outside `aml_copilot/` on purpose: it is not application code.
 - A test that touches settings must not leak into the real environment: `tests/test_dbx.py` has an automatic fixture, `private_environment`, for that.
 - To run one test: `pytest tests/test_webapp.py::test_a_request_with_no_identity_is_401 -q`.

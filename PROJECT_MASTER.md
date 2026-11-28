@@ -65,7 +65,7 @@ Data must contain realistic transaction sequences and linked entities, not rando
 |---|---|
 | 0 Assessment | Delivered |
 | 1 Data design | Delivered, independently reviewed (13 defects fixed), approved with the Phase 2 instruction. Three additions approved (D-053 to D-055). Not tested on Databricks |
-| 2 Synthetic data | Local pilot built, reviewed and accepted. The pilot ran in Databricks. **Databricks part independently reviewed on 2026-11-27** (11 problems, fixed in code or documents; 812 tests pass) and **accepted by the owner**. First pilot data kept unused (D-073); it used 0.93 DBU of job compute. **Open:** fixed code not yet run in Databricks, a faster design before any larger size, broken test records. **Adding data in parts built on a laptop** (step A, 859 tests), accepted; step B approved |
+| 2 Synthetic data | Local pilot built, reviewed and accepted. The pilot ran in Databricks. **Databricks part independently reviewed on 2026-11-27** (11 problems, fixed in code or documents; 812 tests pass) and **accepted by the owner**. First pilot data kept unused (D-073); it used 0.93 DBU of job compute. **Open:** fixed code not yet run in Databricks, a faster design before any larger size, broken test records. **Adding data in parts built on a laptop** (step A, 859 tests), accepted; step B approved. Step B built and tested with a pretend Spark (904 tests), accepted; step C approved, not yet run. Speed unmeasured |
 | 3 to 14 | Not started |
 
 **Data size steps:** P0 pilot (1,000 customers, 10,000 payments; built, D-057), then S0 to S3 as in the Phase 1 design. Every step beyond P0 needs the owner's approval.

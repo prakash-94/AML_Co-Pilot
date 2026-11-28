@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from aml_platform import model
-from aml_platform.cloud import job
+from aml_platform.cloud import DATASETS, job
 from aml_platform.generator import writer
 from aml_platform.generator.__main__ import main
 from aml_platform.generator.batches import build_batch
@@ -393,13 +393,13 @@ def test_in_databricks_a_failed_spark_check_stops_acceptance(tmp_path):
     from test_platform_cloud import FakeSpark
 
     good, bad = tmp_path / "good", tmp_path / "bad"
-    for volumes, failing in ((good, {}), (bad, {"FROM silver_account WHERE `account_id`": 3})):
+    for volumes, failing in ((good, {}), (bad, {("silver_account", "`account_id`"): 3})):
         spark = FakeSpark(volumes)
         spark.failing = failing
-        job.main(["--step", "first", "--volumes-root", str(volumes)], spark=spark)
-        job.main(["--step", "resume", "--volumes-root", str(volumes)], spark=spark)
-    assert sorted(writer.accepted_parts(job.layout_for(str(good)))) == [1]
-    assert writer.accepted_parts(job.layout_for(str(bad))) == {}
+        job.main(["--step", "whole", "--volumes-root", str(volumes)], spark=spark)
+    catalog = DATASETS["whole"]["catalog"]
+    assert sorted(writer.accepted_parts(job.layout_for(str(good), catalog))) == [1]
+    assert writer.accepted_parts(job.layout_for(str(bad), catalog)) == {}
 
 
 # ── the command line ──

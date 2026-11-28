@@ -1,6 +1,5 @@
 """Runs every check on a dataset, saves the results next to it, and writes a Markdown validation report."""
 
-import json
 import time
 import uuid
 from collections import Counter
@@ -93,8 +92,7 @@ def run_checks(out) -> Outcome:
     cfg = recipe.whole_dataset(parts)
     fingerprint = writer.dataset_fingerprint(out, recipe, parts)
     rows, sizes, generation = Counter(), Counter(), 0.0
-    for batch in range(cfg.batches + 1):
-        receipt = json.loads(writer.receipt_path(out, batch).read_text(encoding="utf-8"))
+    for receipt in writer.receipts_for(out, list(range(cfg.batches + 1))):
         generation += receipt["seconds"]
         for relative, found in receipt["files"].items():
             key = "/".join(relative.split("/")[:2])
