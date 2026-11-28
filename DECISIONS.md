@@ -1047,7 +1047,45 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: Before Phase 3 creates identities, or when the owner wants the old data removed.
 - Evidence: `docs/platform/PHASE2_DATABRICKS_REPORT.md` section 7. The code still names `aml_platform_dev`; choosing the new place belongs to the next run's plan. Until then the start script refuses (both steps are recorded as done) and the generator refuses to continue data made with older code
 
+## D-074 - A dataset grows in parts, and a part never depends on how many there are
+- Date: 2026-11-27
+- Status: Accepted (built on a laptop; not run in Databricks)
+- The problem: Data could not be added: changing the total size changed 20 of 23 tables in existing batches.
+- Options considered:
+1. A recipe describes ONE part; a part's rows come from the seed, the recipe and its batch number only. Each part has its own block of account positions, stories, past cases and alerts. Money may go to the same or an earlier part - good: existing files never change; the pilot's data stays identical / bad: earlier customers receive more transfers as parts are added and never send to later ones
+2. Money only inside a part - good: every part looks alike / bad: the bank becomes separate islands, which hurts later network detection
+3. Generate each larger size from scratch - good: no design change / bad: all work is repeated and nothing can be added
+- Decision: option 1. More customers over the same 180 days (not more months), and the same share of stories in every part for now.
+- Why: It is what the owner asked for, and the pilot stays valid.
+- Trade-off we accept: The realism limit above; the recipe is fixed once a dataset starts, and the generator must not change while it grows (the code fingerprint enforces this).
+- Who decided: owner, on Claude's recommendations: "Approve step A with your recommendations." Details by Claude, open to change.
+- Revisit when: Before the real large dataset (final recipe: part size, 10 payments per account, share of laundering stories), or when the transfer imbalance matters to a detector.
+- Evidence: `docs/platform/SPEED_AND_PARTS_PLAN.md` section 7, `tests/test_platform_parts.py`
+
+## D-075 - A saved part is not yet accepted, and finished parts are never rewritten
+- Date: 2026-11-27
+- Status: Accepted (built on a laptop; not run in Databricks)
+- The problem: Restart rebuilds damaged batches. With parts, that could silently rewrite data that later steps already use, and a part that failed its checks could be read.
+- Options considered:
+1. A part is SAVED when all its receipts exist and ACCEPTED when the checks of the whole dataset pass; the record keeps fingerprints of its rows and files. Accepted parts, earlier parts and a complete part being added onto are never rewritten; only an unfinished or unchecked newest part may be rebuilt - good: restart still works; changes to accepted data are refused / bad: a damaged accepted part must be restored by a person
+2. Never rebuild any complete batch - bad: removes the repair of an unchecked part
+3. Keep only receipts - bad: rewritten data with new receipts would pass
+- Decision: option 1. In Databricks a part is accepted only if the Spark checks pass too.
+- Why: Later steps need data that cannot change under them.
+- Trade-off we accept: One more kind of record; how Phase 3 reads it is open.
+- Who decided: the approved plan required "saved" and "accepted" to differ; the details are Claude's, open to change.
+- Revisit when: Phase 3 creates the ingestion identity.
+- Evidence: `protect_finished_parts`, `accept_parts`, `verify_dataset` in `aml_platform/generator/writer.py`
+
 ## Challenge log
+
+### C-043 - Data could not be added without changing what existed
+- Date: 2026-11-27
+- Symptom: A 500-customer set and the 1,000-customer pilot differed in 20 of 23 tables of the same batches; half the account ids differed.
+- Cause: Account positions, transfers to other customers, story dealing and past-case shares used the TOTAL size. Two more would have appeared with parts: later parts getting fewer past cases, and hint tests that would never start blocking.
+- Fix: D-074 and D-075. The pilot's fingerprint is unchanged and is now a fixed test.
+- Lesson: "Safe restart" and "can grow" are different properties; test growth before promising it.
+- Related: D-058, D-059
 
 ### C-042 - Answer-key facts were saved where detection can read them
 - Date: 2026-11-27

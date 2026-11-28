@@ -82,8 +82,9 @@ def add_history(ledger: Ledger) -> dict[str, list[dict]]:
             for t in _linked(ledger, customer, raised, rng)
         )
 
-    wanted_alerts = cfg.share(cfg.legacy_alerts, cell.batch)
-    for number in range(cfg.share(cfg.past_cases, cell.batch)):
+    _, local = cfg.locate(cell.batch)  # past cases and alerts are counted per part (D-074)
+    wanted_alerts = cfg.share(cfg.legacy_alerts, local)
+    for number in range(cfg.share(cfg.past_cases, local)):
         customer = rng.choices(eligible, weights=weights)[0]
         opened = rng.randint(max(35, customer.primary.opened_day + 2), 60)
         closed = min(opened + rng.randint(3, 25), last)

@@ -257,23 +257,26 @@ The work toward production-level practice (D-030) on the branch `production-hard
 This is separate from the app in sections 1 to 7 (D-036, D-056). This section is the run on this computer; the Databricks run is section 10.
 
 ```
-settings (seed, sizes)
+recipe of ONE part (seed, sizes) + how many parts are wanted
+   -> protect finished parts (refuse before writing if one would change)
    -> batch 0: reference data (countries, places, exchange rates, goods, made-up list)
-   -> batches 1..4, one group of 250 customers at a time:
+   -> part 1 = batches 1..4, part 2 = batches 5..8, ... one group of 250 customers at a time:
         people and accounts  ->  planted patterns  ->  normal activity  ->  past cases and alerts
                                       |
                                       +--> answer key (kept in eval/, never in landing/)
    -> Parquet files + one receipt per batch (written last)
-check: load into SQLite -> quality rules -> answer-key separation -> pattern evidence -> leak tests -> report
+check (all parts together): load into SQLite -> quality rules -> answer-key separation -> pattern evidence -> leak tests -> report
+   -> if usable: each new part is recorded as accepted
 ```
 
-A "batch" is one group of customers with everything they did. A "receipt" is a small file listing what the batch wrote.
+A "batch" is one group of customers with everything they did. A "receipt" is a small file listing what the batch wrote. A "part" is a pack of batches made with the same recipe; a dataset grows by adding parts (D-074). A part is "saved" when all its batches have receipts and "accepted" when it has also passed the checks (D-075). With the pilot recipe a part is 4 batches; the half-size recipe has 2.
 
 | Step | Where | What and why |
 |---|---|---|
 | Start | `aml_platform/generator/__main__.py`, `generate` in `writer.py` | `GeneratorConfig.validate` checks the sizes. `prepare_folder` refuses a folder it did not make, or one made with other settings or code |
 | Skip finished work | `valid_receipt` | A batch is skipped only if its receipt matches this code and every file is present and unchanged |
-| Build one batch | `build_batch` in `batches.py` | Needs only settings, code and the batch number |
+| Protect finished parts | `protect_finished_parts` in `writer.py` | Refuses, before writing anything, if parts would be removed or a finished part is missing files or changed (D-075) |
+| Build one batch | `build_batch` in `batches.py` | Needs only the recipe, the code and the batch number, never the number of parts (D-074). Money may go to this or an earlier part |
 | 1. People and things | `build_cell` in `population.py` | Customers, KYC, accounts, companies, outside parties, devices, wallets. Facts are fixed before any pattern exists (D-045) |
 | 2. Planted patterns | `plant` in `scenarios/__init__.py`; `flows.py`, `firms.py`, `assets.py`; `plan` and `Context` in `scenarios/base.py` | 12 typologies. Laundering and look-alike customers come from the same eligible group (D-061). `Context` also fills the answer key |
 | 3. Normal activity | `add_background` in `background.py` | Fills the batch to its exact number of payments. It does not look at the answer key |
@@ -281,13 +284,17 @@ A "batch" is one group of customers with everything they did. A "receipt" is a s
 | Record money | `Ledger` in `activity.py` | One place for every payment, so normal and planted ones follow the same rules and daily rhythm |
 | Write | `write_batch` | Shuffled rows, exact columns from the approved model, atomic files, then the receipt (D-059) |
 | Record the run | `_record_run` | One `GENERATION` row per run (D-054) |
-| Check | `run_checks` in `quality/report.py` | First `verify_dataset`; then `loader.load` (a local stand-in for the future Silver step), `checks.run_all`, `leakage.separation`, `evidence.examine`, `leakage.shortcuts` (D-060). `whole_account_view` judges each story again on every payment of its accounts (D-064) |
+| Check | `run_checks` in `quality/report.py` | First `verify_dataset` (also refuses an unfinished part or a changed accepted part); then `loader.load` (a local stand-in for the future Silver step), `checks.run_all`, `leakage.separation`, `evidence.examine`, `leakage.shortcuts` (D-060), with the sizes of the whole dataset (`whole_dataset`). `whole_account_view` judges each story again on every payment of its accounts (D-064) |
+| Accept | `save_results`, `accept_parts` | If usable, writes one record per new part, with fingerprints of its rows and files. Never rewritten. In Databricks the Spark checks must pass too |
 
 ### What can go wrong -> what happens
 | Problem | What the program does |
 |---|---|
 | Stopped or crashed part way | Run the same command again: finished batches are skipped, the unfinished one is rebuilt |
-| A data file changed or deleted | That batch is rebuilt |
+| A data file changed or deleted in the newest, unchecked part | That batch is rebuilt |
+| The same in a finished part (accepted, earlier, or being added onto) | Refused; nothing is written |
+| Asking for fewer parts than exist, or another recipe | Refused |
+| Checking while a part is unfinished, or after an accepted part changed or disappeared | Refused with a message |
 | Output folder has other files, or other settings or code, or is a file; settings file unreadable | Refuses with a message and writes nothing |
 | Data files edited, added or removed after writing, then checked | `verify_dataset` in `writer.py` refuses and names the files (D-062) |
 | Too few payments for the planted patterns | Stops with a message asking for more |

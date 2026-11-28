@@ -156,8 +156,8 @@ def expected_fingerprint(pilot: Path = LOCAL_PILOT) -> str:
             raise LaunchError(
                 f"{pilot} was made with other code. Generate the local pilot again first."
             )
-        writer.verify_dataset(pilot, cfg)
-        return writer.dataset_fingerprint(pilot, cfg)
+        writer.verify_dataset(pilot, cfg, parts=1)
+        return writer.dataset_fingerprint(pilot, cfg, parts=1)
     except (writer.OutputError, FileNotFoundError) as error:
         raise LaunchError(f"the local pilot cannot be used: {error}") from error
 

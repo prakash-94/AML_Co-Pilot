@@ -110,16 +110,20 @@ def check_and_report(spark, run_sql, layout: Layout, cfg: GeneratorConfig, args)
     answers = objects.load_answers(run_sql, layout)
     spark_results = spark_checks.run(run_sql, layout, cfg)
     outcome = run_checks(layout)
-    save_results(layout, outcome, version=args.code_version)
-    tables = objects.load_results(spark, run_sql, layout)
     failed = [f"{r.table} {r.rule_id}: {r.rows_failed}" for r in spark_results if not r.passed]
+    differences = spark_checks.disagreements(spark_results, outcome.rules)
+    # A part is accepted only when both kinds of checks passed (D-075).
+    save_results(
+        layout, outcome, version=args.code_version, accept=not failed and not differences
+    )
+    tables = objects.load_results(spark, run_sql, layout)
     found = {
         "fingerprint": fingerprint,
         "same_data_as_laptop": None
         if not args.expect_fingerprint
         else fingerprint == args.expect_fingerprint,
         "spark_checks": {"run": len(spark_results), "failed": failed},
-        "spark_and_sqlite_disagree": spark_checks.disagreements(spark_results, outcome.rules),
+        "spark_and_sqlite_disagree": differences,
         "full_checker": {
             "rules_passed": sum(r.passed for r in outcome.rules),
             "rules_run": len(outcome.rules),

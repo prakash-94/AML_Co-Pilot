@@ -8,7 +8,12 @@ It fills each batch up to its exact number of payments. It knows nothing about p
 from datetime import timedelta
 
 from aml_platform.generator.activity import GenerationError, Ledger
-from aml_platform.generator.population import Account, Customer, account_facts
+from aml_platform.generator.population import (
+    Account,
+    Customer,
+    account_facts,
+    primary_account_index,
+)
 from aml_platform.generator.reference import COMMODITIES, HOME_COUNTRY, TRADE_INDUSTRIES
 from aml_platform.generator.seeded import code, stream
 
@@ -87,11 +92,17 @@ class _Background:
         self.pay("ACH", self.money(20, 3000, 150), self.account(c), self.party(party_type="PERSON"))
 
     def to_customer(self, c: Customer):
-        """A transfer to another customer of the bank, possibly in another batch."""
-        index = self.rng.randrange(self.cfg.customers)
+        """A transfer to another customer of the bank, possibly in another batch.
+
+        Only customers of this part or an earlier one: later parts may not exist yet, and earlier data
+        must never change when a part is added (D-074).
+        """
+        part, _ = self.cfg.locate(self.cell.batch)
+        known = (part + 1) * self.cfg.customers
+        index = self.rng.randrange(known)
         if index == c.index:
-            index = (index + 1) % self.cfg.customers
-        target = account_facts(self.cfg, index)
+            index = (index + 1) % known
+        target = account_facts(self.cfg, primary_account_index(self.cfg, index))
         self.pay(
             "INTERNAL_TRANSFER",
             self.money(20, 6000, 250),

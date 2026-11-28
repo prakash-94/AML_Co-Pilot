@@ -222,19 +222,32 @@ def onboarding_day(cfg: GeneratorConfig, index: int) -> int:
     return rng.randint(*RECENT_JOINERS) if rng.random() < 0.15 else rng.randint(-2900, -150)
 
 
+def primary_account_index(cfg: GeneratorConfig, customer_index: int) -> int:
+    """Input: a customer position. Output: the position of that customer's first account."""
+    part, local = divmod(customer_index, cfg.customers)
+    return part * cfg.accounts + local
+
+
 def account_facts(cfg: GeneratorConfig, index: int) -> Account:
     """Input: an account position. Output: the account, computed from the position alone.
 
     This lets one batch pay an account that belongs to another batch without building that batch.
+    Each part owns one block of positions: first one account per customer, then the extra accounts.
+    Positions never depend on how many parts exist (D-074).
     """
     rng = stream(cfg.seed, "account", index)
-    if index < cfg.customers:
-        owner, opened = index, onboarding_day(cfg, index)
+    part, local = divmod(index, cfg.accounts)
+    first_customer = part * cfg.customers
+    if local < cfg.customers:
+        owner = first_customer + local
+        opened = onboarding_day(cfg, owner)
         kind = "BUSINESS" if customer_is_business(cfg, owner) else "CHECKING"
     else:
-        extra = index - cfg.customers
-        owner = (extra // cfg.extra_accounts_per_batch) * cfg.customers_per_batch + rng.randrange(
-            cfg.customers_per_batch
+        extra = local - cfg.customers
+        owner = (
+            first_customer
+            + (extra // cfg.extra_accounts_per_batch) * cfg.customers_per_batch
+            + rng.randrange(cfg.customers_per_batch)
         )
         recent = rng.random() < 0.06
         opened = max(
@@ -536,8 +549,9 @@ def _accounts(
 ) -> dict[str, Account]:
     """Output: this batch's accounts, attached to their owners (primary account first)."""
     first_customer = customers[0].index
-    start_extra = cfg.customers + (batch - 1) * cfg.extra_accounts_per_batch
-    indexes = [c.index for c in customers] + list(
+    part, local = cfg.locate(batch)
+    start_extra = part * cfg.accounts + cfg.customers + (local - 1) * cfg.extra_accounts_per_batch
+    indexes = [primary_account_index(cfg, c.index) for c in customers] + list(
         range(start_extra, start_extra + cfg.extra_accounts_per_batch)
     )
     branches, accounts = ref.places("BRANCH"), {}

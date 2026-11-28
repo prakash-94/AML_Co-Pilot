@@ -14,7 +14,11 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class GeneratorConfig:
-    """Sizes and random seed of one dataset. The defaults are the Phase 2 pilot ("P0"), see D-057."""
+    """The recipe of ONE PART of a dataset: its sizes and random seed.
+
+    A dataset is one or more parts. The defaults are the Phase 2 pilot ("P0", D-057), which is one part.
+    Nothing here says how many parts there are, so building a part cannot depend on that (D-074).
+    """
 
     name: str = "pilot-p0"
     seed: int = 20261126
@@ -66,7 +70,7 @@ class GeneratorConfig:
 
     @property
     def batches(self) -> int:
-        """Number of customer batches (the reference batch 0 is extra)."""
+        """Number of customer batches in one part (the reference batch 0 is extra)."""
         return self.customers // self.customers_per_batch
 
     @property
@@ -89,9 +93,39 @@ class GeneratorConfig:
         return self.period_start + timedelta(days=offset)
 
     def share(self, total: int, batch: int) -> int:
-        """Input: a total and a batch number from 1. Output: that batch's part; the parts add up to the total."""
+        """Input: a per-part total and a batch number inside the part, from 1.
+
+        Output: that batch's share; the shares of one part add up to the total.
+        """
         base, remainder = divmod(total, self.batches)
         return base + (1 if batch <= remainder else 0)
+
+    def locate(self, batch: int) -> tuple[int, int]:
+        """Input: a customer batch number from 1, counted over all parts.
+
+        Output: (which part, counted from 0; which batch inside that part, counted from 1).
+        """
+        part, local = divmod(batch - 1, self.batches)
+        return part, local + 1
+
+    def part_batches(self, part: int) -> range:
+        """Input: a part number from 1. Output: its customer batches (batch 0, reference data, is extra)."""
+        return range((part - 1) * self.batches + 1, part * self.batches + 1)
+
+    def whole_dataset(self, parts: int) -> "GeneratorConfig":
+        """Input: a number of parts. Output: the sizes of the whole dataset, FOR CHECKING ONLY.
+
+        Never generate data with the result: it is a different recipe.
+        """
+        grows = (
+            "customers",
+            "accounts",
+            "payments",
+            "past_cases",
+            "legacy_alerts",
+            "illicit_per_typology",
+        )
+        return replace(self, **{name: getattr(self, name) * parts for name in grows})
 
     def as_dict(self) -> dict:
         """Output: the settings as plain values that can be saved as JSON."""
@@ -107,3 +141,17 @@ class GeneratorConfig:
     def fingerprint(self) -> str:
         """Output: a short code that changes when any setting changes."""
         return hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:16]
+
+
+# Half the pilot, with the same amount of everything per group of 250 customers. Two of these parts are
+# the size of the pilot, so adding a part can be tried without going above the approved size.
+HALF_PART = GeneratorConfig(
+    name="half-part",
+    customers=500,
+    accounts=1000,
+    payments=5000,
+    illicit_per_typology=1,
+    past_cases=25,
+    legacy_alerts=75,
+)
+RECIPES = {"pilot": GeneratorConfig(), "half": HALF_PART}

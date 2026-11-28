@@ -1,8 +1,8 @@
 """Builds one batch as rows ready to write.
 
 Batch 0 is the reference data. Batches 1..N each hold one group of customers and everything they did.
-A batch depends only on the settings, the code and its number, so it can be rebuilt on its own, and only
-one batch is held in memory at a time.
+A batch depends only on the recipe, the code and its number, never on how many parts the dataset has
+(D-074). So it can be rebuilt on its own, and only one batch is held in memory at a time.
 """
 
 from datetime import datetime, time
@@ -156,14 +156,18 @@ def _ordered(rows: list[dict], columns: list[str], name: str) -> list[dict]:
     return result
 
 
-def build_batch(cfg: GeneratorConfig, batch: int) -> dict[tuple[str, str], list[dict]]:
-    """Input: settings and a batch number from 0. Output: (area, table or feed) -> rows.
+def build_batch(
+    cfg: GeneratorConfig, batch: int, parts: int = 1
+) -> dict[tuple[str, str], list[dict]]:
+    """Input: a recipe, a batch number from 0 counted over all parts, and how many parts are planned.
 
-    Raises ValueError for a batch number outside the plan, and GenerationError when a pattern cannot be planted.
+    Output: (area, table or feed) -> rows. parts only limits which batch numbers are accepted; it has
+    no effect on the rows. Raises ValueError for a batch number outside the plan, and GenerationError
+    when a pattern cannot be planted.
     """
     cfg.validate()
-    if not 0 <= batch <= cfg.batches:
-        raise ValueError(f"batch must be 0 to {cfg.batches}")
+    if not 0 <= batch <= cfg.batches * parts:
+        raise ValueError(f"batch must be 0 to {cfg.batches * parts}")
     typologies = model.typologies()
     ref = reference.build(cfg, typologies)
     feeds, answers = model.feed_columns(), {}
@@ -172,7 +176,8 @@ def build_batch(cfg: GeneratorConfig, batch: int) -> dict[tuple[str, str], list[
     else:
         cell = build_cell(cfg, ref, batch)
         ledger = Ledger(cell)
-        answers = plant(ledger, plan(cfg, [code for code, _ in typologies])[batch])
+        part = cfg.locate(batch)[0] + 1
+        answers = plant(ledger, plan(cfg, [code for code, _ in typologies], part)[batch])
         add_background(ledger, cfg.payments_per_batch)
         history = add_history(ledger)
         landing = {

@@ -1,7 +1,13 @@
-"""Command line: make a dataset, or check one.
+"""Command line: make a dataset, add parts to it, or check it.
 
 python -m aml_platform.generator run   --out local_data/pilot_p0
 python -m aml_platform.generator check --out local_data/pilot_p0 --report report.md
+
+Adding a part (two "half" parts together are the size of the pilot):
+python -m aml_platform.generator run --out local_data/two_parts --recipe half --parts 1
+python -m aml_platform.generator run --out local_data/two_parts --recipe half --parts 2
+
+Making more than 1,000 customers in all needs the owner's approval.
 """
 
 import argparse
@@ -10,8 +16,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from aml_platform.generator.activity import GenerationError
-from aml_platform.generator.config import ConfigError, GeneratorConfig
-from aml_platform.generator.writer import OutputError, generate
+from aml_platform.generator.config import RECIPES, ConfigError
+from aml_platform.generator.writer import OutputError, accepted_parts, generate
 
 
 def say(message: str) -> None:
@@ -27,8 +33,14 @@ def parser() -> argparse.ArgumentParser:
     commands = top.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="write the dataset (safe to run again after a stop)")
     run.add_argument("--out", type=Path, required=True, help="output folder")
+    run.add_argument(
+        "--recipe", choices=tuple(RECIPES), default="pilot", help="the sizes of one part"
+    )
+    run.add_argument(
+        "--parts", type=int, default=1, help="how many parts the dataset must have in all"
+    )
     for name in ("seed", "customers", "accounts", "payments"):
-        run.add_argument(f"--{name}", type=int, help=f"override the pilot's {name}")
+        run.add_argument(f"--{name}", type=int, help=f"override the recipe's {name} per part")
     run.add_argument(
         "--stop-after", type=int, help="stop after writing this many batches, to try restarting"
     )
@@ -51,7 +63,11 @@ def main(argv: list[str] | None = None) -> int:
                 if getattr(args, n) is not None
             }
             summary = generate(
-                replace(GeneratorConfig(), **overrides), args.out, args.stop_after, log=say
+                replace(RECIPES[args.recipe], **overrides),
+                args.out,
+                args.stop_after,
+                log=say,
+                parts=args.parts,
             )
             say(
                 f"{summary['status']}: wrote batches {summary['written']}, skipped finished batches {summary['skipped']}, "
@@ -76,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         say(f"shortcut tests outside limits: {len(outcome.leaks)}/{len(outcome.shortcuts)}")
         say(f"report: {target}")
+        accepted = sorted(accepted_parts(args.out))
+        say(f"parts: {outcome.parts} | accepted: {accepted or 'none'}")
         return 0 if outcome.usable else 1
     except (ConfigError, OutputError, GenerationError) as error:
         say(f"could not run: {error}")

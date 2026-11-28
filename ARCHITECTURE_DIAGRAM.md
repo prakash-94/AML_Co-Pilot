@@ -1,6 +1,6 @@
 # ARCHITECTURE_DIAGRAM.md
 
-Last updated: review of the Databricks part, 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
+Last updated: adding data in parts (step A), 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
 The diagrams are written in Mermaid, a text format that GitHub draws as a picture.
 
 ## 1. Existing architecture (one account at a time)
@@ -124,7 +124,11 @@ flowchart LR
     REC -->|"files must match, or the check refuses"| CHK
     SPEC --> CHK
     CHK --> REP["Validation report and quality results"]
+    CHK -->|"only if usable"| ACC[("accepted-part records")]
+    ACC -->|"accepted parts are never rewritten"| GEN
 ```
+
+A dataset grows by adding parts made with one fixed recipe; a part never depends on how many parts exist (D-074).
 
 The checker judges planted stories two ways: on the payments the answer key lists, and (informational) on every payment of the story's accounts.
 

@@ -58,29 +58,36 @@ class Pattern:
     lookalike: Callable[["Context"], None]
 
 
-def plan(cfg: GeneratorConfig, typology_codes: list[str]) -> dict[int, list[Slot]]:
-    """Input: settings and typology codes. Output: batch number -> the scenarios that batch must write.
+def plan(cfg: GeneratorConfig, typology_codes: list[str], part: int = 1) -> dict[int, list[Slot]]:
+    """Input: a recipe, typology codes and a part number from 1.
 
+    Output: batch number -> the scenarios that batch of that part must write. Every part gets the same
+    number of every typology, and the result never depends on how many parts exist (D-074).
     Each typology's scenarios are shuffled before being dealt to batches, so the batch number cannot
     predict which scenarios are illicit.
     """
-    batches: dict[int, list[Slot]] = {b: [] for b in range(1, cfg.batches + 1)}
-    number = 0
+    numbers = cfg.part_batches(part)
+    batches: dict[int, list[Slot]] = {b: [] for b in numbers}
+    per_typology = cfg.illicit_per_typology * (1 + cfg.lookalikes_per_illicit)
+    number = (part - 1) * len(typology_codes) * per_typology
+    earlier_variants = (part - 1) * cfg.illicit_per_typology
     for position, typology in enumerate(typology_codes):
         slots = []
         for k in range(cfg.illicit_per_typology):
-            variant = VARIANTS[k % len(VARIANTS)]
+            # Counted over all parts, so a recipe with one story each still uses both variants.
+            variant = VARIANTS[(earlier_variants + k) % len(VARIANTS)]
             for illicit in [True] + [False] * cfg.lookalikes_per_illicit:
                 difficulty = stream(cfg.seed, "difficulty", number).choice(
                     ("EASY", "MEDIUM", "HARD")
                 )
                 slots.append(Slot(number, typology, illicit, variant, difficulty))
                 number += 1
-        rng = stream(cfg.seed, "deal", typology)
+        # Part 1 keeps its original stream name, so existing data stays exactly the same.
+        rng = stream(cfg.seed, "deal", typology, *(() if part == 1 else (part,)))
         rng.shuffle(slots)
         first = (position + rng.randrange(cfg.batches)) % cfg.batches
         for index, slot in enumerate(slots):
-            batches[(first + index) % cfg.batches + 1].append(slot)
+            batches[numbers[(first + index) % cfg.batches]].append(slot)
     return batches
 
 

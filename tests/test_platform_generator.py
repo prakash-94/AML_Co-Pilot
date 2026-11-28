@@ -325,7 +325,7 @@ def test_planting_patterns_changes_no_customer_fact(monkeypatch):
 
     planted = facts_of(build_batch(PILOT, 2))
     monkeypatch.setattr(
-        batches, "plan", lambda cfg, codes: {n: [] for n in range(1, cfg.batches + 1)}
+        batches, "plan", lambda cfg, codes, part: {n: [] for n in cfg.part_batches(part)}
     )
     assert facts_of(build_batch(PILOT, 2)) == planted
 

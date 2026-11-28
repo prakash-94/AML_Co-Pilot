@@ -57,6 +57,8 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P2-G | The old pilot data with facts about the answer key | **Decided:** kept and left unused; the next run starts in a new place (D-073) |
 | P2-H | What did the pilot use? | **Done:** 0.93 DBU of job compute for the three runs |
 | P2-I | Commit the Databricks work and its review? | **Done:** local commit, not pushed |
+| P2-J | Approve the plan for faster runs and adding data in parts? | **Done 2026-11-27:** step A approved with the three recommendations (D-074) |
+| P2-K | Accept step A, and approve step B? | **Done 2026-11-27:** "I accept step A. Commit it without pushing, then start step B" |
 | P2-A | Try the pilot in Databricks? | **Done:** it ran on 2026-11-26 and was reviewed on 2026-11-27 |
 | P2-E | The Databricks generator took about 30 s per batch; estimate about 33 hours of writing for 20 million. Which way to make it faster? Options A to D in docs/platform/PHASE2_DATABRICKS_REPORT.md | Measure option A (fewer, larger Spark writes) at pilot size first; no larger data until a plan is approved |
 | P2-B | Reduce the remaining clues (payment counts, company share) before any detector is measured? | Not before Phase 6: changing activity volume also changes how realistic the data is |
