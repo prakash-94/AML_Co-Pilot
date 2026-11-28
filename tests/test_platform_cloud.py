@@ -17,6 +17,7 @@ from aml_platform.cloud import (
     DATASETS,
     MARKER,
     RETIRED_CATALOGS,
+    STEPS,
     canary,
     job,
     launch,
@@ -25,7 +26,7 @@ from aml_platform.cloud import (
 )
 from aml_platform.cloud.spark_sink import SparkSink
 from aml_platform.generator import writer
-from aml_platform.generator.config import HALF_PART, GeneratorConfig
+from aml_platform.generator.config import HALF_PART, RECIPES, GeneratorConfig
 from aml_platform.generator.storage import Layout, parquet_bytes, read_rows
 from aml_platform.quality import checks, loader
 from aml_platform.quality.report import run_checks, save_results
@@ -450,7 +451,8 @@ def test_every_step_passes_and_gives_the_same_data_as_the_laptop(job_run, expect
     found = job_run[2][step]
     assert launch.problems(step, found) == []
     assert found["same_data_as_laptop"] is True and found["fingerprint"] == expected[step]
-    assert found["full_checker"]["rules_passed"] == found["full_checker"]["rules_run"] == 399
+    # 399 rules before, plus the three "no two customers share" rules
+    assert found["full_checker"]["rules_passed"] == found["full_checker"]["rules_run"] == 402
     assert found["spark_checks"]["run"] == 358 and found["checks_can_fail"] is True
     assert found["bad_row_counts"] == canary.EXPECTED
 
@@ -827,7 +829,7 @@ def test_showing_the_plan_uses_no_network_and_no_secret(no_network, capsys):
     assert "<your own workspace folder>" in text and "disable_auto_optimization" in text
 
 
-@pytest.mark.parametrize("step", ["part1", "part2", "whole"])
+@pytest.mark.parametrize("step", ["part1", "part2", "whole", "grow"])
 def test_nothing_happens_without_the_confirmation_flag(no_network, tmp_path, capsys, step):
     record = tmp_path / "runs.json"
     assert launch.main(["run", "--step", step], client_factory=forbidden_client, record=record) == 2
@@ -873,6 +875,7 @@ class FakeDatabricks:
 
     def __init__(self, state=("TERMINATED", "SUCCESS", ""), log="", fail_reads=False):
         self.state, self.log, self.fail_reads, self.requests = state, log, fail_reads, []
+        self.made_with = writer.run_identity(HALF_PART, "part")
 
     def __enter__(self):
         return self
@@ -882,6 +885,8 @@ class FakeDatabricks:
 
     def request(self, method, path, **kwargs):
         self.requests.append((method, path, kwargs))
+        if path.endswith("/run_config.json"):
+            return Answer(dict(self.made_with))
         if path.endswith("/Me"):
             return Answer({"userName": "someone@example.com"})
         if path.endswith("/submit"):
@@ -964,6 +969,7 @@ def test_a_run_that_cannot_be_followed_is_never_started_again(ready, tmp_path):
         ([{"step": "part1", "outcome": "quota"}], "whole", "usage quota"),
         ([{"step": "part1", "outcome": "submitted"}], "part1", "no recorded result"),
         ([], "part2", "before 'part2'"),
+        ([{"step": "part1", "outcome": "succeeded"}], "grow", "before 'grow'"),
         ([{"step": "whole", "outcome": "succeeded"}], "whole", "already succeeded"),
     ],
 )
@@ -1146,3 +1152,106 @@ def test_a_failed_run_does_not_print_the_users_address_or_the_workspace(ready, t
     assert go(tmp_path, Talkative(state=("TERMINATED", "FAILED", secret))) == 1
     text = capsys.readouterr().out
     assert "someone@example.com" not in text and "dbc-1" not in text and "<a user>" in text
+
+
+# ── growing to about 100,000 rows (D-079) ──
+# The seven half-size parts as made on a laptop. Like the pilot's fingerprint, it changes only when
+# the data is meant to change.
+SEVEN_PARTS = "2b0b53ba07b177d20f11074fcc91e1fc685acf8fbdc63a19d5684ce4378a2bbb"
+
+
+@pytest.fixture(scope="module")
+def grown_run(tmp_path_factory):
+    """The whole path in the pretend Databricks: part 1, part 2, then five more."""
+    volumes = tmp_path_factory.mktemp("grown_volumes")
+    spark = FakeSpark(volumes)
+    run_job(spark, volumes, "part1")
+    run_job(spark, volumes, "part2")
+    summary = run_job(spark, volumes, "grow", launch.expected_fingerprint("grow"))
+    return job.layout_for(str(volumes), GROWING), summary
+
+
+def test_growing_passes_every_check_and_matches_the_laptop(grown_run):
+    summary = grown_run[1]
+    assert launch.problems("grow", summary) == []
+    assert summary["fingerprint"] == SEVEN_PARTS and summary["same_data_as_laptop"] is True
+    assert summary["accepted_parts"] == [1, 2, 3, 4, 5, 6, 7]
+    assert summary["full_checker"]["stories"] == summary["full_checker"]["stories_matching"] == 504
+
+
+def test_growing_writes_only_the_five_new_parts(grown_run):
+    summary = grown_run[1]
+    assert summary["written"] == list(range(5, 15)) and summary["skipped"] == [0, 1, 2, 3, 4]
+    assert (summary["saves"], summary["customer_groups_written"]) == (115, 10)
+    assert summary["earlier_files"] == 55 and summary["earlier_files_unchanged"] is True
+
+
+def test_growing_judges_row_rules_on_the_five_new_folders_only(grown_run):
+    checks_run = grown_run[1]["spark_checks"]
+    assert checks_run["row_rules_judged_folders"] == [5, 7, 9, 11, 13]
+    assert (checks_run["run"], checks_run["data_questions"]) == (358, 121)
+
+
+def test_the_grown_dataset_reaches_the_owners_target(grown_run):
+    layout = grown_run[0]
+    receipts = writer.receipts_for(layout, list(range(7 * HALF_PART.batches + 1)))
+    assert len(receipts) == 7
+    assert sum(f["rows"] for r in receipts for f in r["files"].values()) == 104_147
+    customers = sum(
+        f["rows"]
+        for r in receipts
+        for name, f in r["files"].items()
+        if name.startswith("landing/customer/")
+    )
+    assert customers == 7 * HALF_PART.customers == 3500
+
+
+def test_no_step_goes_beyond_the_approved_target():
+    """A larger step must be a new decision, not a quiet change of a number."""
+    largest = max(
+        RECIPES[DATASETS[s["dataset"]]["recipe"]].customers * s["parts"] for s in STEPS.values()
+    )
+    assert largest == 3500
+    assert [name for name, s in STEPS.items() if s["parts"] > 2] == ["grow"]
+
+
+def test_growing_is_refused_when_only_the_first_part_exists(tmp_path):
+    spark = FakeSpark(tmp_path)
+    run_job(spark, tmp_path, "part1")
+    layout = job.layout_for(str(tmp_path), GROWING)
+    before = job.frozen_files(layout)
+    with pytest.raises(RuntimeError, match="has not been accepted"):
+        run_job(spark, tmp_path, "grow")
+    assert job.frozen_files(layout) == before
+
+
+def after_part2(tmp_path):
+    done = [{"step": s, "outcome": "succeeded"} for s in ("part1", "part2")]
+    (tmp_path / "runs.json").write_text(json.dumps(done))
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [("code", "other-code"), ("settings", {"seed": 1}), ("save_by", "batch"), ("python", "3.12")],
+)
+def test_nothing_starts_when_the_data_cannot_be_added_to(ready, tmp_path, capsys, key, value):
+    """Found before the run, so no quota and none of the allowed failures are used."""
+    after_part2(tmp_path)
+    client = FakeDatabricks()
+    client.made_with = {**client.made_with, key: value}
+    assert go(tmp_path, client, "grow") == 2
+    assert client.count("/submit") == 0 and client.count("/workspace/import") == 0
+    assert f"a different {key}" in capsys.readouterr().out
+    assert [r["step"] for r in launch.read_record(tmp_path / "runs.json")] == ["part1", "part2"]
+
+
+def test_nothing_starts_when_the_existing_datas_settings_cannot_be_read(ready, tmp_path):
+    after_part2(tmp_path)
+    client = Breaking("/run_config.json", status=404)
+    assert go(tmp_path, client, "grow") == 2 and client.count("/submit") == 0
+
+
+def test_the_question_about_existing_data_is_asked_only_when_adding(ready, tmp_path, job_run):
+    client = FakeDatabricks(log=log_of(job_run[2]["whole"]))
+    assert go(tmp_path, client, "whole") == 0
+    assert client.count("/run_config.json") == 0

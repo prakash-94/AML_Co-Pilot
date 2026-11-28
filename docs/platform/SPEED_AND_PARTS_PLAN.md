@@ -119,10 +119,10 @@ The pass marks are targets chosen by Claude, not predictions. At most 2 failed r
 ## 5. What this plan does not solve
 | Open | Note |
 |---|---|
-| That 20 million fits Free Edition | The test gives measurements, not a guarantee |
+| That the full size (10 million payments since D-083; 20 million when this was written) fits Free Edition | The test gives measurements, not a guarantee |
 | The full SQLite checker at large sizes | It holds all data in memory. Story and leak checks need a Spark version before large sizes |
 | The final part size | Larger parts mean fewer saves. With 4 groups per part, and **if** a save still took the same time (unproven), full-size writing would be about 8 hours instead of 33. It must be chosen before the real dataset starts, because the recipe cannot change later |
-| The final recipe | The pilot has 5 payments per account; the goal (20 million payments, 2 million accounts) means 10. The real dataset therefore starts fresh with its own recipe |
+| The final recipe | The pilot has 5 payments per account; the goal (10 million payments, 1 million accounts since D-083) means 10. The real dataset therefore starts fresh with its own recipe |
 | Hint tests | From 10,000 customers they block use. One is outside its limit on the pilot today (informational) |
 | Realism | A fixed share of laundering stories in every part is far higher than expected in real life; decide before the real dataset |
 
@@ -243,3 +243,37 @@ At 9.2 s per group of 250, writing for 1,000,000 customers (4,000 groups) would 
 
 ## 10. Owner's new target (2026-11-27)
 The owner wrote "continue process till 100000" and then "rows": grow to about 100,000 rows. The plan shown: add 5 more half-size parts to the two-part dataset (7 parts), first on this computer, then, after a separate approval, in one Databricks run. The owner accepted step C and approved building it on this computer only: "I accept step C. Commit it without pushing. Build the 100,000-row plan on my computer only".
+
+## 11. The "normal" data (2026-11-27, on this computer only)
+Asked for by the owner: "dont create duplicates make the data as normal with lot of customers and payments and accounts as per your flow", "keep building the data", "fix the normal data". Nothing ran in Databricks. Decisions D-080 to D-086.
+
+### One saved part (`local_data/normal_4000`, fingerprint `2fa96151de8036c2`)
+| For 4,000 customers | Planned | Made |
+|---|---|---|
+| Accounts / payments / past cases | 8,000 / 80,000 / 200 | 8,000 / 80,000 / 200 |
+| Businesses / outside parties | 400 / 2,000 | 386 / 2,008 |
+| Devices | 2,000 | **5,236** (accepted: about 1.3 per customer, D-081) |
+
+161,928 rows (with the answer key), about 11 MB; built in 30 s. 402 of 402 data rules, 4 of 4 separation tests, 72 of 72 stories, 0 of 36 hint tests outside limits. No repeated payment ids, identical payments, e-mails, phone numbers or national ids; 3 repeated person names, 1 repeated company name. Customers in a laundering story: 0.4% (companies 2.1%, individuals 0.3%); companies in any story: 14%; payments in a laundering story: 0.13%.
+
+### 20 full variations (4,000 customers each)
+| | One part of 4,000 | 2,000, then 2,000 more |
+|---|---|---|
+| Built and passed required checks | 10 of 10 | 10 of 10 |
+| Earlier part unchanged after adding | - | 10 of 10 |
+| Transfers received, part 1 to part 2 | - | 1.20 to 1 |
+| Average: monthly volume, companies | 0.444 | 0.442 |
+| Average: monthly volume, individuals | 0.499 | 0.512 |
+| Average: joining date | 0.575 | 0.473 |
+
+Limits are 0.40 to 0.60 (0.5 is a coin toss). Single datasets still fall outside now and then: with few laundering customers the scores swing. The company volume average sits below 0.5, probably partly because shell companies are small; measure again on much larger data.
+
+Before the office fix (D-086), 3 of the 10 two-part runs failed to build. A sweep of the choosing step over 60 datasets (1,920 batches): 18 would fail before, 0 after.
+
+### Tests
+966 passed, 1 warning, in 19 minutes (918 before, 48 new, none removed). One older assertion changed from 399 to 402 data rules (three new "no two customers share" rules). Planted bugs: 13 of 13 caught in the new rules, 2 of 2 in the office fix. The four older test versions checked keep their exact data.
+
+### Not done or not known
+The share of suspicious activity for the real dataset; company names will repeat heavily at full size (about 112,000 possible names for 50,000 businesses plus outside parties); nothing about this recipe has run in Databricks, where memory for a 4,000-customer part is unmeasured; the full checker still holds all data in memory; the long test run (19 minutes).
+
+**2026-11-27: the owner accepted the normal data** ("I accept the normal data. Keep about 1.3 devices per customer. Commit it without pushing"). This does not start a Databricks run or a larger dataset.

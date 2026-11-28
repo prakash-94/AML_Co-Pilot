@@ -276,6 +276,8 @@ A "batch" is one group of customers with everything they did. A "receipt" is a s
 | Start | `aml_platform/generator/__main__.py`, `generate` in `writer.py` | `GeneratorConfig.validate` checks the sizes. `prepare_folder` refuses a folder it did not make, or one made with other settings or code |
 | Skip finished work | `valid_receipt` | A batch is skipped only if its receipt matches this code and every file is present and unchanged |
 | Protect finished parts | `protect_finished_parts` in `writer.py` | Refuses, before writing anything, if parts would be removed or a finished part is missing files or changed (D-075) |
+| The "normal" recipe | `NORMAL`, `NORMAL_HALF` in `config.py` | The planned mix, 4,000 customers per part (D-080, D-084): exact number of companies per batch, a lean list of outside parties, transfers with the part just before in both directions (`neighbour_partner`, D-082), small sharing companies placed in pairs (`paired_offices`, D-086). Older recipes keep their data |
+| Hint tests | `ranking_checks` in `quality/leakage.py` | Monthly volume is measured among individuals and among companies; joining date without money mule launderers; a group that cannot be measured counts as not passed (D-085) |
 | Build one batch | `build_batch` in `batches.py` | Needs only the recipe, the code and the batch number, never the number of parts (D-074). Money may go to this or an earlier part |
 | 1. People and things | `build_cell` in `population.py` | Customers, KYC, accounts, companies, outside parties, devices, wallets. Facts are fixed before any pattern exists (D-045) |
 | 2. Planted patterns | `plant` in `scenarios/__init__.py`; `flows.py`, `firms.py`, `assets.py`; `plan` and `Context` in `scenarios/base.py` | 12 typologies. Laundering and look-alike customers come from the same eligible group (D-061). `Context` also fills the answer key |
@@ -310,6 +312,7 @@ The automatic tests use a pretend Spark and a pretend Databricks (`tests/test_pl
 step part1:  new catalog -> bad-row proof -> make part 1 -> check -> accept
 step part2:  bad-row proof -> fingerprint old files -> add part 2 -> old files unchanged? -> check new rows -> accept
 step whole:  another new catalog -> bad-row proof -> make the pilot as one part -> check -> accept
+step grow:   (built, never run, D-079) first confirm this code may add to the data -> add parts 3 to 7
 ```
 
 | Step | Where | What and why |

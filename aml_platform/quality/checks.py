@@ -254,6 +254,24 @@ GENERATOR_QUERIES = {
         ON a.account_id IN (p.originator_account_id, p.beneficiary_account_id)
         WHERE a.account_status = 'DORMANT' AND p.transaction_status = 'COMPLETED'""",
     ),
+    "no_two_customers_share_an_email": (
+        "silver.customer",
+        """
+        SELECT email_token FROM silver_restricted_customer_pii WHERE email_token IS NOT NULL
+        GROUP BY email_token HAVING count(*) > 1""",
+    ),
+    "no_two_customers_share_a_phone_number": (
+        "silver.customer",
+        """
+        SELECT phone_token FROM silver_restricted_customer_pii WHERE phone_token IS NOT NULL
+        GROUP BY phone_token HAVING count(*) > 1""",
+    ),
+    "no_two_customers_share_a_national_id": (
+        "silver.customer",
+        """
+        SELECT national_id_token FROM silver_restricted_customer_pii WHERE national_id_token IS NOT NULL
+        GROUP BY national_id_token HAVING count(*) > 1""",
+    ),
     "no_wages_from_a_company_without_employees": (
         "silver.payment_transaction",
         """

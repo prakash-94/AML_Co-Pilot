@@ -1,5 +1,7 @@
 # Phase 1 - Data architecture and data model (DESIGN ONLY)
 
+> **Note (2026-11-27):** the owner changed the target from 20 million payments to **10 million** (D-083). The sizes and estimates in this design, including the "S3" row, were worked out for 20 million and have not been redone.
+
 **Status: proposed on 2026-11-26, reviewed the same day (section 12), then approved with the Phase 2 instruction and extended by three owner-approved changes (D-053 to D-055). No table, catalog or setting has been created in any connected system.**
 Files in this folder:
 | File | What it is |

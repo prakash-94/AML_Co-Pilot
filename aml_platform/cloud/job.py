@@ -3,6 +3,7 @@
     --step part1    new place: bad-row proof, make a half-size part, check it, accept it
     --step part2    add a second half-size part to it: earlier files must not change; check the new rows
     --step whole    another new place: make the pilot as one part, check it, accept it
+    --step grow     add five more half-size parts to the two of part2, about 100,000 rows in all
 
 Each step times its stages (D-078). One save covers a whole part (D-076).
 
@@ -121,8 +122,10 @@ def run_step(spark, args: argparse.Namespace) -> dict:
     proof = watch.time("bad_row_proof", lambda: canary.self_test(run_sql))
     summary["checks_can_fail"], summary["bad_row_counts"] = proof["ok"], proof["found"]
     accepted_before = sorted(writer.accepted_parts(layout))
-    if step["after"] and accepted_before[: parts - 1] != list(range(1, parts)):
-        raise RuntimeError("the earlier part has not been accepted, so nothing may be added")
+    # The parts the earlier step made must all have been accepted before more are added (D-075).
+    needed = STEPS[step["after"]]["parts"] if step["after"] else 0
+    if accepted_before[:needed] != list(range(1, needed + 1)):
+        raise RuntimeError("an earlier part has not been accepted, so nothing may be added")
     before = watch.time("fingerprint_existing_files", lambda: frozen_files(layout))
     sink = SparkSink(spark)
     made = writer.generate(

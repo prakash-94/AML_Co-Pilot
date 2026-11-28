@@ -19,9 +19,13 @@ from aml_platform.quality.loader import Dataset
 ENFORCE_FROM_CUSTOMERS = 10_000
 AUC_LOW, AUC_HIGH = 0.40, 0.60
 PEOPLE_ONLY = ("date_of_birth", "declared_income")
-PART_OF_A_PATTERN = {
-    "onboarding_date": "being new is part of the money mule pattern (design exception L4a)"
-}
+# Measured separately among individuals and among companies. Companies move far more money than people
+# and several patterns need a company, so one measure over everyone mostly measured "is a company",
+# which the yes/no rule "is_a_business" watches on its own. Approved by the owner, see D-085.
+BY_CUSTOMER_TYPE = ("expected_monthly_volume",)
+# Fact -> the pattern that works through it. That pattern's laundering customers are left out of the
+# measure, so the test shows whether the fact gives away anything ELSE (design exception L4a, D-085).
+PART_OF_A_PATTERN = {"onboarding_date": "MONEY_MULE"}
 # The reference list of typology names is allowed to name typologies; it lists them for every customer alike.
 WORD_SCAN_EXEMPT = ("ref_typology",)
 ANSWER_WORDS = re.compile(
@@ -108,6 +112,74 @@ def _illicit_customers(data: Dataset) -> set[str]:
             "WHERE e.entity_type = 'CUSTOMER' AND s.is_illicit = 1"
         )
     }
+
+
+def _illicit_customers_of(data: Dataset, typology: str) -> set[str]:
+    """Output: customers who take part in a laundering scenario of one pattern."""
+    return {
+        r[0]
+        for r in data.rows(
+            "SELECT e.entity_id FROM eval_scenario_entity e JOIN eval_scenario s USING (scenario_id) "
+            "WHERE e.entity_type = 'CUSTOMER' AND s.is_illicit = 1 AND s.typology_code = ?",
+            typology,
+        )
+    }
+
+
+def ranking_checks(data: Dataset, ids: list[str], values: dict, bad: set[str]) -> list["LeakCheck"]:
+    """Input: the customers, each fact's value per customer and the laundering customers.
+
+    Output: one test per fact of how well it ranks laundering customers; two for facts measured
+    separately by customer type. A group without both kinds of customer cannot be measured and is
+    reported as not passed, never as all clear.
+    """
+    companies = {
+        r[0]
+        for r in data.rows("SELECT customer_id FROM silver_customer WHERE customer_type = 'BUSINESS'")
+    }
+    measures = []  # (name, value per customer, who is measured, who counts as laundering, notes)
+    for name, per_customer in values.items():
+        # Companies have no birth date or personal income. Counting that as zero would really measure
+        # "company or person", which the "is_a_business" rule below already tests.
+        measured = [c for c in ids if c in per_customer] if name in PEOPLE_ONLY else ids
+        notes = ["measured among people only"] if name in PEOPLE_ONLY else []
+        if name in BY_CUSTOMER_TYPE:
+            for label, group in (
+                ("individuals", [c for c in ids if c not in companies]),
+                ("companies", [c for c in ids if c in companies]),
+            ):
+                measures.append(
+                    (f"{name}_{label}", per_customer, group, bad, [f"measured among {label} only"])
+                )
+            continue
+        if name in PART_OF_A_PATTERN:
+            pattern = PART_OF_A_PATTERN[name]
+            left_out = _illicit_customers_of(data, pattern)
+            measured = [c for c in measured if c not in left_out]
+            notes.append(f"without the laundering customers of {pattern}, which works through it")
+        measures.append((name, per_customer, measured, bad, notes))
+    found = []
+    for name, per_customer, measured, positives, notes in measures:
+        flags = [c in positives for c in measured]
+        if not any(flags) or all(flags):
+            value, passed = 0.5, False
+            notes = ["could NOT be measured: the group lacks one of the two kinds", *notes]
+        else:
+            value, error = auc([per_customer.get(c, 0) or 0 for c in measured], flags)
+            passed = AUC_LOW <= value <= AUC_HIGH
+            notes = [f"standard error {error:.3f}", *notes]
+        found.append(
+            LeakCheck(
+                "single_fact_ranking",
+                name,
+                "auc",
+                round(value, 4),
+                AUC_HIGH,
+                passed,
+                "; ".join(notes),
+            )
+        )
+    return found
 
 
 def _column(data: Dataset, query: str) -> dict:
@@ -229,30 +301,7 @@ def shortcuts(data: Dataset, cfg: GeneratorConfig) -> list[LeakCheck]:
     _link_payments(data)
     ids, values = facts(data)
     bad = _illicit_customers(data)
-    checks = []
-    for name, per_customer in values.items():
-        # Companies have no birth date or personal income. Counting that as zero would really measure
-        # "company or person", which the "is_a_business" rule below already tests.
-        measured = [c for c in ids if c in per_customer] if name in PEOPLE_ONLY else ids
-        score, error = auc(
-            [per_customer.get(c, 0) or 0 for c in measured], [c in bad for c in measured]
-        )
-        note = f"standard error {error:.3f}"
-        if name in PEOPLE_ONLY:
-            note += "; measured among people only"
-        if name in PART_OF_A_PATTERN:
-            note += f"; {PART_OF_A_PATTERN[name]}"
-        checks.append(
-            LeakCheck(
-                "single_fact_ranking",
-                name,
-                "auc",
-                round(score, 4),
-                AUC_HIGH,
-                AUC_LOW <= score <= AUC_HIGH,
-                note,
-            )
-        )
+    checks = ranking_checks(data, ids, values, bad)
     for name, query in RULES.items():
         picked = {r[0] for r in data.rows(query.replace("{start}", cfg.period_start.isoformat()))}
         hit = len(picked & bad)

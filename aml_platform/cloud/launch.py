@@ -5,6 +5,7 @@
     python -m aml_platform.cloud.launch run --step part1 --yes-use-databricks
     python -m aml_platform.cloud.launch run --step part2 --yes-use-databricks
     python -m aml_platform.cloud.launch run --step whole --yes-use-databricks
+    python -m aml_platform.cloud.launch run --step grow --yes-use-databricks
 
 Safety: nothing touches Databricks without --yes-use-databricks. Each run is a ONE-TIME serverless run
 (no saved job, no schedule) with automatic retries off. After 2 failed runs it refuses to start more.
@@ -23,7 +24,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from aml_platform.cloud import DATASETS, STEPS
+from aml_platform.cloud import DATASETS, STEPS, VOLUMES
 from aml_platform.generator import writer
 from aml_platform.generator.config import RECIPES
 
@@ -305,11 +306,37 @@ def run_output(client, run: dict | None) -> tuple[str, str]:
     return output.get("logs", "") or "", str(output.get("error", "") or "")
 
 
+def check_can_be_added_to(client, step: str) -> None:
+    """For a step that adds parts: confirms, before anything runs, that this code may add to the data.
+
+    The job would refuse too, but only after starting, which uses the daily quota and one of the
+    allowed failures. Reading one small file uses no compute. Raises LaunchError when the data was
+    made with other settings or code, or cannot be read (see D-079).
+    """
+    spec = STEPS[step]
+    if not spec["after"]:
+        return
+    dataset = DATASETS[spec["dataset"]]
+    there = call(
+        client,
+        "GET",
+        f"/api/2.0/fs/files/Volumes/{dataset['catalog']}/eval/{VOLUMES['eval']}/run_config.json",
+    )
+    here = writer.run_identity(RECIPES[dataset["recipe"]], "part")
+    different = sorted(key for key in here if there.get(key) != here[key])
+    if different:
+        raise LaunchError(
+            f"parts cannot be added: the data in {dataset['catalog']} was made with a different "
+            f"{', '.join(different)}. Nothing was started."
+        )
+
+
 def start(client, step: str, version: str, mode: str, record: Path, sleep=time.sleep) -> int:
     """Uploads, starts one run, waits and reports. Output: 0 only when the run and its checks succeeded."""
     runs = read_record(record)
     check_allowed(runs, step)
     fingerprint = expected_fingerprint(step)
+    check_can_be_added_to(client, step)
     user = call(client, "GET", "/api/2.0/preview/scim/v2/Me")["userName"]
     place = f"/Users/{user}/aml_platform_speed/{upload_fingerprint()}"
     say(f"uploaded {upload(client, place)} files to a folder used only by this test")

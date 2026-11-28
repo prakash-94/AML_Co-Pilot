@@ -22,6 +22,23 @@ LAST_ROW_ROOM = (
 )
 
 
+def neighbour_partner(rng, cfg, part: int, own_index: int) -> tuple[int, bool]:
+    """Input: a random stream, the recipe, a part counted from 0 and a customer of that part.
+
+    Output: (the other customer, True when the money comes FROM that customer). See D-082.
+    Usually someone in the same part. Sometimes someone in the part just before, and then the money goes
+    either way with equal chance. So neighbouring parts send each other about the same amount, and no
+    part gains simply by being old. The new part writes both directions: older files never change.
+    """
+    first = part * cfg.customers
+    if part and rng.random() < cfg.neighbour_share:
+        return first - cfg.customers + rng.randrange(cfg.customers), rng.random() < 0.5
+    index = first + rng.randrange(cfg.customers)
+    if index == own_index:
+        index = first + (index - first + 1) % cfg.customers
+    return index, False
+
+
 class _Background:
     """Writes normal events for one batch."""
 
@@ -98,17 +115,19 @@ class _Background:
         must never change when a part is added (D-074).
         """
         part, _ = self.cfg.locate(self.cell.batch)
-        known = (part + 1) * self.cfg.customers
-        index = self.rng.randrange(known)
-        if index == c.index:
-            index = (index + 1) % known
+        incoming = False
+        if self.cfg.transfers == "neighbour":
+            index, incoming = neighbour_partner(self.rng, self.cfg, part, c.index)
+        else:
+            known = (part + 1) * self.cfg.customers
+            index = self.rng.randrange(known)
+            if index == c.index:
+                index = (index + 1) % known
         target = account_facts(self.cfg, primary_account_index(self.cfg, index))
-        self.pay(
-            "INTERNAL_TRANSFER",
-            self.money(20, 6000, 250),
-            self.account(c),
-            self.cell.accounts.get(target.account_id, target),
-        )
+        amount, mine = self.money(20, 6000, 250), self.account(c)
+        other = self.cell.accounts.get(target.account_id, target)
+        source, destination = (other, mine) if incoming else (mine, other)
+        self.pay("INTERNAL_TRANSFER", amount, source, destination)
 
     def own_transfer(self, c: Customer):
         """Money moved between the customer's own accounts; sometimes moved back soon after."""

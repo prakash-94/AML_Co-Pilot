@@ -1123,7 +1123,132 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: A deployment pipeline replaces manual runs.
 - Evidence: `aml_platform/cloud/__init__.py`, `job.py`, `launch.py`
 
+## D-083 - The target is 10 million payments, not 20 million
+- Date: 2026-11-27
+- Status: Accepted
+- The problem: 20 million is not proven possible on Databricks Free Edition.
+- Options considered:
+1. 20 million, as before - bad: the largest cost and risk
+2. 10 million, with every other target halved to keep the mix - good: half the data / bad: still not proven to fit
+3. 5 million (discussed first) - good: smaller still / bad: not chosen
+- Decision: option 2. 500,000 customers, 1 million accounts, 10 million transactions, 250,000 counterparties, 50,000 businesses, 250,000 devices, 25,000 historical cases.
+- Why: The owner chose the number; no further reason was given.
+- Trade-off we accept: Reports and design sizes worked out for 20 million stay as history; the estimates in `docs/design/model_spec.py` still say 20 million (that file is part of the data's code fingerprint, so it is not edited for this).
+- Who decided: the owner: "change it to 10 million in stead of 20". Halving the other targets is Claude's reading of "keep the mix", open to change.
+- Revisit when: Measurements show it does not fit, or the owner changes the target.
+- Evidence: `PROJECT_MASTER.md` section 2
+
+## D-079 - A 'grow' step takes the two-part test data to about 100,000 rows
+- Date: 2026-11-27
+- Status: Accepted (built and tested on a laptop; not run in Databricks)
+- The problem: The owner asked to reach about 100,000 rows; the Databricks steps stopped at two parts.
+- Options considered:
+1. One step adding five half-size parts, with a check before starting that the code may still add to the data - good: checks run once; no wasted run / bad: one larger run
+2. Five separate runs - bad: five start-ups and five check passes
+- Decision: option 1. Built; **never run**.
+- Why: Cheapest way to the target.
+- Trade-off we accept: Because the data-making code changed afterwards (D-080), the safety check would now refuse it; running it needs the earlier code.
+- Who decided: the owner: "Build the 100,000-row plan on my computer only"; details by Claude. Claude later recommended skipping the run.
+- Revisit when: Before the large dataset is built.
+- Evidence: `STEPS` in `aml_platform/cloud/__init__.py`, `check_can_be_added_to` in `launch.py`; on a laptop 104,147 rows, 55 earlier files unchanged
+
+## D-080 - A 'normal' recipe follows the planned mix; old recipes keep their data
+- Date: 2026-11-27
+- Status: Accepted (built and tested on a laptop; not run in Databricks)
+- The problem: The test recipes had 5 payments per account, 20% companies and many more businesses and outside parties than planned.
+- Options considered:
+1. New settings whose defaults keep the old behaviour, plus a 'normal' recipe: 10 payments per account, 5% companies as an exact number per batch, 125 outside parties per batch with company records only for import and export firms - good: old fingerprints unchanged / bad: more settings
+2. Change the test recipes - bad: every earlier result becomes unrepeatable
+- Decision: option 1.
+- Why: The planned mix without losing the proof that old data is unchanged.
+- Trade-off we accept: The normal data needs a new dataset; it cannot be added to earlier ones.
+- Who decided: the owner: "dont create duplicates make the data as normal ..." and "keep building the data"; details by Claude, open to change.
+- Revisit when: Before the large dataset is built.
+- Evidence: `config.py`, `PARTY_MIX_LEAN` in `population.py`, `tests/test_platform_normal.py`
+
+## D-081 - Devices stay at about 1.3 per customer
+- Date: 2026-11-27
+- Status: Accepted (2026-11-27)
+- The problem: The target says about 0.5 devices per customer. The patterns and online sessions expect every customer to have a device.
+- Options considered:
+1. Keep about 1.3 and change the target - good: normal behaviour / bad: differs from the planned figure
+2. Give only some customers devices, or share them widely - bad: changes how activity and several patterns behave
+- Decision: option 1. The device target becomes about 1.3 per customer: about 650,000 for 500,000 customers, instead of 250,000.
+- Why: Normal behaviour of the activity and patterns, on Claude's recommendation.
+- Trade-off we accept: More device rows than the first target (2.6 times).
+- Who decided: the owner: "I accept the normal data. Keep about 1.3 devices per customer. Commit it without pushing".
+- Revisit when: Before the large dataset is built.
+- Evidence: measured: 5,236 devices for 4,000 customers
+
+## D-082 - Transfers between parts go to the part just before, in both directions
+- Date: 2026-11-27
+- Status: Accepted (built and tested on a laptop; not run in Databricks)
+- The problem: With 'any earlier customer', part 1 of seven received 16.7 times as many transfers from other customers as part 7.
+- Options considered:
+1. Mostly inside the part; one in five with the part just before, the money going either way; the new part writes both - good: balanced; old files unchanged / bad: a part is linked only to its neighbours
+2. Only inside a part - bad: separate islands
+3. Keep the old rule - bad: age shows in the data
+- Decision: option 1, in the normal recipe only.
+- Why: Balance without touching saved files.
+- Trade-off we accept: The first and last part still differ a little (measured 1.20 to 1 with two parts); long-distance links between parts do not exist.
+- Who decided: Claude, within the owner's request for normal data; open to change.
+- Revisit when: Before the large dataset is built.
+- Evidence: `neighbour_partner` in `background.py`; tests over seven simulated parts
+
+## D-084 - A normal part is 4,000 customers
+- Date: 2026-11-27
+- Status: Accepted (built and tested on a laptop; not run in Databricks)
+- The problem: With 1,000 customers per part, one batch could need all 12 of its companies for the patterns; half of all companies were in a story.
+- Options considered:
+1. 4,000 per part - good: about 100 businesses per 1,000 kept; suspicious activity rarer; 14% of companies in a story / bad: larger parts
+2. 2,000 per part - middle
+3. 1,000 with 10% companies - bad: about 155 businesses per 1,000; activity not rarer
+- Decision: option 1. Testing up to 4,000 customers (80,000 payments) on a laptop approved with it.
+- Why: The owner chose it.
+- Trade-off we accept: Memory for one part in Databricks is unmeasured at this size.
+- Who decided: the owner, from three options: "4,000 per part (Recommended)".
+- Revisit when: Before the large dataset is built.
+- Evidence: `NORMAL` in `config.py`
+
+## D-085 - Two hint tests are measured within the right group (a change to the TEST)
+- Date: 2026-11-27
+- Status: Accepted (built and tested on a laptop; not run in Databricks)
+- The problem: Monthly volume and joining date scored about 0.61 (limit 0.60) and would block data from 10,000 customers. Companies move more money than people, and several patterns need companies; the money mule pattern uses new accounts.
+- Options considered:
+1. Measure volume separately among individuals and among companies; measure joining date without the money mule launderers; keep the 'is a business' rule; a group that cannot be measured counts as not passed
+2. Change the data until the old measures pass - bad: no guarantee; may make patterns unrealistic
+3. Leave it - bad: the large dataset would be blocked
+- Decision: option 1.
+- Why: Measured over 27 datasets: among individuals volume scored 0.52; without mule launderers joining date scored 0.53.
+- Trade-off we accept: **The test is less strict about these two facts.** The 'is a business' rule that watches company status is lenient: it fails only if that fact is right more than half the time while finding more than half the launderers.
+- Who decided: the owner, from three options: "Measure fairly (Recommended)".
+- Revisit when: Before the large dataset is built.
+- Evidence: `ranking_checks` in `quality/leakage.py`; tests in `tests/test_platform_normal.py`
+
+## D-086 - Small companies meant to share an office are placed in pairs
+- Date: 2026-11-27
+- Status: Accepted (built and tested on a laptop; not run in Databricks)
+- The problem: A shell company needs a very small company that is new or shares its address. With 4 offices and about 4 such companies, a batch sometimes had none sharing.
+- Options considered:
+1. Deal them two to an office (normal recipe only) - good: every batch has candidates / bad: sharing is decided, not random
+2. Fewer offices - bad: does not guarantee it
+3. Loosen the pattern's rule - bad: changes the pattern
+- Decision: option 1.
+- Why: It guarantees what chance did not.
+- Trade-off we accept: Which small companies share is the same share of companies as before, but placed on purpose.
+- Who decided: Claude, as the fix the owner asked for.
+- Revisit when: Before the large dataset is built.
+- Evidence: `paired_offices` in `population.py`; before: 18 of 60 test datasets would fail, after: 0
+
 ## Challenge log
+
+### C-044 - The normal data sometimes could not be built, and single tests hid how often
+- Date: 2026-11-27
+- Symptom: "not enough eligible customers" for the shell company or trade pattern. With 4,000-customer parts, 10 of 10 single parts built, but 3 of 10 two-part runs failed.
+- Cause: Too few companies per batch, first because of the part size, then because small companies rarely shared an office.
+- Fix: D-084 and D-086. A sweep repeating only the choosing step over 60 datasets showed 18 failing before the fix and 0 after.
+- Lesson: A handful of successful builds does not show a failure rate; test the failing step over many seeds.
+- Related: D-084, D-086
 
 ### C-043 - Data could not be added without changing what existed
 - Date: 2026-11-27

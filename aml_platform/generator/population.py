@@ -6,6 +6,7 @@ knows which customers will be used in a pattern. The KYC risk rating comes from 
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import cache
 
 from aml_platform.generator import names, reference
 from aml_platform.generator.config import GeneratorConfig
@@ -55,6 +56,28 @@ PARTY_MIX = (
     ("FINANCIAL_INSTITUTION", "OTHER", 6, 0.9, False),
     ("GOVERNMENT", None, 3, 0.0, False),
 )
+
+
+# The lean list: 125 per batch, so about 500 per 1,000 customers. Only import and export firms keep a
+# company record, because the trade patterns need one; that keeps businesses near 100 per 1,000.
+PARTY_MIX_LEAN = (
+    ("MERCHANT", "GENERAL_RETAIL", 28, 0.05, False),
+    ("MERCHANT", "UTILITIES", 7, 0.0, False),
+    ("BUSINESS", "PAYROLL", 7, 0.0, False),
+    ("PERSON", None, 40, 0.12, False),
+    ("BUSINESS", "PROFESSIONAL_SERVICES", 7, 0.1, False),
+    ("BUSINESS", "IMPORT_EXPORT", 9, 0.8, True),
+    ("BUSINESS", "REAL_ESTATE", 4, 0.25, False),
+    ("MERCHANT", "LUXURY_GOODS", 3, 0.3, False),
+    ("MERCHANT", "JEWELLERY", 2, 0.3, False),
+    ("MERCHANT", "VEHICLES", 3, 0.0, False),
+    ("MERCHANT", "ART", 2, 0.5, False),
+    ("MONEY_SERVICE", "MONEY_SERVICES", 5, 0.7, False),
+    ("CRYPTO_EXCHANGE", "CRYPTO_SERVICES", 3, 0.5, False),
+    ("FINANCIAL_INSTITUTION", "OTHER", 4, 0.9, False),
+    ("GOVERNMENT", None, 1, 0.0, False),
+)
+PARTY_MIXES = {"standard": PARTY_MIX, "lean": PARTY_MIX_LEAN}
 
 
 @dataclass
@@ -211,8 +234,19 @@ class Cell:
         return self.customers[account.owner_index - self.customers[0].index]
 
 
+@cache
+def _business_places(seed: int, group: int, size: int, count: int) -> frozenset[int]:
+    """Output: which places of a group of customers are companies, when the number is fixed."""
+    return frozenset(stream(seed, "business-places", group).sample(range(size), count))
+
+
 def customer_is_business(cfg: GeneratorConfig, index: int) -> bool:
     """Input: a customer position. Output: True when that customer is a company. Works without building the batch."""
+    if cfg.exact_business_quota:
+        # With few companies, chance alone can leave a batch too few for the patterns that need one.
+        group, place = divmod(index, cfg.customers_per_batch)
+        count = round(cfg.customers_per_batch * cfg.business_share)
+        return place in _business_places(cfg.seed, group, cfg.customers_per_batch, count)
     return stream(cfg.seed, "customer-type", index).random() < cfg.business_share
 
 
@@ -302,6 +336,18 @@ def customer_company_traits(cfg: GeneratorConfig, batch: int) -> dict[int, tuple
     return {
         index: (industry, *shape) for index, industry, shape in zip(companies, industries, shapes)
     }
+
+
+def paired_offices(traits: dict[int, tuple[str, bool, bool]], offices: list[str]) -> dict[int, str]:
+    """Input: a batch's company traits and its office addresses.
+
+    Output: company position -> office, for the small companies that share an office. They are dealt
+    two to an office. Left to chance, a batch with few companies sometimes put each at its own office,
+    so none of them shared one and the shell company pattern had no company to use (D-086).
+    """
+    sharing = sorted(i for i, (_, small, shared) in traits.items() if small and shared)
+    pairs = max(1, len(sharing) // 2)
+    return {index: offices[(number % pairs) % len(offices)] for number, index in enumerate(sharing)}
 
 
 def new_business(
@@ -523,7 +569,7 @@ def new_party(
 def _counterparties(cfg: GeneratorConfig, batch: int) -> list[Counterparty]:
     """Output: this batch's outside parties, with every kind guaranteed to be present."""
     plan = []
-    for party_type, category, count, abroad, with_business in PARTY_MIX:
+    for party_type, category, count, abroad, with_business in PARTY_MIXES[cfg.party_mix]:
         # An exact number are based abroad: drawn by chance, a batch could end up with none.
         foreign = max(1, round(count * abroad)) if abroad else 0
         plan += [(party_type, category, number < foreign, with_business) for number in range(count)]
@@ -728,8 +774,10 @@ def build_cell(cfg: GeneratorConfig, ref: Reference, batch: int) -> Cell:
     offices = [names.street(stream(cfg.seed, "office", batch, n)) for n in range(4)]
     first = (batch - 1) * cfg.customers_per_batch
     traits = customer_company_traits(cfg, batch)
+    # With an exact, small number of companies, who shares an office is decided, not left to chance.
+    placed = paired_offices(traits, offices) if cfg.exact_business_quota else {}
     customers = [
-        _customer(cfg, ref, index, offices, traits)
+        _customer(cfg, ref, index, [placed[index]] if index in placed else offices, traits)
         for index in range(first, first + cfg.customers_per_batch)
     ]
     accounts = _accounts(cfg, ref, batch, customers)

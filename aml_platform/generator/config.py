@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 
 GENERATOR_VERSION = "0.1.0"
+# party mix -> the number of outside parties its fixed list needs in every batch
+MINIMUM_PARTIES = {"standard": 150, "lean": 125}
 
 
 class ConfigError(ValueError):
@@ -40,6 +42,12 @@ class GeneratorConfig:
     past_cases: int = 50
     legacy_alerts: int = 150
     locations: int = 60
+    # The four settings below default to how the test recipes work. The "normal" recipe changes them
+    # (D-080 to D-082); the defaults leave every earlier recipe's data exactly as it was.
+    transfers: str = "earlier"  # "earlier": any customer so far; "neighbour": nearby parts only
+    neighbour_share: float = 0.2  # with "neighbour": how often the other side is in the part before
+    exact_business_quota: bool = False  # True: every batch has exactly business_share companies
+    party_mix: str = "standard"  # "lean": fewer outside parties, few of them with company records
 
     def validate(self) -> None:
         """Raise ConfigError when the sizes do not divide into equal batches or cannot work together."""
@@ -61,9 +69,16 @@ class GeneratorConfig:
             raise ConfigError(
                 "every typology needs at least one illicit scenario and one look-alike"
             )
-        if self.counterparties_per_batch < 150:
+        if self.transfers not in ("earlier", "neighbour"):
+            raise ConfigError("transfers must be 'earlier' or 'neighbour'")
+        if not 0 <= self.neighbour_share < 1:
+            raise ConfigError("neighbour_share must be at least 0 and below 1")
+        if self.party_mix not in MINIMUM_PARTIES:
+            raise ConfigError("party_mix must be 'standard' or 'lean'")
+        if self.counterparties_per_batch < MINIMUM_PARTIES[self.party_mix]:
             raise ConfigError(
-                "counterparties_per_batch must be at least 150 to hold every kind of outside party"
+                f"counterparties_per_batch must be at least {MINIMUM_PARTIES[self.party_mix]} "
+                "to hold every kind of outside party"
             )
         if self.locations < 20:
             raise ConfigError("locations must be at least 20")
@@ -154,4 +169,40 @@ HALF_PART = GeneratorConfig(
     past_cases=25,
     legacy_alerts=75,
 )
-RECIPES = {"pilot": GeneratorConfig(), "half": HALF_PART}
+
+# The "normal" recipe uses the owner's planned mix per 1,000 customers: 2,000 accounts, 20,000
+# payments, about 100 businesses, about 500 outside parties and 50 past cases (D-080). Devices are NOT
+# set to the planned 500: see D-081. Every part has all 12 patterns once, each with 5 look-alikes.
+# A part is 4,000 customers (D-084): with 1,000, one batch could need all 12 of its companies for the
+# patterns, so some data could not be built, and suspicious activity was not rare.
+NORMAL = GeneratorConfig(
+    name="normal",
+    customers=4000,
+    accounts=8000,
+    payments=80000,
+    past_cases=200,
+    legacy_alerts=600,
+    counterparties_per_batch=125,
+    business_share=0.05,
+    exact_business_quota=True,
+    party_mix="lean",
+    transfers="neighbour",
+    illicit_per_typology=1,
+)
+# Half of it. Two of these parts have the sizes of one NORMAL part, to try adding a part. Its
+# suspicious activity is twice as common, because each part still holds all 12 patterns.
+NORMAL_HALF = replace(
+    NORMAL,
+    name="normal-half",
+    customers=2000,
+    accounts=4000,
+    payments=40000,
+    past_cases=100,
+    legacy_alerts=300,
+)
+RECIPES = {
+    "pilot": GeneratorConfig(),
+    "half": HALF_PART,
+    "normal": NORMAL,
+    "normal-half": NORMAL_HALF,
+}

@@ -11,13 +11,15 @@ Plain words: **AML** = anti-money laundering. **Alert** = something the system f
 ## 2. Target data volumes (settings to aim for, NOT measured performance)
 | Dataset | Target |
 |---|---|
-| Customers | 1 million |
-| Accounts | 2 million |
-| Transactions | 20 million |
-| Counterparties | 500,000 |
-| Businesses | 100,000 |
-| Devices | 500,000 |
-| Historical cases | 50,000 |
+| Customers | 500,000 |
+| Accounts | 1 million |
+| Transactions | 10 million |
+| Counterparties | 250,000 |
+| Businesses | 50,000 |
+| Devices | about 650,000 (about 1.3 per customer, D-081) |
+| Historical cases | 25,000 |
+
+**Changed by the owner on 2026-11-27** from 20 million transactions to 10 million (D-083). Every other figure was halved to keep the same mix. The earlier figures were 1 million customers, 2 million accounts, 20 million transactions, 500,000 counterparties, 100,000 businesses, 500,000 devices and 50,000 cases. **Devices:** the owner then decided to keep about 1.3 per customer (D-081), which replaces the halved figure of 250,000.
 
 Start with small validation datasets and scale up step by step.
 
@@ -65,7 +67,7 @@ Data must contain realistic transaction sequences and linked entities, not rando
 |---|---|
 | 0 Assessment | Delivered |
 | 1 Data design | Delivered, independently reviewed (13 defects fixed), approved with the Phase 2 instruction. Three additions approved (D-053 to D-055). Not tested on Databricks |
-| 2 Synthetic data | Local pilot built, reviewed and accepted. The pilot ran in Databricks. **Databricks part independently reviewed on 2026-11-27** (11 problems, fixed in code or documents; 812 tests pass) and **accepted by the owner**. First pilot data kept unused (D-073); it used 0.93 DBU of job compute. **Open:** fixed code not yet run in Databricks, a faster design before any larger size, broken test records. **Adding data in parts built on a laptop** (step A, 859 tests), accepted; step B approved. Step B built and tested with a pretend Spark (904 tests); accepted; step C approved, not yet run. Speed unmeasured. **Step C ran in Databricks** (3 of 3 succeeded; checking target narrowly missed) |
+| 2 Synthetic data | Local pilot built, reviewed and accepted. The pilot ran in Databricks. **Databricks part independently reviewed on 2026-11-27** (11 problems, fixed in code or documents; 812 tests pass) and **accepted by the owner**. First pilot data kept unused (D-073); it used 0.93 DBU of job compute. **Open:** fixed code not yet run in Databricks, a faster design before any larger size, broken test records. **Adding data in parts built on a laptop** (step A, 859 tests), accepted; step B approved. Step B built and tested with a pretend Spark (904 tests); accepted; step C approved, not yet run. Speed unmeasured. **Step C ran in Databricks** (3 of 3 succeeded; checking target narrowly missed). Normal data built and tested on a laptop (966 tests), **accepted by the owner** |
 | 3 to 14 | Not started |
 
 **Data size steps:** P0 pilot (1,000 customers, 10,000 payments; built, D-057), then S0 to S3 as in the Phase 1 design. Every step beyond P0 needs the owner's approval.

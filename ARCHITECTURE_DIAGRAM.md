@@ -128,7 +128,7 @@ flowchart LR
     ACC -->|"accepted parts are never rewritten"| GEN
 ```
 
-A dataset grows by adding parts made with one fixed recipe; a part never depends on how many parts exist (D-074).
+A dataset grows by adding parts made with one fixed recipe; a part never depends on how many parts exist (D-074). The "normal" recipe follows the planned mix, 4,000 customers per part (D-080, D-084).
 
 The checker judges planted stories two ways: on the payments the answer key lists, and (informational) on every payment of the story's accounts.
 
@@ -160,7 +160,7 @@ Test places: catalogs `aml_platform_dev2_parts` (two half-size parts) and `aml_p
 | Scope | One account per run | Millions of customers, many accounts each | New |
 | Customer and account model | No customer id and no accounts table; Salesforce holds one profile per account id | Customers, KYC, accounts with keys | New |
 | Account ids | `ACC-[SLNH]-nnnnn`, the letter reveals the test answer | Neutral ids with enough room | Redesign |
-| Transactions | One table, 99,502 rows covering 63 days | About 20 million, with linked entities | Redesign |
+| Transactions | One table, 99,502 rows covering 63 days | About 10 million, with linked entities (D-083) | Redesign |
 | Data layers | One table and one safe view | Bronze, Silver, Gold | New |
 | KYC source | Salesforce (live call per run) | Databricks tables | Replace |
 | Past cases | Supabase `case_history`, read only | Synthetic history in Databricks; live cases in Supabase; closed cases copied back one way (proposed, D-050) | Redesign |
