@@ -348,6 +348,7 @@ step bronze1:  create bronze, audit and bronze_test objects -> practice on broke
                -> release parts 1 and 2 -> load -> load again (must add 0) -> check -> record
 step bronze2:  confirm bronze1's rows are there -> release part 3 -> load (only part 3)
                -> load again -> check -> earlier rows unchanged?
+step verify:   load nothing -> show the value comparison can fail -> all checks -> record
 ```
 
 | Step | Where | What and why |
@@ -360,7 +361,7 @@ step bronze2:  confirm bronze1's rows are there -> release part 3 -> load (only 
 | Verify | `loader.verify_file` | There, same size and fingerprint, readable, right row count, safe column names, all text |
 | Load | `loader.load`, `file_select`, `insert_statement` | One INSERT per table of the files not there yet: all or nothing (D-091) |
 | Record | `Load.flush` | `ingest_batch`, `ingest_error`, `audit.platform_event` written at the end, also after a failure; `pipeline_run` always |
-| Check | `checks.run` | BLOCK: row count, each file once, table shape, audit chain. WARN: rows not OK, repeats, empty required values, broken links (D-092) |
+| Check | `checks.run` | BLOCK: row count, each file once, every value equal to its file (D-095), table shape, audit chain. WARN: rows not OK, repeats, empty required values, broken links (D-092) |
 
 | Problem | What the code does |
 |---|---|
@@ -373,7 +374,7 @@ step bronze2:  confirm bronze1's rows are there -> release part 3 -> load (only 
 | Two loads at the same moment | **Not prevented** by the tables: only one run may be started at a time |
 | An empty input file | Verified, nothing to load |
 | The latest audit events removed | **Not noticed** by the chain check; the append-only setting is what refuses removal |
-| A stored value differing from its source file | **Not noticed**: no check compares values yet (review finding F1) |
+| A stored value differing from its source file | `values_match_source` fails (D-095). Built and tested on this computer; **not yet run in Databricks** |
 
 To rehearse on this computer: `python -m aml_platform.bronze.local --data <dataset folder> --out <new folder>`. It runs the loader's SQL in SQLite (`local.py`); it is not Databricks.
 

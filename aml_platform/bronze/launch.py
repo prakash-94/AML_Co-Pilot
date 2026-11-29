@@ -4,6 +4,7 @@
         prints what would be uploaded and started. Uses no network and reads no secret.
     python -m aml_platform.bronze.launch run --step bronze1 --yes-use-databricks
     python -m aml_platform.bronze.launch run --step bronze2 --yes-use-databricks
+    python -m aml_platform.bronze.launch run --step verify --yes-use-databricks
 
 The safety rules are those of the data test's launcher (aml_platform/cloud/launch.py), whose code it
 uses: nothing happens without --yes-use-databricks; each run is a one-time serverless run with retries
@@ -61,6 +62,8 @@ def problems(step: str, summary: dict) -> list[str]:
     counts are this code's own, not the job's.
     """
     wanted = STEPS[step]
+    if not wanted["loads"]:
+        return _verification_problems(wanted, summary)
     load = summary.get("load") or {}
     again = summary.get("second_load") or {}
     found = summary.get("checks") or {}
@@ -79,6 +82,8 @@ def problems(step: str, summary: dict) -> list[str]:
         and summary.get("expected_rows") == wanted["rows"],
         "the payments are not the expected number": summary.get("payments") == wanted["payments"],
         "not every table was checked": summary.get("tables") == 25,
+        "not every row's values were compared with its source": summary.get("rows_compared")
+        == wanted["rows"],
         "the checks did not all pass": bool(found.get("run")) and found.get("failed") == [],
         "input files changed or were not looked at": bool(summary.get("input_files"))
         and summary.get("input_files_unchanged") is True,
@@ -92,6 +97,31 @@ def problems(step: str, summary: dict) -> list[str]:
         passed["the practice with broken files did not catch exactly the planted faults"] = (
             summary.get("practice_ok") is True
         )
+    return [reason for reason, ok in passed.items() if not ok]
+
+
+def _verification_problems(wanted: dict, summary: dict) -> list[str]:
+    """The pass marks of the check-only step. A missing result counts as a failed one."""
+    found = summary.get("checks") or {}
+    passed = {
+        "the check did not succeed": summary.get("status") == "SUCCEEDED",
+        "the value check did not count exactly the planted differences": summary.get("proof_ok")
+        is True,
+        "Bronze does not hold the expected rows": summary.get("total_rows") == wanted["rows"]
+        and summary.get("expected_rows") == wanted["rows"],
+        "the payments are not the expected number": summary.get("payments") == wanted["payments"],
+        "not every table was checked": summary.get("tables") == 25,
+        "not every row's values were compared with its source": summary.get("rows_compared")
+        == wanted["rows"],
+        "the checks did not all pass": bool(found.get("run")) and found.get("failed") == [],
+        "Bronze rows changed during the check or were not looked at": bool(
+            summary.get("earlier_batches")
+        )
+        and summary.get("bronze_rows_unchanged") is True,
+        "input files changed or were not looked at": bool(summary.get("input_files"))
+        and summary.get("input_files_unchanged") is True,
+        "no audit trail was written": bool(summary.get("audit_events")),
+    }
     return [reason for reason, ok in passed.items() if not ok]
 
 

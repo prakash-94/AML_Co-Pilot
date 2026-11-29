@@ -73,7 +73,8 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P3-C | Start Phase 3 (Bronze)? | **Approved 2026-11-28:** "I approve starting Phase 3." A plan was shown first (docs/platform/PHASE3_BRONZE_PLAN.md) |
 | P3-D | Approve step A (build on this computer) with choices A to D? | **Approved 2026-11-28:** "Approve step A with your recommendations." |
 | P3-E | Accept step A, and approve the two Bronze runs? | **Done:** approved 2026-11-28; both runs passed on 2026-11-29 UTC and Phase 3 was independently reviewed |
-| P3-F | Add a blocking check that compares every Bronze value with its source file (finding F1)? | **Building approved 2026-11-29, on this computer only:** "Accept the Bronze run results. Commit them without pushing. Add the missing value check on my computer only". The Databricks run needs its own approval |
+| P3-F | Add a blocking check that compares every Bronze value with its source file (finding F1)? | **Built 2026-11-29 on this computer:** 1,140 tests passed (39 new) |
+| P3-G | Accept the value check, and approve one check-only run (`verify`) in Databricks? | **Approved 2026-11-29:** "I accept the value check. Commit it without pushing. Approve one verify run." |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |

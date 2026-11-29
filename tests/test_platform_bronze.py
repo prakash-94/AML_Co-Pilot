@@ -100,7 +100,8 @@ class Setup:
         )
 
     def checks(self) -> list:
-        return checks.run(self.run_sql, PLACES, release.read_releases(self.releases))
+        released = release.read_releases(self.releases)
+        return checks.run(self.run_sql, PLACES, released, self.layout.landing)
 
     def count(self, feed: str = "customer") -> int:
         return one(self.spark, f"SELECT count(*) AS n FROM {PLACES.table(feed)}")
@@ -329,7 +330,7 @@ def test_every_released_row_arrives_exactly_once(loaded):
 
 def test_all_checks_pass_on_clean_data(loaded):
     assert checks.failed(loaded.results) == []
-    assert sum(r.severity == "BLOCK" for r in loaded.results) == 25 * 3 + 1
+    assert sum(r.severity == "BLOCK" for r in loaded.results) == 25 * 4 + 1
     assert {r.severity for r in loaded.results} == {"BLOCK", "WARN"}
 
 
@@ -590,6 +591,149 @@ def test_column_names_from_a_file_are_checked_before_they_reach_sql(tmp_path, na
     assert loader.verify_file(facts, tmp_path)[1] == kind
 
 
+# ── every stored value equals its source file (review finding F1, D-095) ──
+def alter(setup, statement: str, feed: str = "location") -> None:
+    """Changes stored rows behind the table's back, as a faulty load would have stored them."""
+    table = PLACES.table(feed)
+    for change in ("UPDATE", "DELETE"):
+        setup.spark.db.execute(f'DROP TRIGGER "{table} no {change}"')
+    setup.spark.db.execute(statement.replace("TABLE", f'"{table}"'))
+
+
+def value_results(setup, feed: str = "location") -> tuple[int, list[str]]:
+    """Output: the feed's failing rows by the value check, and every other blocking check that failed."""
+    results = [r for r in setup.checks() if r.table == f"bronze.{feed}_raw"]
+    (mine,) = [r for r in results if r.rule_id == "values_match_source"]
+    others = [r.rule_id for r in results if r.severity == "BLOCK" and not r.passed]
+    return mine.rows_failed, [r for r in others if r != "values_match_source"]
+
+
+def test_clean_data_matches_its_source_and_every_row_is_compared(loaded):
+    found = [r for r in loaded.results if r.rule_id == "values_match_source"]
+    assert len(found) == 25 and all(r.passed and r.severity == "BLOCK" for r in found)
+    assert sum(r.rows_checked for r in found) == sum(rows_of(loaded.layout).values())
+
+
+FIRST = "rowid = (SELECT min(rowid) FROM TABLE)"
+
+
+@pytest.mark.parametrize(
+    "statement, wrong",
+    [
+        (f"UPDATE TABLE SET city = 'someone changed this' WHERE {FIRST}", 1),
+        (f"UPDATE TABLE SET city = city || ' ' WHERE {FIRST}", 1),
+        (f"UPDATE TABLE SET city = upper(city) WHERE {FIRST}", 1),
+        (f"UPDATE TABLE SET city = '' WHERE {FIRST}", 1),
+        (f"UPDATE TABLE SET city = NULL WHERE {FIRST}", 1),
+        (f"UPDATE TABLE SET latitude = latitude || '0' WHERE {FIRST}", 1),
+        (f"UPDATE TABLE SET rescued_data = 'invented' WHERE {FIRST}", 1),
+    ],
+    ids=["changed", "space-added", "capitals", "emptied", "removed", "number-text", "rescued"],
+)
+def test_a_stored_value_that_differs_from_its_file_is_caught(tmp_path, made, statement, wrong):
+    """Before D-095 none of these was noticed: counts and shape stay the same."""
+    setup = Setup(tmp_path, made, parts=1)
+    setup.load()
+    assert value_results(setup) == (0, [])
+    alter(setup, statement)
+    assert value_results(setup) == (wrong, [])
+
+
+def test_two_rows_that_swap_a_value_are_caught(tmp_path, made):
+    """Every column still holds the same values and no count changes: only whole rows show it."""
+    setup = Setup(tmp_path, made, parts=1)
+    setup.load()
+    table = f'"{PLACES.table("location")}"'
+    query = f"SELECT location_name FROM {table} WHERE rowid IN (1, 2) ORDER BY rowid"
+    first, second = (row[0] for row in setup.spark.db.execute(query))
+    assert first != second
+    alter(setup, f"UPDATE TABLE SET location_name = '{second}' WHERE rowid = 1")
+    setup.spark.db.execute(f"UPDATE {table} SET location_name = ? WHERE rowid = 2", (first,))
+    assert [row[0] for row in setup.spark.db.execute(query)] == [second, first]
+    assert value_results(setup) == (2, [])
+
+
+def test_one_row_lost_and_another_repeated_is_caught(tmp_path, made):
+    setup = Setup(tmp_path, made, parts=1)
+    setup.load()
+    columns = ", ".join(f"`{c[0]}`" for c in tables.bronze_table("location")[0])
+    table = PLACES.table("location")
+    setup.run_sql(f"INSERT INTO {table} ({columns}) SELECT {columns} FROM {table} LIMIT 1")
+    alter(setup, "DELETE FROM TABLE WHERE rowid = (SELECT max(rowid) - 1 FROM TABLE)")
+    failed, others = value_results(setup)
+    assert failed == 1 and "row_count" not in others
+
+
+def test_a_row_that_names_the_wrong_file_is_caught(tmp_path, made):
+    setup = Setup(tmp_path, made, parts=2)
+    setup.load()
+    sources = [
+        r["source_file"]
+        for r in setup.run_sql(
+            f"SELECT DISTINCT source_file FROM {PLACES.table('customer')} ORDER BY source_file"
+        )
+    ]
+    alter(
+        setup,
+        f"UPDATE TABLE SET source_file = '{sources[1]}' WHERE source_file = '{sources[0]}' "
+        f"AND rowid = (SELECT min(rowid) FROM TABLE)",
+        "customer",
+    )
+    assert value_results(setup, "customer")[0] == 1
+
+
+def test_rows_whose_source_can_no_longer_be_verified_are_not_called_correct(tmp_path, made):
+    """A comparison that cannot be made must never pass (D-006)."""
+    setup = Setup(tmp_path, made, parts=1)
+    setup.load()
+    file = next(setup.layout.landing.glob("location/batch=*/*.parquet"))
+    held = setup.count("location")
+    file.write_bytes(file.read_bytes() + b"x")
+    assert value_results(setup)[0] == held > 0
+
+
+def test_the_comparison_does_not_reuse_the_loaders_expressions(tmp_path, made, monkeypatch):
+    """A loader that stores the wrong value must not be agreed with by the check."""
+    setup = Setup(tmp_path, made, parts=1)
+    real = loader.file_select
+
+    def stores_trimmed_names(entry_, columns, files, batch_id, loaded_at):
+        sql = real(entry_, columns, files, batch_id, loaded_at)
+        return sql.replace("`location_name` AS `location_name`", "upper(`location_name`) AS `location_name`")
+
+    monkeypatch.setattr(loader, "file_select", stores_trimmed_names)
+    setup.load()
+    assert value_results(setup)[0] == setup.count("location") > 0
+
+
+def test_the_proof_counts_exactly_the_planted_differences(tmp_path):
+    spark = LocalSpark(tmp_path)
+    found = checks.value_check_proof(runner(spark))
+    assert found == {"ok": True, "expected": {"missing": 3, "extra": 2}, "found": {"missing": 3, "extra": 2}}
+    assert spark.columns == {}  # nothing was created or saved
+
+
+@pytest.mark.parametrize(
+    "blind",
+    [
+        "SELECT 0 AS missing, 0 AS extra",
+        None,  # a comparison that treats a missing value and an empty one as the same
+    ],
+    ids=["never-differs", "blank-equals-missing"],
+)
+def test_a_comparison_that_cannot_fail_is_caught_by_the_proof(tmp_path, monkeypatch, blind):
+    real = checks.difference_query
+
+    def broken(sent, kept, columns):
+        if blind:
+            return blind
+        soften = lambda q: f"SELECT v1, coalesce(v2, '') AS v2, source_file FROM ({q}) AS s"
+        return real(soften(sent), soften(kept), columns)
+
+    monkeypatch.setattr(checks, "difference_query", broken)
+    assert checks.value_check_proof(runner(LocalSpark(tmp_path)))["ok"] is False
+
+
 # ── the audit trail and records ──
 def test_the_audit_trail_tells_what_happened_without_personal_data(loaded):
     events = sorted(loaded.records("platform_event"), key=lambda r: r["sequence_number"])
@@ -798,15 +942,16 @@ def test_record_values_travel_as_data_not_as_sql(tmp_path):
 
 # ── the whole job: both steps ──
 SMALL_STEPS = {
-    "bronze1": {"parts": 2, "after": None},
-    "bronze2": {"parts": 3, "after": "bronze1"},
+    "bronze1": {"parts": 2, "after": None, "loads": True},
+    "bronze2": {"parts": 3, "after": "bronze1", "loads": True},
+    "verify": {"parts": 3, "after": "bronze2", "loads": False},
 }
 
 
 def small_steps(patch, layout):
     """The real numbers belong to the real data; the small test data has its own."""
     two, three = rows_of(layout, 2), rows_of(layout, 3)
-    for step, rows in {"bronze1": two, "bronze2": three}.items():
+    for step, rows in {"bronze1": two, "bronze2": three, "verify": three}.items():
         patch.setitem(
             STEPS,
             step,
@@ -857,6 +1002,91 @@ def test_the_second_step_adds_only_the_third_part(job_run):
     assert "practice_ok" not in second
 
 
+def test_checking_only_loads_nothing_and_compares_every_row(job_run):
+    found = job_run[2]["verify"]
+    wanted = job_run[4]["verify"]
+    assert job_run[3]["verify"] == []
+    assert found["status"] == "SUCCEEDED" and found["proof_ok"] is True
+    assert found["rows_compared"] == found["total_rows"] == wanted["rows"]
+    assert found["bronze_rows_unchanged"] is True and found["input_files_unchanged"] is True
+    assert "load" not in found and "published" not in found
+    assert found["audit_events"] == job_run[2]["bronze2"]["audit_events"] + 1
+
+
+def test_checking_only_adds_nothing_but_its_own_records(job_run):
+    statements = job_run[0].statements
+    start = max(i for i, s in enumerate(statements) if "aml_side" in s and "'f' AS `source_file`" in s)
+    during = [s for s in statements[start:] if not s.startswith(("SELECT ", "DESCRIBE ", "SHOW "))]
+    assert len(during) == 3
+    for table in ("monitoring.data_quality_result", "monitoring.pipeline_run", "audit.platform_event"):
+        assert sum(s.startswith(f"INSERT INTO {CATALOG}.{table} ") for s in during) == 1, table
+
+
+def checked_after_loading(tmp_path, made, monkeypatch):
+    volumes, layout = dataset(tmp_path, made)
+    monkeypatch.setitem(DATASETS["normal"], "recipe", "half")
+    small_steps(monkeypatch, layout)
+    spark = LocalSpark(volumes)
+    run_job(spark, volumes, "bronze1")
+    run_job(spark, volumes, "bronze2")
+    return spark, volumes
+
+
+def test_checking_only_reports_a_changed_value_and_is_not_a_success(tmp_path, made, monkeypatch):
+    spark, volumes = checked_after_loading(tmp_path, made, monkeypatch)
+    table = PLACES.table("payment_transaction")
+    spark.db.execute(f'DROP TRIGGER "{table} no UPDATE"')
+    spark.db.execute(f'UPDATE "{table}" SET amount = amount || \'1\' WHERE rowid = 7')
+    found = run_job(spark, volumes, "verify")
+    assert found["status"] == "CHECKS_FAILED"
+    assert found["checks"]["failed"] == [
+        f"BLOCK bronze.payment_transaction_raw values_match_source: 1 of {found['payments']}"
+    ]
+    assert launch.problems("verify", found)
+    runs = runner(spark)(f"SELECT run_status, pipeline_name FROM {PLACES.record('pipeline_run')}")
+    assert {"run_status": "FAILED", "pipeline_name": "bronze_verification"} in runs
+
+
+def test_checking_only_stops_when_the_comparison_cannot_fail(tmp_path, made, monkeypatch):
+    spark, volumes = checked_after_loading(tmp_path, made, monkeypatch)
+    monkeypatch.setattr(checks, "difference_query", lambda *a: "SELECT 0 AS missing, 0 AS extra")
+    already = len(spark.statements)
+    found = run_job(spark, volumes, "verify")
+    assert found["status"] == "PROOF_FAILED" and launch.problems("verify", found)
+    assert not [s for s in spark.statements[already:] if s.startswith("INSERT")]
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("status", "CHECKS_FAILED"),
+        ("proof_ok", False),
+        ("proof_ok", "missing"),
+        ("total_rows", 1),
+        ("expected_rows", 1),
+        ("payments", 1),
+        ("tables", 24),
+        ("rows_compared", 1),
+        ("rows_compared", "missing"),
+        ("checks", {"run": 352, "failed": ["BLOCK x values_match_source: 1 of 2"]}),
+        ("checks", "missing"),
+        ("bronze_rows_unchanged", False),
+        ("earlier_batches", 0),
+        ("input_files_unchanged", False),
+        ("audit_events", 0),
+    ],
+)
+def test_a_bad_or_missing_verification_result_is_not_a_success(job_run, monkeypatch, key, value):
+    monkeypatch.setitem(STEPS, "verify", job_run[4]["verify"])
+    summary = dict(job_run[2]["verify"])
+    assert launch.problems("verify", summary) == []
+    if value == "missing":
+        del summary[key]
+    else:
+        summary[key] = value
+    assert launch.problems("verify", summary)
+
+
 def test_the_job_never_touches_the_answers_or_changes_what_exists(job_run):
     statements = job_run[0].statements
     assert len(statements) > 100
@@ -872,7 +1102,7 @@ def test_the_job_never_touches_the_answers_or_changes_what_exists(job_run):
 def test_the_job_asks_for_each_tables_state_in_one_question(job_run):
     """Each question to Databricks takes seconds, so 25 tables are asked about at once."""
     combined = [s for s in job_run[0].statements if s.count(" UNION ALL SELECT '") == 24]
-    assert len(combined) == 8  # per step: 2 snapshots and 2 loads
+    assert len(combined) == 10  # each load step: 2 snapshots and 2 loads; checking only: 2 snapshots
 
 
 def test_a_later_step_is_refused_when_the_earlier_one_is_missing(tmp_path, made, monkeypatch):
@@ -964,11 +1194,15 @@ def test_a_failed_practice_stops_before_any_real_data_is_loaded(tmp_path, made, 
 
 def test_the_steps_hold_the_real_sizes_of_the_normal_data():
     """These numbers judge the real run; they come from the data accepted in Databricks."""
+    assert list(STEPS) == ["bronze1", "bronze2", "verify"]
     assert STEPS["bronze1"] == {
-        "parts": 2, "after": None, "rows": 160_363, "payments": 80_000
+        "parts": 2, "after": None, "rows": 160_363, "payments": 80_000, "loads": True
     }
     assert STEPS["bronze2"] == {
-        "parts": 3, "after": "bronze1", "rows": 240_363, "payments": 120_000
+        "parts": 3, "after": "bronze1", "rows": 240_363, "payments": 120_000, "loads": True
+    }
+    assert STEPS["verify"] == {
+        "parts": 3, "after": "bronze2", "rows": 240_363, "payments": 120_000, "loads": False
     }
     assert RECIPES[DATASETS["normal"]["recipe"]] == NORMAL_HALF
     assert STEPS["bronze2"]["payments"] == NORMAL_HALF.payments * STEPS["bronze2"]["parts"]
@@ -995,7 +1229,7 @@ def test_showing_the_plan_uses_no_network_and_no_secret(no_network, capsys):
     assert "bronze/job.py" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("step", ["bronze1", "bronze2"])
+@pytest.mark.parametrize("step", ["bronze1", "bronze2", "verify"])
 def test_nothing_happens_without_the_confirmation_flag(no_network, tmp_path, capsys, step):
     record = tmp_path / "runs.json"
     assert launch.main(["run", "--step", step], client_factory=forbidden_client, record=record) == 2
@@ -1091,6 +1325,8 @@ def test_a_good_run_is_submitted_once_and_recorded(tmp_path, job_run, monkeypatc
         ("bronze1", "payments", 1),
         ("bronze1", "tables", 24),
         ("bronze1", "rows_before", 7),
+        ("bronze1", "rows_compared", 1),
+        ("bronze2", "rows_compared", "missing"),
         ("bronze1", "rows_before", "missing"),
         ("bronze1", "checks", {"run": 327, "failed": ["BLOCK x row_count: 1 of 1"]}),
         ("bronze1", "checks", {"run": 0, "failed": []}),
@@ -1125,6 +1361,7 @@ def test_a_run_with_failed_checks_blocks_the_next_one(tmp_path, job_run, monkeyp
     "history, step, message",
     [
         ([], "bronze2", "before 'bronze2'"),
+        ([{"step": "bronze1", "outcome": "succeeded"}], "verify", "before 'verify'"),
         ([{"step": "bronze1", "outcome": "succeeded"}], "bronze1", "already succeeded"),
         ([{"step": "bronze1", "outcome": "failed"}] * 2, "bronze1", "limit"),
         ([{"step": "bronze1", "outcome": "quota"}], "bronze1", "usage quota"),

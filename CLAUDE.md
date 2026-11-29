@@ -34,7 +34,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - `aml_copilot/evaluation/` measures the pipeline against known right answers and runs the weekly health check (the "canary").
 - `aml_copilot/service/` the rules around a job (run once, daily limit, final decisions), the audit log, and the Delta table storage.
 - `aml_copilot/dbx/` the Databricks glue: job entry points, review logic, the web page's server and page files (`static/`).
-- `aml_platform/` the NEW platform, kept apart from the existing app (D-056). So far: `generator/` makes the synthetic data, `quality/` checks it, `bronze/` loads it as it arrived (Phase 3; ran in Databricks: 240,363 rows in 25 tables; stored values are not yet compared with the source files, see docs/platform/PHASE3_BRONZE_PLAN.md section 10), and `cloud/` runs the pilot in Databricks (the normal data ran there up to 6,000 customers, 120,000 payments, and passed, see docs/platform/NORMAL_DATABRICKS_PLAN.md sections 11 and 12; the full checker holds all data in memory, which blocks much larger sizes). Its output goes to `local_data/` (ignored by git, because it includes the answer key).
+- `aml_platform/` the NEW platform, kept apart from the existing app (D-056). So far: `generator/` makes the synthetic data, `quality/` checks it, `bronze/` loads it as it arrived (Phase 3; ran in Databricks: 240,363 rows in 25 tables; the check comparing every stored value with its source file is built but not yet run in Databricks, see docs/platform/PHASE3_BRONZE_PLAN.md section 11), and `cloud/` runs the pilot in Databricks (the normal data ran there up to 6,000 customers, 120,000 payments, and passed, see docs/platform/NORMAL_DATABRICKS_PLAN.md sections 11 and 12; the full checker holds all data in memory, which blocks much larger sizes). Its output goes to `local_data/` (ignored by git, because it includes the answer key).
 - `typology_docs/` the written knowledge base: 7 laundering patterns and the SAR writing standard.
 - `databricks/` the job scripts, review notebook, reporting SQL and web-app launcher; `databricks.yml` defines everything deployed.
 - `scripts/` helper commands: deploy, copy secrets, review from a terminal, run the page locally.
@@ -55,7 +55,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Making data larger than the pilot (1,000 customers, 2,000 accounts, 10,000 payments) needs the owner's approval.
 - Databricks (new platform): `python -m aml_platform.cloud.launch show` is safe (no network). `... run --step normal1|normal2|normal3 --yes-use-databricks` uses a daily quota shared with other work: only after the owner approves that run. See docs/platform/NORMAL_DATABRICKS_PLAN.md.
 - Bronze, rehearse on this computer (stand-in, not Databricks): `python -m aml_platform.bronze.local --data local_data/normal_6000 --out <new folder>`.
-- Bronze in Databricks: `python -m aml_platform.bronze.launch show` is safe; `... run --step bronze1|bronze2 --yes-use-databricks` only after the owner approves that run. See docs/platform/PHASE3_BRONZE_PLAN.md.
+- Bronze in Databricks: `python -m aml_platform.bronze.launch show` is safe; `... run --step bronze1|bronze2|verify --yes-use-databricks` only after the owner approves that run. See docs/platform/PHASE3_BRONZE_PLAN.md.
 - Rebuild the document index: `python -m aml_copilot.retrieval build`.
 - Measure quality (spends money unless you omit `--yes`): `python -m aml_copilot.evaluation run --yes --cap 3`.
 - Deploy to Databricks: `python scripts/dbx_deploy.py validate` then `deploy`; start the page with `run copilot`; run one account with `run investigate --params account_id=ACC-H-00000`.
@@ -84,7 +84,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - After each run, tell me the total number of tests and how many are new. The count only goes up. If a test is removed, explain why in DECISIONS.md.
 - Tests must not need the internet, real keys or real data. Use fakes.
 - Test command: `pytest -q`
-- Baseline on 2026-11-28 (Phase 3 step A, Bronze, branch `production-hardening`): 1,101 tests, all passed in one full run (12 min 35 s; one run that evening took 30 min); `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 473 in `tests/test_platform_*.py`, 123 of them Bronze.)
+- Baseline on 2026-11-29 (Bronze value check, branch `production-hardening`): 1,140 tests, all passed in one full run (22 min 52 s; full runs have taken 12 to 33 min); `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 512 in `tests/test_platform_*.py`, 162 of them Bronze.)
 - The data design is defined in `docs/design/model_spec.py`; after changing it run `python docs/design/model_spec.py`, then the tests. This design file lives outside `aml_copilot/` on purpose: it is not application code.
 - A test that touches settings must not leak into the real environment: `tests/test_dbx.py` has an automatic fixture, `private_environment`, for that.
 - To run one test: `pytest tests/test_webapp.py::test_a_request_with_no_identity_is_401 -q`.

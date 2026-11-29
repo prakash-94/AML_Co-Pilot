@@ -172,3 +172,23 @@ Probe that passed: 14 kinds of unusual values (blank, "NULL" as text, quotes, li
 **Verdict:** Bronze works and its load is shown in Databricks. It should not be called complete on "raw values are preserved" until F1 is closed. Silver is not started.
 
 **The owner accepted the run results and asked for the missing value check on this computer only** ("Accept the Bronze run results. Commit them without pushing. Add the missing value check on my computer only"). Phase 3 is not yet accepted as complete, finding F1 stays open until the check has run in Databricks, and Silver is not started.
+
+## 11. The missing value check (finding F1): built on this computer, NOT yet run in Databricks
+**What it does (D-095):** for each of the 25 tables it reads the released source files directly and compares whole rows with the stored rows, in both directions: every source column, the unexpected values kept aside, and the file each row names. A row is right only when an identical one is on the other side, and repeats are counted. It is a **blocking** check, `values_match_source`. It does not reuse the loader's expressions for source columns. Rows from a file that can no longer be verified count as unconfirmed, never as correct.
+
+**Check-only step `verify`:** loads nothing. First it shows, where it runs, that the comparison counts exactly planted differences (made-up rows: 3 missing, 2 extra); if not, it stops without judging the real data. Then it runs all checks (352, of which 101 blocking) and adds only its own records: the results, one `pipeline_run` and one audit event. The start script accepts it only if every row was compared (240,363), every check passed and Bronze and the input files were unchanged. The two loading steps now require every row to be compared too.
+
+| Evidence (on this computer) | Result |
+|---|---|
+| Review probe D (one stored value changed) | Now caught: 1 of 3 |
+| Silent changes the tests make, with no count changing | A value changed, a space added, capitals, emptied, removed, a number's text, an invented kept-aside value, two rows swapping a value, one row lost while another is repeated, a row naming the wrong file: all caught |
+| A loader that stores a wrong value | Caught, because the check reads the files itself |
+| A comparison that cannot fail | Caught by the made-up rows |
+| Rehearsal on a copy of the 6,000-customer data, all three steps | No problems; `verify` compared all 240,363 rows, 0 differences |
+| Tests | **1,140 passed in one full run** (22 min 52 s), 39 more than before, none removed; `ruff check .` clean |
+
+One full run before this had 1 failure (a new function without a description, a project rule; added) and 1,139 passes. No new round of planted-bug testing was run for this change.
+
+**Not proven:** the comparison's SQL has not run on real Spark. How long `verify` takes there is not measured; the stand-in's times say nothing about it. Until `verify` has run and passed in Databricks, **F1 stays open** for the real data.
+
+**2026-11-29: the owner accepted the value check and approved one `verify` run** ("I accept the value check. Commit it without pushing. Approve one verify run."). This does not start Silver or another run.

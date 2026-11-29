@@ -1360,6 +1360,21 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: A third launcher needs something different.
 - Evidence: `aml_platform/cloud/launch.py`, `aml_platform/bronze/launch.py`
 
+## D-095 - Bronze compares every stored row with its source file, and can check without loading
+- Date: 2026-11-29
+- Status: Accepted; built and tested on a laptop; one `verify` run approved on 2026-11-29, result not yet recorded
+- The problem: The Phase 3 review found that checks covered counts and shape only: a changed stored value went unnoticed, although keeping raw values is a requirement.
+- Options considered:
+1. Compare the stored `record_hash` with a hash computed again from the files - good: one column / bad: repeats the loader's own formula, so a wrong formula would agree with itself, and it does not show that the stored columns match
+2. Compare whole rows, source files against table, both directions, counting repeats; source columns read plainly, not with the loader's expressions - good: judges what is actually stored / bad: reads all data each time
+3. Compare a sample of rows - cheaper / bad: a single wrong payment could be missed
+- Decision: option 2, as a blocking check, plus a `verify` step that loads nothing and first shows with made-up rows that the comparison can fail.
+- Why: In this subject one wrong amount matters.
+- Trade-off we accept: Its cost grows with all the data, not only new data. For unexpected values it uses the same function as the loader (`to_json`).
+- Who decided: the owner: "Add the missing value check on my computer only". Details by Claude.
+- Revisit when: The data is much larger, or `verify` has been measured in Databricks.
+- Evidence: `aml_platform/bronze/checks.py`, `job.py`, `tests/test_platform_bronze.py`, docs/platform/PHASE3_BRONZE_PLAN.md section 11
+
 ## Challenge log
 
 ### C-046 - The rehearsal and the stand-in found two bugs the plan did not show

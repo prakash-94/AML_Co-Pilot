@@ -156,7 +156,7 @@ Test place for the normal data: catalog `aml_platform_dev3_normal` (three parts,
 
 ### 2c. Bronze (Phase 3): ran in Databricks on 2026-11-29 UTC
 
-All arrows but the dashed one ran in Databricks: 25 tables, 240,363 rows, 327 checks passed. Not yet checked: that every stored value equals its source file.
+All arrows but the dashed one ran in Databricks: 25 tables, 240,363 rows, 327 checks passed. The dashed value comparison against the source files is built and tested on a laptop only (`verify` step, D-095).
 
 ```mermaid
 flowchart LR
@@ -171,6 +171,7 @@ flowchart LR
     LOAD --> AUD[("audit.platform_event: append-only, each event linked to the one before")]
     BR --> CHK["checks: rows, once only, shape, repeats, required values, links, audit chain"]
     REL --> CHK
+    LV -.->|"every value compared (not yet run here)"| CHK
     CHK --> DQ[("monitoring.data_quality_result")]
     BAD["practice files, broken on purpose"] --> PRAC["the same loader and checks, in schema bronze_test"]
     BR -.->|"later, not built"| SILVER["Silver"]

@@ -3,6 +3,7 @@
     --step bronze1  create the Bronze objects; practice on broken files; release parts 1 and 2, load,
                     load again, check
     --step bronze2  release part 3, load only what is new, load again, check
+    --step verify   load nothing: check what Bronze holds, including every value against its file
 
 It prints one summary between AML_SUMMARY_BEGIN and AML_SUMMARY_END, which the launcher reads. It
 raises on a real error and never calls sys.exit(0), which Databricks reports as a failure.
@@ -12,6 +13,7 @@ import argparse
 import json
 import sys
 import time
+import uuid
 from pathlib import Path
 
 
@@ -36,7 +38,7 @@ from aml_platform.bronze import (
     release,
     tables,
 )
-from aml_platform.cloud import DATASETS
+from aml_platform.cloud import DATASETS, objects
 from aml_platform.cloud import job as cloud_job
 from aml_platform.generator.config import RECIPES
 from aml_platform.generator.writer import sha256_file
@@ -105,6 +107,24 @@ def check_previous_step(held: dict, releases: Path, step: str) -> None:
         )
 
 
+def checked_facts(results: list, places: Places) -> dict:
+    """Input: the checks' results. Output: what they counted, for the run's summary."""
+    # rows per table, counted by the row_status check (it judges every row in the table)
+    rows = {r.table: r.rows_checked for r in results if r.rule_id == "every_row_status_ok"}
+    return {
+        "total_rows": sum(rows.values()),
+        "payments": rows.get(f"{places.tables}.payment_transaction_raw"),
+        "tables": len(rows),
+        "rows_by_table": rows,
+        "rows_compared": sum(r.rows_checked for r in results if r.rule_id == "values_match_source"),
+        "checks": {
+            "run": len(results),
+            "blocking": sum(r.severity == "BLOCK" for r in results),
+            "failed": checks.failed(results),
+        },
+    }
+
+
 def load_and_check(spark, run_sql, layout, releases: Path, args, watch) -> dict:
     """Releases the step's parts, loads, loads again, checks and records. Output: part of the summary."""
     places = Places(DATASETS[DATASET]["catalog"])
@@ -125,7 +145,9 @@ def load_and_check(spark, run_sql, layout, releases: Path, args, watch) -> dict:
     first = watch.time("load", load_once)
     again = watch.time("load_again", load_once)
     listed = release.read_releases(releases)
-    results = watch.time("checks", lambda: checks.run(run_sql, places, listed))
+    results = watch.time(
+        "checks", lambda: checks.run(run_sql, places, listed, layout.landing)
+    )
     watch.time(
         "record_checks",
         lambda: tables.record(
@@ -137,33 +159,103 @@ def load_and_check(spark, run_sql, layout, releases: Path, args, watch) -> dict:
         ),
     )
     after = watch.time("snapshot", lambda: snapshot(run_sql, places))
-    # rows per table, counted by the row_status check (it judges every row in the table)
-    rows = {
-        r.table: r.rows_checked for r in results if r.rule_id == "every_row_status_ok"
-    }
     return {
         "published": published["published"],
         "rows_before": sum(facts[0] for facts in before.values()),
         "load": first,
         "second_load": again,
         "expected_rows": sum(entry["rows"] for entry in listed),
-        "total_rows": sum(rows.values()),
-        "payments": rows.get(f"{places.tables}.payment_transaction_raw"),
-        "tables": len(rows),
-        "rows_by_table": rows,
-        "checks": {
-            "run": len(results),
-            "blocking": sum(r.severity == "BLOCK" for r in results),
-            "failed": checks.failed(results),
-        },
+        **checked_facts(results, places),
         "earlier_batches": len(before),
         "earlier_rows_unchanged": all(after.get(k) == v for k, v in before.items()),
         "audit_events": audit.verify(run_sql, places)[0],
     }
 
 
+def verify_step(spark, args: argparse.Namespace) -> dict:
+    """Checks what Bronze holds and loads nothing. Output: the summary.
+
+    It adds only its own records: the check results, one pipeline run and one audit event.
+    """
+    started, run_sql = time.perf_counter(), cloud_job.sql_runner(spark)
+    catalog, watch = DATASETS[DATASET]["catalog"], cloud_job.Stopwatch()
+    layout, places = cloud_job.layout_for(args.volumes_root, catalog), Places(catalog)
+    releases = Path(args.volumes_root) / catalog / "landing" / RELEASES_VOLUME
+    summary = {
+        "step": args.step,
+        "python": sys.version.split()[0],
+        "spark": getattr(spark, "version", "?"),
+    }
+    objects.ensure_catalog(run_sql, catalog, create=False)
+    proof = watch.time("value_check_proof", lambda: checks.value_check_proof(run_sql))
+    summary["proof_ok"], summary["proof_found"] = proof["ok"], proof["found"]
+    if not proof["ok"]:
+        # A comparison that misses planted differences says nothing about the real data.
+        summary["status"], summary["stage_seconds"] = "PROOF_FAILED", watch.seconds
+        return summary
+    listed = release.read_releases(releases)
+    if not listed:
+        raise RuntimeError("nothing has been released, so there is nothing to check against.")
+    files_before = watch.time("fingerprint_input", lambda: input_fingerprints(layout.landing))
+    before = watch.time("snapshot", lambda: snapshot(run_sql, places))
+    began = audit.now()
+    results = watch.time(
+        "checks", lambda: checks.run(run_sql, places, listed, layout.landing)
+    )
+    facts = checked_facts(results, places)
+    status = "CHECKS_FAILED" if facts["checks"]["failed"] else "SUCCEEDED"
+    run_id = "BRZ_" + uuid.uuid4().hex[:16].upper()
+    record = lambda name, rows: tables.record(spark, run_sql, places, name, rows)
+
+    def save() -> None:
+        """Adds the check's own records: the results, one pipeline run and one audit event."""
+        record("data_quality_result", checks.as_records(results, run_id))
+        record(
+            "pipeline_run",
+            [
+                {
+                    "run_id": run_id,
+                    "pipeline_name": "bronze_verification",
+                    "layer": "BRONZE",
+                    "code_version": args.code_version,
+                    "config_hash": "verify",
+                    "started_at": began,
+                    "finished_at": audit.now(),
+                    "run_status": "SUCCEEDED" if status == "SUCCEEDED" else "FAILED",
+                    "rows_in": facts["rows_compared"],
+                    "rows_out": 0,
+                }
+            ],
+        )
+        details = {"run_id": run_id, "checks": len(results), "failed": facts["checks"]["failed"]}
+        audit.append(spark, run_sql, places, [("BRONZE_VERIFIED", details)])
+
+    watch.time("record_checks", save)
+    after = watch.time("snapshot", lambda: snapshot(run_sql, places))
+    files_after = watch.time("fingerprint_input", lambda: input_fingerprints(layout.landing))
+    summary.update(facts)
+    summary.update(
+        {
+            "status": status,
+            "run_id": run_id,
+            "expected_rows": sum(entry["rows"] for entry in listed),
+            "earlier_batches": len(before),
+            "bronze_rows_unchanged": before == after,
+            "input_files": len(files_before),
+            "input_files_unchanged": files_before == files_after,
+            "audit_events": audit.verify(run_sql, places)[0],
+            "stage_seconds": watch.seconds,
+            "peak_memory_mb": watch.memory,
+            "step_seconds": round(time.perf_counter() - started, 1),
+        }
+    )
+    return summary
+
+
 def run_step(spark, args: argparse.Namespace) -> dict:
     """Runs one step. Output: the summary. Raises when the step cannot be completed safely."""
+    if not STEPS[args.step]["loads"]:
+        return verify_step(spark, args)
     started, run_sql = time.perf_counter(), cloud_job.sql_runner(spark)
     catalog, watch = DATASETS[DATASET]["catalog"], cloud_job.Stopwatch()
     layout = cloud_job.layout_for(args.volumes_root, catalog)

@@ -29,11 +29,13 @@ SOURCE_SYSTEMS = {
 }
 DEFAULT_SOURCE_SYSTEM = "synthetic_generator"
 
-# The two runs of the Databricks test. "rows" and "payments" are what the release must hold after the
-# step. They are written here, not taken from the release list, so a wrong release cannot pass.
+# The runs in Databricks. "rows" and "payments" are what Bronze must hold after the step. They are
+# written here, not taken from the release list, so a wrong release cannot pass. "verify" loads
+# nothing: it checks what the earlier steps loaded (D-095).
 STEPS = {
-    "bronze1": {"parts": 2, "after": None, "rows": 160_363, "payments": 80_000},
-    "bronze2": {"parts": 3, "after": "bronze1", "rows": 240_363, "payments": 120_000},
+    "bronze1": {"parts": 2, "after": None, "rows": 160_363, "payments": 80_000, "loads": True},
+    "bronze2": {"parts": 3, "after": "bronze1", "rows": 240_363, "payments": 120_000, "loads": True},
+    "verify": {"parts": 3, "after": "bronze2", "rows": 240_363, "payments": 120_000, "loads": False},
 }
 DATASET = "normal"
 RELEASES_VOLUME = "releases"  # in the landing schema

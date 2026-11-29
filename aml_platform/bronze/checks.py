@@ -1,11 +1,14 @@
-"""The checks on the Bronze tables (D-092).
+"""The checks on the Bronze tables (D-092, D-095).
 
-BLOCK checks are Bronze's own promises: every released row is there exactly once, in a table of the
-agreed shape, and the audit trail is intact. WARN checks describe the data that arrived (repeats,
-empty required values, broken links). Bronze keeps such rows; Silver will deal with them.
+BLOCK checks are Bronze's own promises: every released row is there exactly once, with exactly the
+values its source file has, in a table of the agreed shape, and the audit trail is intact. WARN
+checks describe the data that arrived (repeats, empty required values, broken links). Bronze keeps
+such rows; Silver will deal with them.
 """
 
-from aml_platform.bronze import METADATA, OK, Places, audit, contract
+from pathlib import Path
+
+from aml_platform.bronze import METADATA, OK, Places, audit, contract, loader
 from aml_platform.quality.checks import Result
 from aml_platform.quality.sql_rules import one_pass_query
 
@@ -53,6 +56,94 @@ def schema(run_sql, places: Places, feed: str) -> Result:
         found.append((row["col_name"], str(row["data_type"]).lower()))
     different = sum(a != b for a, b in zip(wanted, found)) + abs(len(wanted) - len(found))
     return Result(_name(places, feed), "schema", max(len(wanted), len(found)), different)
+
+
+def difference_query(sent: str, kept: str, columns: list[str]) -> str:
+    """Input: a query giving the rows sent, one giving the rows kept, and the columns of both.
+
+    Output: a query giving one row: missing = rows sent with no identical row kept, extra = rows
+    kept with no identical row sent. Whole rows are compared, and repeats are counted: grouping puts
+    equal rows together, an empty value only with an empty value and a missing one with a missing one.
+    """
+    listed = ", ".join(f"`{c}`" for c in columns)
+    return (
+        "SELECT coalesce(sum(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS missing, "
+        "coalesce(sum(CASE WHEN balance < 0 THEN 0 - balance ELSE 0 END), 0) AS extra "
+        "FROM (SELECT sum(aml_side) AS balance FROM ("
+        f"SELECT {listed}, 1 AS aml_side FROM ({sent}) AS sent "
+        f"UNION ALL SELECT {listed}, -1 AS aml_side FROM ({kept}) AS kept"
+        f") AS both_sides GROUP BY {listed}) AS grouped"
+    )
+
+
+def _source_select(entry: dict, found: list[str], files: Path) -> str:
+    """Output: one file's rows as Bronze must hold them, read directly from the file.
+
+    It does not reuse the loader's expressions for the source columns: a check must not repeat the
+    mistake it is looking for.
+    """
+    expected = contract.feeds()[entry["feed"]]
+    chosen = [f"`{c}`" if c in found else f"CAST(NULL AS STRING) AS `{c}`" for c in expected]
+    extra = [c for c in found if c not in expected]
+    chosen.append(f"'{entry['path']}' AS `source_file`")
+    kept_aside = f"to_json(struct({', '.join(f'`{c}`' for c in extra)}))" if extra else None
+    chosen.append(f"{kept_aside or 'CAST(NULL AS STRING)'} AS `rescued_data`")
+    return f"SELECT {', '.join(chosen)} FROM parquet.`{(files / entry['path']).as_posix()}`"
+
+
+def values(
+    run_sql, places: Places, feed: str, released: list[dict], files: Path, rows: int
+) -> Result:
+    """Input: a feed, its released files, the input folder and the rows its table holds.
+
+    Output: whether the table holds exactly the rows of its source files: every source column, the
+    unexpected values kept aside, and the file each row names. A released file that can no longer be
+    verified is not compared, so any rows kept from it count as unconfirmed (D-006).
+    """
+    columns = [*contract.feeds()[feed], "source_file", "rescued_data"]
+    selects, sent = [], 0
+    for entry in released:
+        found, problem = loader.verify_file(entry, files)
+        if not problem and entry["rows"]:
+            selects.append(_source_select(entry, found, files))
+            sent += entry["rows"]
+    nothing = ", ".join(f"CAST(NULL AS STRING) AS `{c}`" for c in columns)
+    source = " UNION ALL ".join(selects) or f"SELECT {nothing} WHERE 1 = 0"
+    listed = ", ".join(f"`{c}`" for c in columns)
+    found = run_sql(
+        difference_query(source, f"SELECT {listed} FROM {places.table(feed)}", columns)
+    )[0]
+    wrong = max(int(found["missing"]), int(found["extra"]))
+    return Result(_name(places, feed), "values_match_source", max(sent, rows), wrong)
+
+
+# Made-up rows with known differences, to show where it runs that the comparison can fail.
+PROOF_COLUMNS = ("v1", "v2", "source_file")
+PROOF_SENT = (("a", "x"), ("b", None), ("c", "y"), ("d", "z"), ("d", "z"))
+# b: missing became empty. c: a capital letter. d: one of two equal rows is gone.
+PROOF_KEPT = (("a", "x"), ("b", ""), ("c", "Y"), ("d", "z"))
+PROOF_EXPECTED = {"missing": 3, "extra": 2}
+
+
+def _made_up(rows: tuple) -> str:
+    """Output: a query giving made-up rows. Only the fixed values above are passed in."""
+    text = lambda v: "CAST(NULL AS STRING)" if v is None else f"'{v}'"
+    return " UNION ALL ".join(
+        "SELECT " + ", ".join(f"{text(v)} AS `{c}`" for c, v in zip(PROOF_COLUMNS, (*row, "f")))
+        for row in rows
+    )
+
+
+def value_check_proof(run_sql) -> dict:
+    """Input: a SQL runner. Output: {"ok": bool, "expected": {...}, "found": {...}}.
+
+    ok is True only when the comparison counts exactly the planted differences. Nothing is saved.
+    """
+    row = run_sql(
+        difference_query(_made_up(PROOF_SENT), _made_up(PROOF_KEPT), list(PROOF_COLUMNS))
+    )[0]
+    found = {name: int(row[name]) for name in PROOF_EXPECTED}
+    return {"ok": found == PROOF_EXPECTED, "expected": PROOF_EXPECTED, "found": found}
 
 
 def _counts_by_label(run_sql, queries: list[tuple[str, str]]) -> dict[str, int]:
@@ -123,17 +214,21 @@ def links(run_sql, places: Places, feed: str, rows: int, feeds: tuple) -> list[R
     ]
 
 
-def run(run_sql, places: Places, released: list[dict], feeds: tuple | None = None) -> list[Result]:
-    """Input: a SQL runner, the places, the released files and optionally which feeds to check.
+def run(
+    run_sql, places: Places, released: list[dict], files: Path, feeds: tuple | None = None
+) -> list[Result]:
+    """Input: a SQL runner, the places, the released files, the input folder holding them and
+    optionally which feeds to check.
 
     Output: every check's result.
     """
     feeds, results = feeds or tuple(contract.feeds()), []
     for feed in feeds:
-        files = {e["path"]: e["rows"] for e in released if e["feed"] == feed}
-        counted = counts(run_sql, places, feed, files)
+        mine = [e for e in released if e["feed"] == feed]
+        counted = counts(run_sql, places, feed, {e["path"]: e["rows"] for e in mine})
         rows = counted[2].rows_checked
         results += counted
+        results.append(values(run_sql, places, feed, mine, files, rows))
         results.append(schema(run_sql, places, feed))
         results += duplicates(run_sql, places, feed, rows)
         results += required_values(run_sql, places, feed)

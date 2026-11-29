@@ -171,7 +171,7 @@ def self_test(spark, run_sql, places: Places, folder: Path, releases: Path, atom
     write_files(folder, releases, atomic)
     first = loader.load(spark, run_sql, places, folder, releases, "practice", feeds=FEEDS)
     second = loader.load(spark, run_sql, places, folder, releases, "practice", feeds=FEEDS)
-    results = checks.run(run_sql, places, release.read_releases(releases), FEEDS)
+    results = checks.run(run_sql, places, release.read_releases(releases), folder, FEEDS)
     table = places.table("location")
     count = lambda query: run_sql(query)
     statuses = {
