@@ -2,6 +2,8 @@
 
 > **Note (2026-11-27):** the owner changed the target from 20 million payments to **10 million** (D-083). The sizes and estimates in this design, including the "S3" row, were worked out for 20 million and have not been redone.
 
+> **Note (2026-11-28):** the columns Bronze adds were renamed and one was added (D-089): `batch_id`, `source_system`, `source_file`, `ingestion_timestamp`, `ingestion_status`, `record_hash`, `rescued_data`. This design's generated files still show the old names, because editing `model_spec.py` would stop the made datasets from growing.
+
 **Status: proposed on 2026-11-26, reviewed the same day (section 12), then approved with the Phase 2 instruction and extended by three owner-approved changes (D-053 to D-055). No table, catalog or setting has been created in any connected system.**
 Files in this folder:
 | File | What it is |

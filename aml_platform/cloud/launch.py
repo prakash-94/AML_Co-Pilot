@@ -341,6 +341,26 @@ def start(client, step: str, version: str, mode: str, record: Path, sleep=time.s
     say(f"uploaded {upload(client, place)} files to a folder used only by this test")
     attempt = sum(r["step"] == step for r in runs) + 1
     body = run_request(f"/Workspace{place}", step, version, fingerprint, attempt, mode)
+    judge = lambda summary: problems(step, summary)
+    return submit_and_judge(client, runs, step, body, mode, record, judge, sleep)
+
+
+def submit_and_judge(
+    client,
+    runs: list[dict],
+    step: str,
+    body: dict,
+    mode: str,
+    record: Path,
+    judge,
+    sleep=time.sleep,
+) -> int:
+    """Starts one prepared run, waits, judges and records it. Shared by every launcher of the platform.
+
+    Input: the client, the earlier runs, the step's name, the request, the speed mode, the record file
+    and a function giving the problems in a run's summary. Output: 0 only when the run and its checks
+    succeeded. Raises LaunchError when the run could not be started.
+    """
     entry = {
         "step": step,
         "run_id": None,
@@ -377,7 +397,7 @@ def start(client, step: str, version: str, mode: str, record: Path, sleep=time.s
     summary = summary_from(log)
     wrong = []
     if outcome == "succeeded":
-        wrong = problems(step, summary) if summary else []
+        wrong = judge(summary) if summary else []
         outcome = "unverified" if not summary else "checks_failed" if wrong else "succeeded"
     entry["outcome"], entry["summary"] = outcome, summary
     save_record(record, [*runs, entry])

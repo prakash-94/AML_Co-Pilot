@@ -340,6 +340,41 @@ Each stage writes its time and the program's peak memory to the run's log as it 
 | The run cannot be followed, or the answer to the start request is lost | Recorded as `unknown` or `submitted`; all further runs refused until looked at |
 | The job ends normally but a check failed or no results came back | Recorded as `checks_failed` or `unverified`, exit code 1; all further runs refused |
 
+## 11. Loading into Bronze (BUILT and rehearsed on this computer; NOT run in Databricks)
+**Bronze** keeps the input as it arrived and records where each row came from. Cleaning is Silver's job (not built).
+
+```
+step bronze1:  create bronze, audit and bronze_test objects -> practice on broken files (stop if wrong)
+               -> release parts 1 and 2 -> load -> load again (must add 0) -> check -> record
+step bronze2:  confirm bronze1's rows are there -> release part 3 -> load (only part 3)
+               -> load again -> check -> earlier rows unchanged?
+```
+
+| Step | Where | What and why |
+|---|---|---|
+| Start | `main`, `start` in `aml_platform/bronze/launch.py` | Needs `--yes-use-databricks`; same limits as the data test, through the shared `submit_and_judge` (D-094) |
+| Judge | `problems` | Expected row counts are written in `STEPS`, not taken from the run |
+| Create | `tables.provision` | Only in this project's own catalog; Bronze and audit tables are append-only |
+| Practice | `practice.self_test` | Broken files in `bronze_test`; must report exactly the planted faults, and a change to a loaded row must be refused (D-093) |
+| Release | `release.publish` | Data-maker's side: only accepted, unchanged parts; input file names, row counts, fingerprints. Never rewritten (D-090) |
+| Verify | `loader.verify_file` | There, same size and fingerprint, readable, right row count, safe column names, all text |
+| Load | `loader.load`, `file_select`, `insert_statement` | One INSERT per table of the files not there yet: all or nothing (D-091) |
+| Record | `Load.flush` | `ingest_batch`, `ingest_error`, `audit.platform_event` written at the end, also after a failure; `pipeline_run` always |
+| Check | `checks.run` | BLOCK: row count, each file once, table shape, audit chain. WARN: rows not OK, repeats, empty required values, broken links (D-092) |
+
+| Problem | What the code does |
+|---|---|
+| Nothing released | `LoadError`: never a success |
+| A released file missing, changed, unreadable, with the wrong row count, unsafe names or non-text columns | Not loaded; recorded; the load is `PARTIAL` or `FAILED` |
+| A column missing or unexpected | Rows kept as `SCHEMA_MISMATCH`; unexpected values in `rescued_data` |
+| A required value empty | Row kept as `MISSING_REQUIRED` |
+| The load stops part way | Running again loads only what is missing; a lost batch record is rebuilt from the table |
+| The same load run again | Adds nothing |
+| Two loads at the same moment | **Not prevented** by the tables: only one run may be started at a time |
+| An empty input file | Verified, nothing to load |
+
+To rehearse on this computer: `python -m aml_platform.bronze.local --data <dataset folder> --out <new folder>`. It runs the loader's SQL in SQLite (`local.py`); it is not Databricks.
+
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)
 Every backticked file and function name was checked to exist, and each step's call order was read in the code. All names exist. These statements were wrong or incomplete and are now fixed:
 1. Section 5 (and Step 1) said a network-expansion limit "marks the evidence incomplete". It does not: only a warning is added; the `complete` flag inside `Expansion` is never read (`ingestion/pipeline.py` uses only `net.warnings`). Also added to Section 7. DECISIONS.md D-004 had the same wrong wording and was corrected on 2026-11-23.

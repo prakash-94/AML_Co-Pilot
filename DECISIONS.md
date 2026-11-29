@@ -1272,7 +1272,111 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: Step B has run, or a size above 6,000 is proposed.
 - Evidence: `docs/platform/NORMAL_DATABRICKS_PLAN.md` section 12, `aml_platform/cloud/__init__.py`, `tests/test_platform_cloud.py`
 
+## D-089 - Bronze adds seven columns with the owner's names, defined in the Bronze code
+- Date: 2026-11-28
+- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- The problem: The owner's Phase 3 list names the columns without the design's leading underscore and adds `ingestion_status`.
+- Options considered:
+1. The design's names (`_batch_id` and so on), no status column - bad: does not meet the owner's list
+2. The owner's names plus the design's `record_hash` and `rescued_data`, defined in `aml_platform/bronze/` - good: meets the list, and the accepted data can still grow / bad: the generated data dictionary keeps the old names
+3. Change `docs/design/model_spec.py` - bad: it is part of the code fingerprint, so the 6,000-customer data could not accept new parts
+- Decision: option 2.
+- Why: It follows the newest instruction without breaking the accepted data.
+- Trade-off we accept: Two places describe Bronze columns; the design document carries a note.
+- Who decided: the owner, on Claude's recommendation. Details by Claude.
+- Revisit when: A new dataset is started, so the model file can be updated.
+- Evidence: `aml_platform/bronze/__init__.py`, `tests/test_platform_bronze.py`
+
+## D-090 - A release list tells Bronze which files passed, so Bronze never reads the answers
+- Date: 2026-11-28
+- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- The problem: The records of which parts passed the checks are in the private area with the answer key.
+- Options considered:
+1. The loader reads the acceptance records - bad: the loading side would need the private area
+2. Load every file in the input area - bad: would load parts that were not accepted
+3. A publishing step on the data-maker's side writes, per accepted part, the input files with row counts and fingerprints; never rewritten - good: no answer facts cross over, row counts can be reconciled, changes show / bad: one more step
+- Decision: option 3.
+- Why: It keeps the sides apart and gives an independent expected count.
+- Trade-off we accept: In this test both steps run in one job under the owner's sign-in; only the code keeps them apart. Access rules are untested.
+- Who decided: the owner, on Claude's recommendation. Details by Claude.
+- Revisit when: Separate software identities are created.
+- Evidence: `aml_platform/bronze/release.py`
+
+## D-091 - Our own loader: one INSERT per table of the released files not there yet
+- Date: 2026-11-28
+- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- The problem: Loading must be repeatable, add new parts only, never duplicate, and record failures.
+- Options considered:
+1. Databricks Auto Loader - good: built in, widely known / bad: streaming checkpoints that cannot be tested on this computer; Free Edition support not verified
+2. `COPY INTO` - good: built in, skips loaded files / bad: its bookkeeping is hidden and the laptop stand-in could only imitate it
+3. Own loader: verify each released file, then one `INSERT` per table of the files not in it; new table `monitoring.ingest_error`; records written once at the end and rebuilt after a stop - good: every step visible and tested / bad: more code of our own
+- Decision: option 3.
+- Why: The owner can follow it, and its failure cases are tested.
+- Trade-off we accept: Two loads at the same moment could load a file twice (the checks would report it, not prevent it). Not the tool interviewers may expect.
+- Who decided: the owner, on Claude's recommendation. Details by Claude.
+- Revisit when: Loads must run on a schedule or at the same time.
+- Evidence: `aml_platform/bronze/loader.py`, `tables.py`
+
+## D-092 - Bronze checks: its own promises block, facts about the arriving data warn
+- Date: 2026-11-28
+- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- The problem: Bronze keeps imperfect rows, but must be exact about what it loaded.
+- Options considered:
+1. Reject rows that fail any check - bad: Bronze must keep original records
+2. BLOCK for row counts, each file loaded once, table shape and the audit chain; WARN for rows not OK, repeats, empty required values and broken links; readable rows are never dropped - good: clear roles / bad: Silver must act on the warnings
+- Decision: option 2.
+- Why: It matches the difference between Bronze and Silver.
+- Trade-off we accept: The step B pass mark also requires zero warnings, because this input is known to be clean.
+- Who decided: the owner, on Claude's recommendation. Details by Claude.
+- Revisit when: Silver is designed.
+- Evidence: `aml_platform/bronze/checks.py`
+
+## D-093 - A practice area with broken files proves the checks can fail where they run
+- Date: 2026-11-28
+- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- The problem: The real input is clean, so a blind check would look the same as a working one.
+- Options considered:
+1. Laptop tests only - bad: says nothing about real Databricks
+2. Make the generator produce broken records - bad: changes the data code, so the accepted data could not grow
+3. A separate `bronze_test` schema with small broken files, its own records and audit trail, run before any real load; it also tries to change a loaded practice row, which must be refused
+- Decision: option 3.
+- Why: Real behaviour is shown without touching real data.
+- Trade-off we accept: Extra objects that are kept. The attempted change was not named in the plan; it is the only UPDATE, and only on a practice table.
+- Who decided: the owner, on Claude's recommendation. Details by Claude.
+- Revisit when: The generator makes broken records itself.
+- Evidence: `aml_platform/bronze/practice.py`
+
+## D-094 - Both launchers share one function for starting, judging and recording a run
+- Date: 2026-11-28
+- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- The problem: The Bronze launcher needs the same safety rules as the data test's launcher.
+- Options considered:
+1. Copy the code - bad: two copies of safety rules drift apart
+2. Move the shared part of `cloud/launch.py` into `submit_and_judge`, used by both
+- Decision: option 2.
+- Why: One place to fix a safety rule; the existing launcher tests cover it.
+- Trade-off we accept: A change there affects both launchers.
+- Who decided: the owner, on Claude's recommendation. Details by Claude.
+- Revisit when: A third launcher needs something different.
+- Evidence: `aml_platform/cloud/launch.py`, `aml_platform/bronze/launch.py`
+
 ## Challenge log
+
+### C-046 - The rehearsal and the stand-in found two bugs the plan did not show
+- Date: 2026-11-28
+- Symptom: (a) The first audit event was refused: the design requires `previous_hash`, and the first event had none. (b) On the 6,000-customer copy, loading again counted 4 files as new and the once-only check failed.
+- Cause: (a) The chain had no starting value. (b) Some input files hold no rows, so they leave nothing in a table and looked never loaded.
+- Fix: (a) The first event names a fixed starting value. (b) An empty file is verified but has nothing to load, and the check accepts zero rows for it.
+- Lesson: A stand-in that really runs the SQL and enforces table rules, and a rehearsal on the full-size copy, find what small made-up cases miss.
+- Related: D-091, D-092
+
+### C-047 - A Bronze step that stopped part way could not be finished
+- Date: 2026-11-28
+- Symptom: Found in review, before any run. Run 2, started again after stopping part way, refused: Bronze held more rows than run 1's total. Run 1, started again, loaded the rest but was judged failed, because it had loaded fewer rows than a first run.
+- Cause: Both rules assumed a first, uninterrupted run. The tests stopped and restarted the loader, not the whole step.
+- Fix: The earlier step's own files must be complete; the pass mark is rows already there plus rows loaded. Tests now stop each whole step and run it again.
+- Lesson: Test the restart at the level that will really be restarted. A stop is likely when a shared daily quota can end a run.
+- Related: D-091
 
 ### C-045 - Hint tests fail by chance at small sizes, and two facts also lean for real
 - Date: 2026-11-28
