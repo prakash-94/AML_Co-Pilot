@@ -191,3 +191,34 @@ Three facts still separate guilty from innocent customers a little more than all
 978 tests passed in one full run (11 new); `ruff check .` clean.
 
 **2026-11-28: the owner said to finish through loading into Databricks** ("complete untill loqds to databricks"). Claude replied, before doing it, that this means: save step A here without pushing, then one run that adds part 3, with no retry without asking. It does not start Phase 3 or a larger size.
+
+### Step B result (in Databricks, 2026-11-28)
+One one-time run (`738267602369967`), one try, **succeeded**. Serverless: Python 3.11.10, Spark 4.2.0. Code: commit `b95852a`.
+
+| | normal1 | normal2 | normal3 |
+|---|---|---|---|
+| Waiting to start / running | 225 / 437 s | 155 / 438 s | 225 / 582 s |
+| Rows written, with answer rows | 81,866 | 80,977 | 81,219 |
+| Saves | 28 | 23 | 23 |
+| Writing per group of 250 customers | 6.5 s | 5.8 s | 7.2 s |
+| Spark checks (data questions) | 259.6 s (118) | 277.2 s (121) | 331.9 s (121) |
+| Full checker | 17.3 s | 47.6 s | 86.6 s |
+| Python peak memory | 2,399 MB | 2,430 MB | 2,425 MB |
+| Hint tests outside limits (warnings at this size) | 6 of 36 | 3 of 36 | 3 of 36 |
+
+| Pass mark | Result |
+|---|---|
+| Same data as this computer | **Met:** fingerprint `c25d0cc31645c6f7` |
+| Adding part 3 changes nothing in parts 1 and 2 | **Met:** all 55 files watched unchanged |
+| Required checks pass; the two checkers agree | **Met:** 358 of 358 Spark checks; 402 of 402 rules; 4 of 4 separation; 216 stories; no disagreement |
+| Checks can fail | **Met:** all 6 planted faults counted exactly |
+| No repeats | **Met:** the 402 rules |
+| Answers stay private | **Met**, checked afterwards in the files: 1,095 results under `monitoring`, 0 about the answers; run records count the 240,363 input rows only; no private file in the input area |
+
+**Now in Databricks:** 6,000 customers, 12,000 accounts, 120,000 payments (**1.2% of the target**); 240,363 input rows and 3,699 answer rows, 244,062 in all; three accepted parts.
+
+Old setup, compared read-only before and after: same catalogs, old-app tables, retired-catalog tables and 11 jobs; no active run.
+
+**What the times show, and do not:** running took 582 s against about 437 s before. The full checker went 17, 48, 87 s as parts were added, and Spark checks rose to 332 s. Three runs, one each, do not show how these grow at larger sizes. The run limit is 1,800 s. The peak memory again appeared at the first stage and never rose, so it says nothing about the data's own use. **Compute units used: not measured.**
+
+**2026-11-28: the owner accepted the 1.2% result** ("I accept the 1.2% result. Commit it without pushing. Approve step A for 10,000."). The same message approved step A of the plan for 10,000 customers: measure the warning (hint) tests on separate throwaway datasets on this computer. It does not start a 10,000-customer dataset, a Databricks run or Bronze.

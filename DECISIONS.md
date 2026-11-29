@@ -1258,7 +1258,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-088 - A third part takes the data past 1% of the target
 - Date: 2026-11-28
-- Status: Accepted; step B (one Databricks run) approved on 2026-11-28 ("complete untill loqds to databricks"), result not yet recorded
+- Status: Accepted; step B (one Databricks run) approved on 2026-11-28 ("complete untill loqds to databricks"), ran and passed the same day (docs/platform/NORMAL_DATABRICKS_PLAN.md section 12); accepted by the owner
 - The problem: The owner wants more than 1% of the target before thinking about the next phase. The data in Databricks is 0.8%.
 - Options considered:
 1. Add a third `normal-half` part: 6,000 customers, 120,000 payments (1.2%) - good: keeps the accepted data, one more run / bad: 0.2 points more than asked

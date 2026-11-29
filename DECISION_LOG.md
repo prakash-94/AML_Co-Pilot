@@ -68,6 +68,7 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P2-X | One small query to learn the computing used by the two runs? It uses a little of the daily allowance | Yes |
 | P2-Y | Approve building the third part on this computer (step A, to 1.2%)? | **Approved 2026-11-28:** "Approve step A to reach 1.2%." |
 | P2-Z | Accept step A, and approve the one Databricks run that adds part 3 (step B)? | **Approved 2026-11-28:** "complete untill loqds to databricks" |
+| P3-A | Accept the 1.2% result? | **Done 2026-11-28:** accepted. "I accept the 1.2% result. Commit it without pushing. Approve step A for 10,000." |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |
