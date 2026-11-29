@@ -42,7 +42,7 @@ flowchart TB
 
 What this means: every run **asks three systems about one account**. Nothing scans all customers, and nothing creates alerts.
 
-## 2. Target architecture (data design approved; of this picture the generator and, on a laptop only, the Bronze loader are built)
+## 2. Target architecture (data design approved; of this picture the generator and the Bronze load are built)
 Data design details: [docs/design/PHASE1_DATA_ARCHITECTURE.md](docs/design/PHASE1_DATA_ARCHITECTURE.md). Table links: [ER_DIAGRAMS.md](docs/design/ER_DIAGRAMS.md).
 
 ```mermaid
@@ -152,27 +152,27 @@ flowchart LR
     JOB -->|"summary with timings: a failed or missing result is not a success"| LAUNCH
 ```
 
-Test place for the normal data: catalog `aml_platform_dev3_normal` (three parts, 6,000 customers, 244,062 rows, all accepted). The catalogs of earlier tests (`aml_platform_dev`, `aml_platform_dev2_parts`, `aml_platform_dev2_whole`) exist and are retired: kept, never written (D-073, D-087). The first pilot's monitoring tables still hold facts about the answers. Not in Databricks yet: Bronze (section 2c). Not built: Silver and Gold, and everything else in the target picture above.
+Test place for the normal data: catalog `aml_platform_dev3_normal` (three parts, 6,000 customers, 244,062 rows, all accepted). The catalogs of earlier tests (`aml_platform_dev`, `aml_platform_dev2_parts`, `aml_platform_dev2_whole`) exist and are retired: kept, never written (D-073, D-087). The first pilot's monitoring tables still hold facts about the answers. Bronze was added to the same catalog (section 2c). Not built: Silver and Gold, and everything else in the target picture above.
 
-### 2c. Bronze (Phase 3): built and rehearsed on a laptop, NOT run in Databricks
+### 2c. Bronze (Phase 3): ran in Databricks on 2026-11-29 UTC
 
-Dashed arrows have run only in a stand-in on a laptop.
+All arrows but the dashed one ran in Databricks: 25 tables, 240,363 rows, 327 checks passed. Not yet checked: that every stored value equals its source file.
 
 ```mermaid
 flowchart LR
-    ACC[("accepted-part records: private area")] -.-> PUB["publish: data-maker's side"]
-    LV[("volume landing.files: input files")] -.-> PUB
-    PUB -.-> REL[("volume landing.releases: file names, row counts, fingerprints")]
-    REL -.-> LOAD["loader: verify each file, one INSERT per table of the files not there yet"]
-    LV -.-> LOAD
-    LOAD -.-> BR[("bronze: 25 append-only tables, source values as text plus 7 columns")]
-    LOAD -.->|"a file that fails is not loaded"| ERR[("monitoring.ingest_error")]
-    LOAD -.-> MON[("monitoring: ingest_batch, pipeline_run")]
-    LOAD -.-> AUD[("audit.platform_event: append-only, each event linked to the one before")]
-    BR -.-> CHK["checks: rows, once only, shape, repeats, required values, links, audit chain"]
-    REL -.-> CHK
-    CHK -.-> DQ[("monitoring.data_quality_result")]
-    BAD["practice files, broken on purpose"] -.-> PRAC["the same loader and checks, in schema bronze_test"]
+    ACC[("accepted-part records: private area")] --> PUB["publish: data-maker's side"]
+    LV[("volume landing.files: input files")] --> PUB
+    PUB --> REL[("volume landing.releases: file names, row counts, fingerprints")]
+    REL --> LOAD["loader: verify each file, one INSERT per table of the files not there yet"]
+    LV --> LOAD
+    LOAD --> BR[("bronze: 25 append-only tables, source values as text plus 7 columns")]
+    LOAD -->|"a file that fails is not loaded"| ERR[("monitoring.ingest_error")]
+    LOAD --> MON[("monitoring: ingest_batch, pipeline_run")]
+    LOAD --> AUD[("audit.platform_event: append-only, each event linked to the one before")]
+    BR --> CHK["checks: rows, once only, shape, repeats, required values, links, audit chain"]
+    REL --> CHK
+    CHK --> DQ[("monitoring.data_quality_result")]
+    BAD["practice files, broken on purpose"] --> PRAC["the same loader and checks, in schema bronze_test"]
     BR -.->|"later, not built"| SILVER["Silver"]
 ```
 

@@ -1274,7 +1274,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-089 - Bronze adds seven columns with the owner's names, defined in the Bronze code
 - Date: 2026-11-28
-- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- Status: Accepted (the owner: "Approve step A with your recommendations."); ran and passed in Databricks on 2026-11-29 UTC (docs/platform/PHASE3_BRONZE_PLAN.md section 9)
 - The problem: The owner's Phase 3 list names the columns without the design's leading underscore and adds `ingestion_status`.
 - Options considered:
 1. The design's names (`_batch_id` and so on), no status column - bad: does not meet the owner's list
@@ -1289,7 +1289,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-090 - A release list tells Bronze which files passed, so Bronze never reads the answers
 - Date: 2026-11-28
-- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- Status: Accepted (the owner: "Approve step A with your recommendations."); ran and passed in Databricks on 2026-11-29 UTC (docs/platform/PHASE3_BRONZE_PLAN.md section 9)
 - The problem: The records of which parts passed the checks are in the private area with the answer key.
 - Options considered:
 1. The loader reads the acceptance records - bad: the loading side would need the private area
@@ -1304,7 +1304,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-091 - Our own loader: one INSERT per table of the released files not there yet
 - Date: 2026-11-28
-- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- Status: Accepted (the owner: "Approve step A with your recommendations."); ran and passed in Databricks on 2026-11-29 UTC (docs/platform/PHASE3_BRONZE_PLAN.md section 9)
 - The problem: Loading must be repeatable, add new parts only, never duplicate, and record failures.
 - Options considered:
 1. Databricks Auto Loader - good: built in, widely known / bad: streaming checkpoints that cannot be tested on this computer; Free Edition support not verified
@@ -1319,7 +1319,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-092 - Bronze checks: its own promises block, facts about the arriving data warn
 - Date: 2026-11-28
-- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- Status: Accepted (the owner: "Approve step A with your recommendations."); ran and passed in Databricks on 2026-11-29 UTC (docs/platform/PHASE3_BRONZE_PLAN.md section 9)
 - The problem: Bronze keeps imperfect rows, but must be exact about what it loaded.
 - Options considered:
 1. Reject rows that fail any check - bad: Bronze must keep original records
@@ -1333,7 +1333,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-093 - A practice area with broken files proves the checks can fail where they run
 - Date: 2026-11-28
-- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- Status: Accepted (the owner: "Approve step A with your recommendations."); ran and passed in Databricks on 2026-11-29 UTC (docs/platform/PHASE3_BRONZE_PLAN.md section 9)
 - The problem: The real input is clean, so a blind check would look the same as a working one.
 - Options considered:
 1. Laptop tests only - bad: says nothing about real Databricks
@@ -1348,7 +1348,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-094 - Both launchers share one function for starting, judging and recording a run
 - Date: 2026-11-28
-- Status: Accepted (the owner: "Approve step A with your recommendations."); built on a laptop, not run in Databricks
+- Status: Accepted (the owner: "Approve step A with your recommendations."); ran and passed in Databricks on 2026-11-29 UTC (docs/platform/PHASE3_BRONZE_PLAN.md section 9)
 - The problem: The Bronze launcher needs the same safety rules as the data test's launcher.
 - Options considered:
 1. Copy the code - bad: two copies of safety rules drift apart

@@ -1,7 +1,9 @@
 """The audit trail: one line per thing that happened, each carrying the fingerprint of the one before.
 
-Changing, removing or reordering a line breaks the chain, which verify() finds. It does not stop
-someone who can rewrite the whole table; the append-only table setting is the other safeguard.
+Changing or reordering a line, or removing one from the middle, breaks the chain, which verify()
+finds. It does NOT find lines removed from the END, and it cannot stop someone who rewrites the
+whole table. The append-only table setting is what refuses removals; whoever may change that setting
+can get round it.
 Details never hold personal data or secrets.
 """
 

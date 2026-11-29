@@ -340,7 +340,7 @@ Each stage writes its time and the program's peak memory to the run's log as it 
 | The run cannot be followed, or the answer to the start request is lost | Recorded as `unknown` or `submitted`; all further runs refused until looked at |
 | The job ends normally but a check failed or no results came back | Recorded as `checks_failed` or `unverified`, exit code 1; all further runs refused |
 
-## 11. Loading into Bronze (BUILT and rehearsed on this computer; NOT run in Databricks)
+## 11. Loading into Bronze (RAN in Databricks 2026-11-29 UTC: 240,363 rows in 25 tables)
 **Bronze** keeps the input as it arrived and records where each row came from. Cleaning is Silver's job (not built).
 
 ```
@@ -372,6 +372,8 @@ step bronze2:  confirm bronze1's rows are there -> release part 3 -> load (only 
 | The same load run again | Adds nothing |
 | Two loads at the same moment | **Not prevented** by the tables: only one run may be started at a time |
 | An empty input file | Verified, nothing to load |
+| The latest audit events removed | **Not noticed** by the chain check; the append-only setting is what refuses removal |
+| A stored value differing from its source file | **Not noticed**: no check compares values yet (review finding F1) |
 
 To rehearse on this computer: `python -m aml_platform.bronze.local --data <dataset folder> --out <new folder>`. It runs the loader's SQL in SQLite (`local.py`); it is not Databricks.
 

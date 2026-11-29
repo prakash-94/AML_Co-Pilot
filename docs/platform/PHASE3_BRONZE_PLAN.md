@@ -1,6 +1,6 @@
 # Phase 3 plan: the Bronze layer
 
-**Status: step A accepted and both runs of step B approved on 2026-11-28 ("I accept step A. Commit it without pushing. Approve step B: both runs.").** The owner approved starting Phase 3 the same day. Results of the runs are recorded below once they have run.
+**Status: both Databricks runs ran and passed on 2026-11-29 UTC (section 9); independently reviewed (section 10); waiting for the owner. One important gap: stored values are not compared with the source files.** The owner accepted step A and approved both runs on 2026-11-28.
 
 ## 1. What Bronze is, and how Silver differs
 A **table** is a grid of rows. **Ingest** means load into tables. **Metadata** is information about a row, such as which file it came from.
@@ -118,3 +118,57 @@ The laptop copy holds the same rows in more, smaller files than Databricks does 
 - If a run stops part way, running the same step again finishes it. The start script allows 2 failed runs, then stops; a run that hits the usage quota blocks further runs until looked at.
 
 **2026-11-28: the owner accepted step A and approved both runs of step B** ("I accept step A. Commit it without pushing. Approve step B: both runs."). This does not start Silver or a push.
+
+## 9. Step B result (in Databricks, 2026-11-29 UTC)
+Two one-time serverless runs, one try each, **0 failures**. Python 3.11.10, Spark 4.2.0. Code: commit `5796b97`.
+
+| | bronze1 (run 541279811308571) | bronze2 (run 270163344277154) |
+|---|---|---|
+| Waiting to start / running | 135 s / 444 s | 235 s / 223 s |
+| Rows before / loaded / loaded again | 0 / 160,363 / 0 | 160,363 / 80,000 / 0 |
+| New input files loaded | 45 | 20 |
+| Rows and payments after | 160,363 / 80,000 | **240,363 / 120,000** |
+| Checks run / failed | 327 / 0 | 327 / 0 |
+| Refused files in real data | 0 | 0 |
+| Earlier rows unchanged | (none yet) | yes, 45 earlier batches |
+| Input files unchanged | 65 of 65 | 65 of 65 |
+| Audit events after (chain intact) | 29 | 53 |
+| Objects: creating / loading / checks | 108 s (+30 s practice area) / 99 s / 86 s | 13 s / 70 s / 82 s |
+
+**Practice with broken files, on real Spark and Delta:** exactly the planted faults: 6 files refused for 6 different reasons, 4 rows `OK`, 2 `MISSING_REQUIRED`, 2 `SCHEMA_MISMATCH`, the unexpected value kept in `rescued_data`, the 7 expected failed checks, 0 rows added by loading again, and **a change to a loaded row was refused**.
+
+**Checked afterwards, read-only, without Bronze's own checks (no compute):** the only new schemas are `audit`, `bronze` and `bronze_test`; the other catalogs, old-app tables, retired-catalog tables, 11 jobs, input files, private files and answer tables are as before; the 25 Bronze tables have exactly the planned columns and types, are append-only and have their status rule; the audit table is append-only; the 65 released files, downloaded again, match their row counts and fingerprints and add up to 240,363; the release lists hold no word about the answers; each table's row count (as reported by the run) equals a separate count of the same feed on this computer. **Not checked this way:** the rows inside the Bronze tables, because reading them needs compute.
+
+**Time:** running was much shorter than the estimate (7.4 and 3.7 min against 12 to 18 and 7 to 11). **Compute units used: not measured.**
+
+## 10. Independent review of Phase 3 (after the runs)
+### The requirements
+| Requirement | Verdict |
+|---|---|
+| 1, 2 Inspect; confirm catalog, schema, storage, permissions | Met (section 2). Permissions: ownership only |
+| 3 Create only after checking what exists | Met; nothing replaced |
+| 4 Ingest all approved sources | Met: 25 of 25 feeds, 240,363 rows |
+| 5 Preserve raw values and source information | Source information met. **Raw values: shown on this computer only** (finding F1) |
+| 6 Five metadata columns | Met, plus `record_hash` and `rescued_data` |
+| 7 Track malformed records and failures | Met; shown on real Spark with broken files |
+| 8 Repeatable and incremental | Met: loading again added 0; run 2 added part 3 only |
+| 9 Avoid duplicate ingestion | Met for one load at a time (finding F3) |
+| 10 Metrics and audit | Met, with limits F2 and F4 |
+| Validation: row counts, schema, duplicates, required, failed records, links | All run in Databricks: 327 checks, 0 failed; 49 links, none broken |
+
+### Findings (new probes on this computer)
+| # | Finding | Severity | State |
+|---|---|---|---|
+| F1 | **No check compares stored values with the source files.** Probe: one stored value was changed in the stand-in and no blocking check noticed. In Databricks, counts, shape, status and refusal of changes were shown, but not that every value equals its source | **High** | **Not fixed.** Needs a new blocking check, tests, and a read-only Databricks run the owner has not approved |
+| F2 | Removing the **last** audit events is not noticed (probe: 3 of 5 removed, chain still "intact"); the code's description claimed removal was noticed | Medium | Description corrected. The append-only setting is the protection; recording the latest fingerprint elsewhere would detect it and is not built |
+| F3 | Two loads at the same moment load rows twice (probe: 6 rows instead of 3). The checks report it; nothing prevents it. The start script blocks a second run of its own | Medium | Accepted limit (D-091) |
+| F4 | A run killed outright writes no `pipeline_run` row; only its `LOAD_STARTED` audit event and, on the next load, rebuilt batch records | Low | Documented |
+| F5 | Every load re-fingerprints every released file and reads every Bronze table's state; this grows with all data, not only new data | Low now, matters toward 10 million | Documented; not measured at larger sizes |
+| F6 | Nothing shows that other identities are kept out of the raw personal data or the answers; the load runs as the owner | Open from Phase 1 | Needs identities and grants, not approved |
+| F7 | `data_quality_result` holds the checks of each step's first load only | Low | Documented |
+
+Probe that passed: 14 kinds of unusual values (blank, "NULL" as text, quotes, line breaks, other alphabets, emoji, 20,000 letters, text that looks like SQL) were stored exactly, **in the stand-in**.
+
+**Verdict:** Bronze works and its load is shown in Databricks. It should not be called complete on "raw values are preserved" until F1 is closed. Silver is not started.
+
+**The owner accepted the run results and asked for the missing value check on this computer only** ("Accept the Bronze run results. Commit them without pushing. Add the missing value check on my computer only"). Phase 3 is not yet accepted as complete, finding F1 stays open until the check has run in Databricks, and Silver is not started.
