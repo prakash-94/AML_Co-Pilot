@@ -1274,6 +1274,14 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## Challenge log
 
+### C-045 - Hint tests fail by chance at small sizes, and two facts also lean for real
+- Date: 2026-11-28
+- Symptom: With 6,000 customers three hint tests were outside their limits, and from 10,000 such a test stops acceptance.
+- Cause: Mostly the few laundering customers (facts with no lean were outside 7 of 40 times at 4,000). KYC rating (0.562) and company volume (0.451) also lean for real, inside the limits, because of which customers some patterns need.
+- Fix: None. Measured on 40 throwaway datasets; the owner chose to change nothing now (2026-11-28). The test rule is still open and matters before 10,000 customers.
+- Lesson: One dataset cannot tell a built-in hint from chance; averaging many datasets can.
+- Related: D-085, D-088, docs/platform/NORMAL_DATABRICKS_PLAN.md section 13
+
 ### C-044 - The normal data sometimes could not be built, and single tests hid how often
 - Date: 2026-11-27
 - Symptom: "not enough eligible customers" for the shell company or trade pattern. With 4,000-customer parts, 10 of 10 single parts built, but 3 of 10 two-part runs failed.

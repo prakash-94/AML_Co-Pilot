@@ -222,3 +222,29 @@ Old setup, compared read-only before and after: same catalogs, old-app tables, r
 **What the times show, and do not:** running took 582 s against about 437 s before. The full checker went 17, 48, 87 s as parts were added, and Spark checks rose to 332 s. Three runs, one each, do not show how these grow at larger sizes. The run limit is 1,800 s. The peak memory again appeared at the first stage and never rose, so it says nothing about the data's own use. **Compute units used: not measured.**
 
 **2026-11-28: the owner accepted the 1.2% result** ("I accept the 1.2% result. Commit it without pushing. Approve step A for 10,000."). The same message approved step A of the plan for 10,000 customers: measure the warning (hint) tests on separate throwaway datasets on this computer. It does not start a 10,000-customer dataset, a Databricks run or Bronze.
+
+## 13. Toward 10,000 customers, step A: what causes the warnings (2026-11-28)
+**Method:** 40 separate throwaway datasets on a laptop (seeds 801-840), each made like the saved data: two `normal-half` parts, 4,000 customers. Only the hint tests were run. Each dataset was removed after measuring. No project code or saved data changed, and Databricks was not used.
+
+| Fact | Saved 6,000 | Average of 40 (+/- 95%) | Times outside, of 40 | Where the lean comes from |
+|---|---|---|---|---|
+| Birth date | 0.637 | 0.521 (0.019) | 3 | A very small lean, mostly money mules (0.55). The saved reading is mostly chance |
+| KYC risk rating | 0.609 | 0.562 (0.009) | 4 | **Real**, inside limits: the cash-business pattern (rank 0.95), sanctions (0.74), shell companies (0.71), hawala (0.62). The KYC rule rates cash businesses and some countries higher |
+| Monthly volume, companies | 0.372 | 0.451 (0.025) | 11 | **Real**, inside limits: shell company stories (rank 0.23). The other patterns together lean slightly the other way |
+
+(Allowed: 0.40 to 0.60. "Rank" is where a pattern's laundering customers sit on that fact; 0.5 is typical.)
+
+- No average of any single-fact test was outside the limits, and no yes/no rule was outside in any of the 40.
+- **Chance alone often trips a test at this size:** declared income and individuals' monthly volume average 0.499 and 0.496, yet each was outside 7 of 40 times. Only 15 of the 40 datasets had no test outside.
+- **Rough estimates, not measurements** (scores treated as bell-shaped, spread shrinking with the square root of the number of laundering stories, facts treated as unrelated): adding 4,000 customers to the saved 6,000 leaves birth date outside with about 34%, KYC rating 19%, company volume 46%; at least one of the three about 71%. A fresh 10,000-customer dataset would have about 2%, 2% and 15%. Only building the real 10,000 shows the real result.
+- **Rough size at which a single dataset's chance of a false failure falls to about 1% for each of these facts:** about 12,000 to 13,000 customers for birth date and KYC rating, and about 50,000 for company volume.
+
+### The share of suspicious activity
+A `normal-half` part holds the same 72 planted stories as a 4,000-customer `normal` part, so its suspicious share is twice as high (noted in `generator/config.py`). Measured: customers in a laundering story are **0.40%** in the one-part `normal` data and **0.83%** in the saved 6,000. The share for larger data is still undecided and must be decided before millions of payments are made.
+
+### Choices (for the owner)
+1. **Change nothing now; go on to Bronze.** The tests only block from 10,000 customers.
+2. **Before growing: let these tests block only from about 50,000 customers**, warn below that, and keep the limits. A change to the test only, so the data can be kept. Weaker between 10,000 and 50,000: a hint there would warn, not stop; measuring many datasets again after any change to the data-making code would be the guard.
+3. **Change how data is made** so shell companies and risk ratings lean less. The saved data could not be added to; a new dataset would be needed.
+
+**2026-11-28: the owner accepted step A and chose to change nothing now** ("I accept step A. Commit it without pushing. Change nothing now."). The tests, their limits and the data stay as they are; the three choices above stay open. This does not start a 10,000-customer dataset, a Databricks run or Bronze.
