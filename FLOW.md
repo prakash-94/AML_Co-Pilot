@@ -374,7 +374,7 @@ step verify:   load nothing -> show the value comparison can fail -> all checks 
 | Two loads at the same moment | **Not prevented** by the tables: only one run may be started at a time |
 | An empty input file | Verified, nothing to load |
 | The latest audit events removed | **Not noticed** by the chain check; the append-only setting is what refuses removal |
-| A stored value differing from its source file | `values_match_source` fails (D-095). Built and tested on this computer; **not yet run in Databricks** |
+| A stored value differing from its source file | `values_match_source` fails (D-095). Ran in Databricks 2026-11-29 UTC: all 240,363 rows matched |
 
 To rehearse on this computer: `python -m aml_platform.bronze.local --data <dataset folder> --out <new folder>`. It runs the loader's SQL in SQLite (`local.py`); it is not Databricks.
 

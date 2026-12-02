@@ -1,6 +1,6 @@
 # Phase 3 plan: the Bronze layer
 
-**Status: both Databricks runs ran and passed on 2026-11-29 UTC (section 9); independently reviewed (section 10); waiting for the owner. One important gap: stored values are not compared with the source files.** The owner accepted step A and approved both runs on 2026-11-28.
+**Status: Bronze ran in Databricks, was independently reviewed, and the value check passed there on 2026-11-29 UTC (section 12), which closes finding F1. **The owner accepted Phase 3 on 2026-12-01** (findings F2 to F7 stay open). Silver is Phase 4: see docs/platform/PHASE4_SILVER_PLAN.md.** The owner accepted step A and approved both runs of step B on 2026-11-28.
 
 ## 1. What Bronze is, and how Silver differs
 A **table** is a grid of rows. **Ingest** means load into tables. **Metadata** is information about a row, such as which file it came from.
@@ -159,7 +159,7 @@ Two one-time serverless runs, one try each, **0 failures**. Python 3.11.10, Spar
 ### Findings (new probes on this computer)
 | # | Finding | Severity | State |
 |---|---|---|---|
-| F1 | **No check compares stored values with the source files.** Probe: one stored value was changed in the stand-in and no blocking check noticed. In Databricks, counts, shape, status and refusal of changes were shown, but not that every value equals its source | **High** | **Not fixed.** Needs a new blocking check, tests, and a read-only Databricks run the owner has not approved |
+| F1 (**closed, section 12**) | **No check compares stored values with the source files.** Probe: one stored value was changed in the stand-in and no blocking check noticed. In Databricks, counts, shape, status and refusal of changes were shown, but not that every value equals its source | **High** | **Not fixed.** Needs a new blocking check, tests, and a read-only Databricks run the owner has not approved |
 | F2 | Removing the **last** audit events is not noticed (probe: 3 of 5 removed, chain still "intact"); the code's description claimed removal was noticed | Medium | Description corrected. The append-only setting is the protection; recording the latest fingerprint elsewhere would detect it and is not built |
 | F3 | Two loads at the same moment load rows twice (probe: 6 rows instead of 3). The checks report it; nothing prevents it. The start script blocks a second run of its own | Medium | Accepted limit (D-091) |
 | F4 | A run killed outright writes no `pipeline_run` row; only its `LOAD_STARTED` audit event and, on the next load, rebuilt batch records | Low | Documented |
@@ -192,3 +192,21 @@ One full run before this had 1 failure (a new function without a description, a 
 **Not proven:** the comparison's SQL has not run on real Spark. How long `verify` takes there is not measured; the stand-in's times say nothing about it. Until `verify` has run and passed in Databricks, **F1 stays open** for the real data.
 
 **2026-11-29: the owner accepted the value check and approved one `verify` run** ("I accept the value check. Commit it without pushing. Approve one verify run."). This does not start Silver or another run.
+
+## 12. The verify run (in Databricks, 2026-11-29 UTC): finding F1 closed
+One one-time serverless run (398829467565427), one try, **succeeded**. Python 3.11.10, Spark 4.2.0. Code: commit `f4d2bc2`.
+
+| | Result |
+|---|---|
+| Waiting to start / running | 235 s / 237 s |
+| Proof on made-up rows, on real Spark | exactly the planted differences: 3 missing, 2 extra |
+| **Rows compared with their source files** | **240,363 of 240,363, in 25 tables: no differences** |
+| Checks run / blocking / failed | 352 / 101 / 0 |
+| Rows loaded | none (the step loads nothing) |
+| Bronze rows and input files unchanged | yes (65 earlier batches; 65 input files) |
+| Records added | its check results, one `pipeline_run`, one audit event (54 events, chain intact) |
+| Stage times | checks 164 s, snapshots 20 s, input fingerprints 10 s, records 9 s, proof 2 s |
+
+Compared read-only before and after (no compute): catalogs, old-app tables, retired-catalog tables, 11 jobs, schemas, input files, private files, answer tables and the Bronze and practice tables' listing are unchanged. **Compute units used: not measured.**
+
+**What this shows:** at the time of the run, every source column value, kept-aside value and source-file name stored in Bronze matched the released input files, as whole rows with repeats counted. **What it does not show:** that later loads will match (the loading steps now run the same check), or anything about the metadata columns `batch_id`, `source_system`, `ingestion_timestamp` and `record_hash`, which the sources do not have. The other open findings (F2 to F7) are unchanged.

@@ -1362,7 +1362,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-095 - Bronze compares every stored row with its source file, and can check without loading
 - Date: 2026-11-29
-- Status: Accepted; built and tested on a laptop; one `verify` run approved on 2026-11-29, result not yet recorded
+- Status: Accepted; built and tested on a laptop; the one approved `verify` run passed on 2026-11-29 UTC: 240,363 rows compared, no differences (docs/platform/PHASE3_BRONZE_PLAN.md section 12)
 - The problem: The Phase 3 review found that checks covered counts and shape only: a changed stored value went unnoticed, although keeping raw values is a requirement.
 - Options considered:
 1. Compare the stored `record_hash` with a hash computed again from the files - good: one column / bad: repeats the loader's own formula, so a wrong formula would agree with itself, and it does not show that the stored columns match
