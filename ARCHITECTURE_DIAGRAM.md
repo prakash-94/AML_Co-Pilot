@@ -183,7 +183,7 @@ The loader and checks never read the answer key (D-090). The practice runs first
 
 ### 2d. Silver (Phase 4): ran in Databricks on 2026-12-03 UTC
 
-Approved on 2026-12-01; ran in Databricks on 2026-12-03 (run 621145220350437, after one failed run): 240,363 Bronze rows became 249,387 Silver rows in 27 tables, none rejected, 388 checks passed, Bronze unchanged, and the practice caught every planted fault. The same numbers as the rehearsal on this computer. The dashed arrow to Gold is not started and needs its own approval. The secret key box is something the owner creates; the code only reads it and never prints it.
+Approved on 2026-12-01; ran in Databricks on 2026-12-03 (run 621145220350437, after one failed run): 240,363 Bronze rows became 249,387 Silver rows in 27 tables, none rejected, 388 checks passed, Bronze unchanged, and the practice caught every planted fault. The same numbers as the rehearsal on this computer. The `verify` step then compared every Silver value with its Bronze text: 249,387 rows, no differences (D-104). The dashed arrow to Gold is not started and needs its own approval. The secret key box is something the owner creates; the code only reads it and never prints it.
 
 ```mermaid
 flowchart LR
@@ -194,6 +194,7 @@ flowchart LR
     SIL --> CHK["checks: every row accounted for, traces to Bronze, keys, links, rules, no raw personal data"]
     RES --> CHK
     BR -->|"every Bronze row must be in Silver or in the quarantine"| CHK
+    BR -->|"verify step: every value compared"| CHK
     CHK --> DQ[("monitoring.data_quality_result")]
     BUILD --> AUD[("audit.platform_event: its own chain, silver_build")]
     PRAC["practice rows, broken on purpose"] --> PRACB["the same build and checks, in schema silver_test"]

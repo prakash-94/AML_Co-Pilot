@@ -80,7 +80,9 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P4-B | Where does the secret key for personal-data tokens live? | **Decided 2026-12-01:** a Databricks secret. **Created 2026-12-01** (scope `aml_platform`, key `token_key`) by a one-off program after the owner's "Yes, create the secret for me"; the value was never shown to anyone. Whether a job can read it: not yet shown |
 | P4-C | Approve the one Databricks run (`silver`)? | **Approved 2026-12-02:** "run in databricks and once done let me know". It **failed** 2026-12-03 (workers lacked our code, C-052) |
 | P4-D | Approve a second `silver` run with the fix? | **Approved 2026-12-03:** "Approve one more Silver run." **It succeeded:** 249,387 Silver rows, 0 rejected, 388 checks, 0 failed |
-| P4-E | Accept Phase 4 (Silver)? | **Accepted 2026-12-03:** "Accept Phase 4. Commit and push it to production-hardening." Open: no check compares every Silver value with its Bronze text |
+| P4-E | Accept Phase 4 (Silver)? | **Accepted 2026-12-03:** "Accept Phase 4. Commit and push it to production-hardening." The value comparison it left open was closed the same day (P4-F) |
+| P4-F | Add a check comparing every Silver value with its Bronze text, and run it? | **Done 2026-12-03:** approved, built, and the Databricks run passed: 249,387 rows compared, no differences |
+| P4-G | Accept the value check? | **Accepted 2026-12-03:** "Accept the value check. Commit and push it to production-hardening." |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |

@@ -3,6 +3,7 @@
     python -m aml_platform.silver.launch show
         prints what would be uploaded and started. Uses no network and reads no secret.
     python -m aml_platform.silver.launch run --step silver --yes-use-databricks
+    python -m aml_platform.silver.launch run --step verify --yes-use-databricks
 
 The safety rules are those of the data test's launcher (aml_platform/cloud/launch.py), whose code it
 uses: nothing happens without --yes-use-databricks; the run is a one-time serverless run with
@@ -42,6 +43,9 @@ def check_allowed(runs: list[dict], step: str, bronze_runs: list[dict]) -> None:
         raise shared.LaunchError(f"the '{step}' step already succeeded. Nothing to do.")
     if not any(r["step"] == "verify" and r["outcome"] == "succeeded" for r in bronze_runs):
         raise shared.LaunchError("the Bronze layer has not passed its check run, so there is nothing to build from.")
+    needed = STEPS[step].get("after")
+    if needed and not any(r["step"] == needed and r["outcome"] == "succeeded" for r in runs):
+        raise shared.LaunchError(f"run the '{needed}' step successfully before '{step}'.")
 
 
 def secret_exists(client, scope: str, key: str) -> None:
@@ -82,6 +86,8 @@ def problems(step: str, summary: dict, final: bool = True) -> list[str]:
     code's own, not the job's. The real input is known to be clean: nothing may be rejected or repeat.
     """
     wanted = STEPS[step]
+    if step == "verify":
+        return _verification_problems(wanted, summary)
     found = summary.get("checks") or {}
     first = summary.get("build_totals") or {}
     again = summary.get("build_again_totals") or {}
@@ -116,11 +122,37 @@ def problems(step: str, summary: dict, final: bool = True) -> list[str]:
     return [reason for reason, ok in passed.items() if not ok]
 
 
+def _verification_problems(wanted: dict, summary: dict) -> list[str]:
+    """The pass marks of the check-only step. A missing result counts as a failed one (D-006)."""
+    found = summary.get("checks") or {}
+    passed = {
+        "the check did not succeed": summary.get("status") == "SUCCEEDED",
+        "the comparison did not count exactly the planted differences": summary.get("proof_ok") is True,
+        "the comparison raised a false alarm on the practice rows, or looked at none": bool(
+            summary.get("practice_rows_compared")
+        )
+        and summary.get("practice_differences") == [],
+        "not every Silver row was compared": summary.get("rows_compared") == wanted["silver_rows"]
+        and summary.get("silver_rows") == wanted["silver_rows"],
+        "not every Silver table was compared": summary.get("tables") == wanted["tables"],
+        "some values differ from Bronze": bool(summary.get("value_rules")) and summary.get("differences") == [],
+        "the other checks did not all pass": bool(found.get("run")) and found.get("failed") == [],
+        "Bronze or Silver rows changed during the check or were not looked at": summary.get(
+            "bronze_rows_unchanged"
+        )
+        is True
+        and summary.get("silver_rows_unchanged") is True,
+        "no audit trail was written": bool(summary.get("audit_events")),
+    }
+    return [reason for reason, ok in passed.items() if not ok]
+
+
 def start(client, step: str, version: str, mode: str, record: Path, bronze_record: Path, sleep=time.sleep) -> int:
     """Checks, uploads, starts one run, waits and reports. Output: 0 only when the run and its checks succeeded."""
     runs = shared.read_record(record)
     check_allowed(runs, step, shared.read_record(bronze_record))
-    secret_exists(client, SECRET_SCOPE, SECRET_KEY)
+    if step == "silver":  # the check-only step needs no secret
+        secret_exists(client, SECRET_SCOPE, SECRET_KEY)
     user = shared.call(client, "GET", "/api/2.0/preview/scim/v2/Me")["userName"]
     place = f"/Users/{user}/{FOLDER}/{shared.upload_fingerprint()}"
     shared.say(f"uploaded {shared.upload(client, place)} files to a folder used only by these runs")

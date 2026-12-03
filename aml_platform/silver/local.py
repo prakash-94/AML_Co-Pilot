@@ -74,6 +74,7 @@ class SilverSpark(LocalSpark):
         self.udf, self.conf = Functions(self), Settings()
         self.db.create_function("to_date", 1, self._to_date, deterministic=True)
         self.db.create_function("date_add", 2, self._date_add, deterministic=True)
+        self.db.create_function("try_to_timestamp", 1, self._try_to_timestamp, deterministic=True)
 
     @staticmethod
     def _to_date(value):
@@ -81,11 +82,26 @@ class SilverSpark(LocalSpark):
         return None if value is None else str(value)[:10]
 
     @staticmethod
+    def _try_to_timestamp(value):
+        """Stands in for Spark's try_to_timestamp in a UTC session: text to a UTC time, or nothing."""
+        if value is None:
+            return None
+        try:
+            moment = datetime.fromisoformat(str(value))
+        except ValueError:
+            return None
+        return plain(moment if moment.tzinfo else moment.replace(tzinfo=UTC))
+
+    @staticmethod
     def _date_add(day, days):
         """Stands in for Spark's date_add."""
         if day is None:
             return None
         return (date.fromisoformat(str(day)) + timedelta(days=int(days))).isoformat()
+
+    def _translate(self, statement: str) -> str:
+        """Output: the statement as SQLite understands it. SQLite's CAST never fails, so try_cast is CAST."""
+        return super()._translate(statement).replace("try_cast(", "CAST(")
 
     def _answer(self, statement: str) -> list[dict]:
         """Input: one statement. Output: its rows. Knows temporary views in addition to Bronze's set."""
@@ -99,7 +115,8 @@ class SilverSpark(LocalSpark):
 def rehearse(data: Path, out: Path) -> dict:
     """Runs Bronze and Silver in the stand-in on a copy of a dataset, in the order of a real build.
 
-    Bronze step 1, Silver, Bronze step 2, Silver again (adds only the new rows), then Bronze's check.
+    Bronze step 1, Silver, Bronze step 2, Silver again (adds only the new rows), Bronze's check, then
+    Silver's value check.
     Output: step -> summary.
     """
     from aml_platform.bronze import job as bronze_job
@@ -119,11 +136,12 @@ def rehearse(data: Path, out: Path) -> dict:
         ("bronze2", bronze_job, bronze_launch),
         ("silver_b", silver_job, silver_launch),
         ("verify", bronze_job, bronze_launch),
+        ("silver_verify", silver_job, silver_launch),
     ]
     for name, job, launch in plan:
-        step = name.split("_")[0] if name.startswith("silver") else name
+        step = "verify" if name == "silver_verify" else "silver" if name.startswith("silver") else name
         arguments = ["--step", step, "--volumes-root", str(volumes), "--code-version", "rehearsal"]
-        if step == "silver":
+        if job is silver_job:
             summary = job.main(arguments, spark=session, key=key)
             done[name] = {**summary, "problems": launch.problems(step, summary, final=name == "silver_b")}
         else:

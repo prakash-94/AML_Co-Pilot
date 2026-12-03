@@ -38,6 +38,8 @@ RUN_PREFIX = "SLV_"
 # The real input is known to be clean: nothing is rejected and nothing repeats. Customers and
 # counterparties are each stored twice (an open and a restricted table), hence the extra rows.
 STEPS = {
+    # Checks only: every Silver value against its Bronze text, and all other checks. Loads nothing (D-104).
+    "verify": {"silver_rows": 240_363 + 6_000 + 3_024, "tables": 27, "after": "silver"},
     "silver": {
         "bronze_rows": 240_363,
         "payments": 120_000,

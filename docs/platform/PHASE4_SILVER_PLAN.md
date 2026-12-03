@@ -148,3 +148,35 @@ Compared read-only afterwards (no compute): old app tables, retired catalogs, jo
 
 **Not shown by this run:** that each Silver value equals what its Bronze text should become (the checks compare accounting, lineage, keys, links, rules and tokens, not every value; the same kind of gap as Bronze finding F1; tests on this computer compare times and dollar amounts); adding Silver part by part in Databricks; two builds at once; compute used.
 
+## 11. The value check (D-104): built and rehearsed on this computer (it ran in Databricks later, section 12)
+Approved on 2026-12-03 ("Add the Silver value check first." and "Approve the value check plan."). It closes the gap in section 10: it compares **every Silver value with its Bronze text**, using only the database's own functions (never Silver's typing or token functions), and needs no secret.
+
+**What it checks (241 value rules on 27 tables):** every Silver row has its Bronze row; text, codes, numbers, dates, yes/no and times equal what the Bronze text should become (times as the same moment in UTC); the worked-out columns (dates, `is_current`, `amount_usd`, `fx_rate_date`, case origin) are worked out again; tokens are empty exactly when the original is, equal originals have equal tokens and different originals different ones. It first shows on made-up values that exactly the planted wrong ones are counted, and raises no false alarm on the practice rows.
+
+**Rehearsal on the 6,000-customer data (stand-in, not Databricks):** all six steps without a problem; **249,387 of 249,387 rows compared, no differences**; 388 other checks, 0 failed; Bronze and Silver rows unchanged. In the stand-in the value comparison took 869 s (its engine goes through exchange rates one by one; this says nothing about Databricks, where it is **not measured**). After the rehearsal one safety change was made (numbers are read with `try_cast`, so a text that is not a number counts as a difference instead of stopping the check); it was re-tested with the tests and the practice rows, not with a second full rehearsal.
+
+**Tests found one thing of mine:** an older test "undid" its change by writing 5 instead of the original amount; the new check caught it on the shared test data. The test now restores the real value.
+
+**Limits:** tokens are not proven to come from the key (the key is never put in a statement); text with tabs or line breaks at its edges would be reported as different (the input has none).
+
+## 12. The value check run in Databricks (2026-12-03 UTC): PASSED; the open gap of section 10 is closed
+One one-time serverless run (290293495594409), one try, approved with "Approve the value check run.", after all 204 Silver tests passed. Python 3.11.10, Spark 4.2.0. Code: commit `6a20c08` with uncommitted changes (marked by the launcher).
+
+| | Result |
+|---|---|
+| Waiting to start / running | 185 s / 284 s |
+| Proof on made-up values, on real Spark | exactly the planted differences in every kind (8 values, 2 token clashes) |
+| Practice rows (values Silver really changed) | 32 compared, no false alarm |
+| **Silver rows compared with their Bronze text** | **249,387 of 249,387 (27 tables, 241 value rules): no differences** |
+| All other checks | 388 run (357 blocking), 0 failed |
+| Rows loaded | none (the step loads nothing) |
+| Bronze and Silver rows unchanged (rows, fingerprints, load times) | yes |
+| Records added | its check results, one `pipeline_run` (`silver_verification`), one audit event (2 in Silver's chain) |
+| Stage times (s) | proof 7, practice 24, snapshots 28, values 54, other checks 141, records 9 |
+
+Compared read-only afterwards (no compute): old app tables, retired catalogs, jobs, schemas, input and private files, answer tables, Bronze and secret scopes unchanged. Some `silver`, `silver_restricted` and `silver_test` tables show a newer "updated" time (about 06:17 UTC): Databricks' own automatic statistics (`PREDICTIVE_ANALYZE` in the table properties) wrote them; each table's last data write is still from the build run (about 03:35 UTC). **Compute units used: not measured.**
+
+**The owner accepted the value check on 2026-12-03** ("Accept the value check. Commit and push it to production-hardening.").
+
+**What this shows:** at the time of the run, every Silver value that has a source matched what its Bronze text should become, using the database's own functions. **What it does not show:** that tokens were made with the secret key (only that they match one to one and are empty exactly when the original is); the run and load columns Silver adds; later loads (this step is separate from the build).
+

@@ -41,6 +41,7 @@ from aml_platform.silver import (
     rules,
     tables,
     transform,
+    values,
 )
 from aml_platform.silver.local import SilverSpark, plain
 
@@ -792,12 +793,16 @@ def test_a_broken_link_is_found(built):
 def test_a_value_that_breaks_a_design_rule_is_found(built):
     table = SILVER.table("silver.payment_transaction")
     original = one(built.spark, f"SELECT `transaction_id` FROM {table} LIMIT 1")
+    where = f"WHERE `transaction_id` = '{original}'"
+    amount = one(built.spark, f"SELECT `amount` FROM {table} {where}")
     found = failing(
         built,
-        lambda: sqlite(built, f"UPDATE {table} SET `amount` = -5 WHERE `transaction_id` = '{original}'"),
-        lambda: sqlite(built, f"UPDATE {table} SET `amount` = 5 WHERE `transaction_id` = '{original}'"),
+        lambda: sqlite(built, f"UPDATE {table} SET `amount` = -5 {where}"),
+        # put back the real amount: writing any other number would leave the shared data wrong
+        lambda: sqlite(built, f"UPDATE {table} SET `amount` = {amount} {where}"),
     )
     assert any("check:" in f and "payment_transaction" in f for f in found)
+    assert one(built.spark, f"SELECT `amount` FROM {table} {where}") == amount
 
 
 def test_a_repeated_key_is_found(built):
@@ -1195,4 +1200,222 @@ def test_a_unit_with_nothing_new_and_nothing_waiting_asks_few_questions(built):
     assert outcome["bronze_rows_seen"] == 0 and outcome["loaded"] == 0 and outcome["by_rule"] == {}
     assert len([s for s in asked if not s.startswith("CREATE OR REPLACE TEMP VIEW")]) == 2
     assert not any(s.startswith("INSERT") for s in asked)
+
+
+# ── every Silver value against its Bronze text (D-104) ──
+def changed_values(spark, run_sql, table: str, setting: str, where: str) -> list[str]:
+    """Changes one practice Silver value and runs the value check. Output: the rules that failed."""
+    sql_table = PRACTICE.table(table)
+    spark.db.execute(spark._translate(f"UPDATE {sql_table} SET {setting} WHERE {where}"))
+    return sorted(
+        f"{r.table} {r.rule_id}" for r in values.run(run_sql, PRACTICE, practice.FEEDS) if not r.passed
+    )
+
+
+def test_the_value_comparison_counts_exactly_the_planted_differences():
+    proof = values.proof(runner(SilverSpark(shared.ROOT)))
+    assert proof["ok"] is True and proof["found"] == proof["expected"]
+    assert sum(proof["expected"].values()) > 8
+
+
+def test_the_proof_fails_when_the_comparison_cannot_see_differences(monkeypatch):
+    monkeypatch.setattr(values, "differs", lambda wanted, found: "1 = 0")
+    assert values.proof(runner(SilverSpark(shared.ROOT)))["ok"] is False
+
+
+def test_the_proof_fails_when_token_clashes_are_not_counted(monkeypatch):
+    monkeypatch.setattr(values, "mapping_query", lambda pairs: "SELECT 1 AS pairs, 0 AS clashes")
+    assert values.proof(runner(SilverSpark(shared.ROOT)))["ok"] is False
+
+
+def test_the_value_check_raises_no_false_alarm_on_values_silver_really_changed(practiced):
+    results = values.run(practiced[1], PRACTICE, practice.FEEDS)
+    assert checks.failed(results) == [] and values.rows_compared(results) > 20
+
+
+@pytest.mark.parametrize(
+    "table, setting, where, rule",
+    [
+        ("silver.payment_transaction", "`amount` = 999", "`transaction_id` = 'TXN-1'", "value:amount"),
+        ("silver.payment_transaction", "`amount_usd` = 1", "`transaction_id` = 'TXN-1'", "value:amount_usd"),
+        ("silver.payment_transaction", "`fx_rate_date` = '2026-06-11'", "`transaction_id` = 'TXN-3'", "value:fx_rate_date"),
+        ("silver.payment_transaction", "`event_ts` = '2026-06-12 11:00:00'", "`transaction_id` = 'TXN-2'", "value:event_ts"),
+        ("silver.payment_transaction", "`event_date` = '2026-06-12'", "`transaction_id` = 'TXN-13'", "value:event_date"),
+        ("silver.payment_transaction", "`currency_code` = 'GBP'", "`transaction_id` = 'TXN-1'", "value:currency_code"),
+        ("silver.payment_transaction", "`reference_text` = 'added'", "`transaction_id` = 'TXN-1'", "value:reference_text"),
+        ("silver.payment_transaction", "`originator_account_id` = 'ACC-2'", "`transaction_id` = 'TXN-1'", "value:originator_account_id"),
+        ("silver.payment_transaction", "`_record_hash` = 'elsewhere'", "`transaction_id` = 'TXN-1'", "row_has_its_bronze_row"),
+        ("silver.account", "`opened_date` = '2020-01-02'", "`account_id` = 'ACC-1'", "value:opened_date"),
+        ("silver.account", "`account_type` = 'SAVINGS'", "`account_id` = 'ACC-1'", "value:account_type"),
+        ("silver.country", "`country_name` = 'Other'", "`country_code` = 'US'", "value:country_name"),
+        ("silver.fx_rate", "`rate` = 1.26", "`from_currency` = 'GBP' AND `rate_date` = '2026-06-10'", "value:rate"),
+        ("silver.customer", "`address_token` = NULL", "`customer_id` = 'CUS-1'", "empty_matches:address_token"),
+        ("silver_restricted.customer_pii", "`email_token` = NULL", "`customer_id` = 'CUS-1'", "empty_matches:email_token"),
+        ("silver_restricted.customer_pii", "`full_name` = 'Someone Else'", "`customer_id` = 'CUS-1'", "value:full_name"),
+        ("silver_restricted.customer_pii", "`date_of_birth` = '1990-05-06'", "`customer_id` = 'CUS-1'", "value:date_of_birth"),
+    ],
+)
+def test_a_wrong_silver_value_is_found(table, setting, where, rule):
+    spark, run_sql = fresh()
+    assert practice.self_test(spark, run_sql, PRACTICE, "SLV", NOW)["ok"]
+    assert f"{table} {rule}" in changed_values(spark, run_sql, table, setting, where)
+
+
+def test_one_token_standing_for_two_originals_is_found(built):
+    table = SILVER.table("silver_restricted.customer_pii")
+    two = built.run_sql(f"SELECT `customer_id` AS c, `email_token` AS t FROM {table} ORDER BY `customer_id` LIMIT 2")
+    mine, theirs = two[0], two[1]
+    sqlite(built, f"UPDATE {table} SET `email_token` = '{theirs['t']}' WHERE `customer_id` = '{mine['c']}'")
+    try:
+        failed = [r.rule_id for r in values.token_mapping(built.run_sql, SILVER) if not r.passed]
+    finally:
+        sqlite(built, f"UPDATE {table} SET `email_token` = '{mine['t']}' WHERE `customer_id` = '{mine['c']}'")
+    assert failed == ["token_mapping:email"]
+
+
+def test_every_value_of_the_real_shaped_data_matches_its_bronze_text(built):
+    results = values.run(built.run_sql, SILVER)
+    assert checks.failed(results) == []
+    assert values.rows_compared(results) == sum(built.counts().values())
+    assert len({r.table for r in results if r.rule_id == "row_has_its_bronze_row"}) == 27
+
+
+def test_the_value_check_uses_none_of_silvers_own_functions_and_needs_no_key(built):
+    before = len(built.spark.statements)
+    values.run(built.run_sql, SILVER)
+    asked = " ".join(built.spark.statements[before:])
+    assert not re.search(r"silver_(text|code|date|int|bool|ts|ts_naive|token|dec_\d+_\d+)\(", asked)
+    assert KEY not in asked
+
+
+def test_every_column_with_a_source_has_a_value_rule():
+    for unit in contract.units():
+        for part in unit.parts:
+            ruled = {rule.split(":", 1)[1] for rule, _ in values.conditions(unit.feed, part) if ":" in rule}
+            assert ruled == {c.name for c in part.columns}, part.full
+
+
+@pytest.fixture(scope="module")
+def verified(job_run):
+    """The check-only step run on the stand-in that the build step filled."""
+    stack = job_run[0]
+    before = len(stack.spark.statements)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(job, "read_secret", lambda *args: (_ for _ in ()).throw(AssertionError("secret asked")))
+        summary = job.main(["--step", "verify", "--code-version", "abc1234"], spark=stack.spark)
+    wanted = {"silver_rows": summary["silver_rows"], "tables": 27, "after": "silver"}
+    return stack, summary, wanted, stack.spark.statements[before:]
+
+
+def test_the_check_only_step_compares_every_row_and_loads_nothing(verified, monkeypatch):
+    _, summary, wanted, asked = verified
+    monkeypatch.setitem(STEPS, "verify", wanted)
+    assert launch.problems("verify", summary) == []
+    assert summary["status"] == "SUCCEEDED" and summary["differences"] == []
+    assert summary["rows_compared"] == summary["silver_rows"] > 0
+    assert summary["silver_rows_unchanged"] is True and summary["bronze_rows_unchanged"] is True
+    written = {re.match(r"INSERT INTO (\S+)", s)[1] for s in asked if s.startswith("INSERT INTO")}
+    assert written == {SILVER.record("data_quality_result"), SILVER.record("pipeline_run"), SILVER.events}
+    assert not any(s.startswith(("UPDATE", "DELETE", "CREATE TABLE")) for s in asked)
+
+
+def test_the_check_only_step_records_itself(verified):
+    stack, summary = verified[0], verified[1]
+    run = stack.run_sql(f"SELECT * FROM {SILVER.record('pipeline_run')} WHERE `run_id` = '{summary['run_id']}'")[0]
+    assert (run["pipeline_name"], run["run_status"], run["rows_out"]) == ("silver_verification", "SUCCEEDED", 0)
+    assert run["rows_in"] == summary["rows_compared"]
+    saved = stack.run_sql(f"SELECT count(*) AS n FROM {SILVER.record('data_quality_result')} WHERE `run_id` = '{summary['run_id']}'")
+    assert int(saved[0]["n"]) == summary["value_rules"] + summary["checks"]["run"]
+
+
+def test_a_changed_value_makes_the_check_only_step_fail(verified, monkeypatch):
+    stack, _, wanted, _ = verified
+    monkeypatch.setitem(STEPS, "verify", wanted)
+    table = SILVER.table("silver.account")
+    first = stack.run_sql(f"SELECT `account_id` AS a, `account_type` AS t FROM {table} LIMIT 1")[0]
+    other = "SAVINGS" if first["t"] != "SAVINGS" else "CHECKING"
+    sqlite(stack, f"UPDATE {table} SET `account_type` = '{other}' WHERE `account_id` = '{first['a']}'")
+    try:
+        summary = job.main(["--step", "verify"], spark=stack.spark)
+    finally:
+        sqlite(stack, f"UPDATE {table} SET `account_type` = '{first['t']}' WHERE `account_id` = '{first['a']}'")
+    assert summary["status"] == "CHECKS_FAILED" and any("value:account_type" in line for line in summary["differences"])
+    assert launch.problems("verify", summary)
+
+
+@pytest.mark.parametrize("broken, status", [("proof", "PROOF_FAILED"), ("run", "PRACTICE_FAILED")])
+def test_the_check_only_step_stops_before_the_real_tables_if_the_comparison_is_not_trustworthy(verified, monkeypatch, broken, status):
+    stack = verified[0]
+    if broken == "proof":
+        monkeypatch.setattr(values, "proof", lambda run_sql: {"ok": False, "found": {}})
+    else:
+        monkeypatch.setattr(values, "run", lambda *args: [checks.Result("silver_test.account", "value:x", 3, 1)])
+    before = len(stack.spark.statements)
+    summary = job.main(["--step", "verify"], spark=stack.spark)
+    assert summary["status"] == status and launch.problems("verify", summary)
+    assert not any(s.startswith("INSERT") for s in stack.spark.statements[before:])
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("status", "CHECKS_FAILED"),
+        ("proof_ok", "missing"),
+        ("practice_rows_compared", 0),
+        ("practice_differences", ["BLOCK x"]),
+        ("practice_differences", "missing"),
+        ("rows_compared", 1),
+        ("silver_rows", 1),
+        ("tables", 26),
+        ("value_rules", 0),
+        ("differences", ["BLOCK silver.account value:account_type: 1 of 3"]),
+        ("differences", "missing"),
+        ("checks", {"run": 388, "failed": ["BLOCK x"]}),
+        ("checks", "missing"),
+        ("bronze_rows_unchanged", False),
+        ("silver_rows_unchanged", "missing"),
+        ("audit_events", 0),
+    ],
+)
+def test_a_bad_or_missing_check_result_is_not_a_success(verified, monkeypatch, key, value):
+    _, summary, wanted, _ = verified
+    monkeypatch.setitem(STEPS, "verify", wanted)
+    changed = dict(summary)
+    if value == "missing":
+        del changed[key]
+    else:
+        changed[key] = value
+    assert launch.problems("verify", changed)
+
+
+def go_verify(tmp_path, client, silver_outcome="succeeded"):
+    shared.save_record(tmp_path / "runs.json", [{"step": "silver", "outcome": silver_outcome}])
+    return launch.main(
+        ["run", "--step", "verify", "--yes-use-databricks"],
+        client_factory=lambda: client,
+        record=tmp_path / "runs.json",
+        bronze_record=bronze_record(tmp_path),
+        sleep=lambda seconds: None,
+    )
+
+
+def test_the_check_only_run_asks_for_no_secret(tmp_path, verified, monkeypatch):
+    monkeypatch.setitem(STEPS, "verify", verified[2])
+    client = FakeDatabricks(log=log_of(verified[1]), secrets=())
+    assert go_verify(tmp_path, client) == 0
+    assert client.count("/secrets/list") == 0 and client.count("/submit") == 1
+    assert [r["outcome"] for r in shared.read_record(tmp_path / "runs.json")] == ["succeeded", "succeeded"]
+
+
+def test_the_check_only_run_waits_for_a_successful_build(tmp_path):
+    client = FakeDatabricks()
+    assert go_verify(tmp_path, client, "failed") == 2
+    assert client.requests == []
+
+
+def test_the_check_only_run_request_names_its_step():
+    body = launch.run_request("/Workspace/x", "verify", "abc", 1, "standard")
+    assert body["tasks"][0]["spark_python_task"]["parameters"][2:4] == ["--step", "verify"]
+    assert body["run_name"] == "aml-platform-verify"
+    assert len(body["idempotency_token"]) <= 64
 

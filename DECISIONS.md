@@ -1469,6 +1469,21 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off we accept: Incremental Silver is not shown in Databricks.
 - Who decided: Claude; the owner keeps the right to approve the run.
 
+## D-104 - Silver compares every value with its Bronze text, without Silver's own functions
+- Date: 2026-12-03
+- Status: Accepted (the owner: "Add the Silver value check first." and "Approve the value check plan."); built, tested and rehearsed on a laptop; ran in Databricks on 2026-12-03 UTC: 249,387 rows compared, no differences (docs/platform/PHASE4_SILVER_PLAN.md section 12)
+- The problem: Silver's checks showed that rows arrive, trace back, link and obey the rules, not that each value is what its Bronze text should become. A column filled from the wrong place would pass.
+- Options considered:
+1. Run Silver's typing functions again and compare - bad: a wrong function would agree with itself
+2. Work out the expected value with the database's own functions (trim, capitals, to_date, try_to_timestamp, CAST to a wide decimal, joins to the rate table) and compare every column of every row - chosen
+3. Compare a sample - bad: one wrong payment could be missed
+- Tokens: recreating them would put the secret key inside a statement, where it could be logged. Option chosen: they are empty exactly when the original is, equal originals give equal tokens and different originals different tokens, across every table using the same field.
+- Decision: option 2, as blocking checks, plus a `verify` step that loads nothing: it first shows on made-up values that exactly the planted wrong ones are counted, then that the practice rows (which Silver really changed) raise no false alarm, then compares the real tables and runs every other check. It needs no secret.
+- Why: In this subject one wrong amount matters.
+- Trade-off we accept: Tokens are not proven to come from the key. Text with tabs or line breaks at its edges would be reported as different (the input has none). Cost grows with all the data. The rate used to recompute dollar amounts is read from `silver.fx_rate`, whose own values are compared with Bronze in the same run.
+- Who decided: the owner. Details by Claude.
+- Evidence: `aml_platform/silver/values.py`, `job.py` (`verify_step`), `launch.py`, `tests/test_platform_silver.py`
+
 ## Challenge log
 
 ### C-046 - The rehearsal and the stand-in found two bugs the plan did not show

@@ -418,6 +418,13 @@ step silver:   read the token key from the Databricks secret (stop before writin
 | Building again | Adds nothing |
 | Free text (`reference_text`, notes) | **Not masked** in this phase (redaction is Phase 9) |
 
+```
+step verify:   load nothing, no secret -> show the value comparison counts exactly planted wrong values
+               -> no false alarm on the practice rows -> every Silver value against its Bronze text
+               -> every other check -> record (stop at the first step that is not trustworthy)
+```
+The value comparison (`values.run`, D-104) uses only the database's own functions; tokens are checked for matching, never recreated. Ran in Databricks 2026-12-03 UTC: all 249,387 rows matched.
+
 To rehearse on this computer: `python -m aml_platform.silver.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Bronze, Silver, check). It runs the SQL in SQLite; it is not Databricks.
 
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)

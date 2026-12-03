@@ -2,6 +2,8 @@
 
     --step silver   check the token key exists; create the Silver objects; practice on made-up broken
                     rows; build Silver from Bronze; build again (must add nothing); check; record
+    --step verify   load nothing: show the value comparison counts exactly planted differences, then
+                    compare every Silver value with its Bronze text and run all checks (D-104)
 
 It prints one summary between AML_SUMMARY_BEGIN and AML_SUMMARY_END, which the launcher reads. It
 raises on a real error and never calls sys.exit(0), which Databricks reports as a failure. It reads
@@ -42,6 +44,7 @@ from aml_platform.silver import (
     practice,
     tables,
     transform,
+    values,
 )
 
 DATASET = "normal"
@@ -148,7 +151,10 @@ def real_examples(run_sql, places: Places) -> list[dict]:
     return pairs
 
 
-def record_run(spark, run_sql, places: Places, run_id: str, args, began: str, status: str, rows_in: int, rows_out: int) -> None:
+def record_run(
+    spark, run_sql, places: Places, run_id: str, args, began: str, status: str, rows_in: int, rows_out: int,
+    pipeline: str = "silver_build", event: str = "SILVER_BUILT",
+) -> None:
     """Adds this run's pipeline_run line and its audit event. Used on success and on failure."""
     tables.record(
         spark,
@@ -158,7 +164,7 @@ def record_run(spark, run_sql, places: Places, run_id: str, args, began: str, st
         [
             {
                 "run_id": run_id,
-                "pipeline_name": "silver_build",
+                "pipeline_name": pipeline,
                 "layer": "SILVER",
                 "code_version": args.code_version,
                 "config_hash": "silver",
@@ -174,7 +180,7 @@ def record_run(spark, run_sql, places: Places, run_id: str, args, began: str, st
         spark,
         run_sql,
         places,
-        [("SILVER_BUILT", {"run_id": run_id, "status": status, "rows_out": rows_out})],
+        [(event, {"run_id": run_id, "status": status, "rows_in": rows_in, "rows_out": rows_out})],
         STREAM,
         ACTOR,
     )
@@ -193,11 +199,86 @@ def totals(built: dict) -> dict:
     return {**sums, "rejected_by_rule": rules}
 
 
+def silver_fingerprint(run_sql, places: Places) -> dict[str, tuple]:
+    """Output: Silver table -> (rows, lowest and highest fingerprint, last load time), in one question."""
+    parts = [
+        f"SELECT '{part.full}' AS name, count(*) AS n, min(`_record_hash`) AS low, "
+        f"max(`_record_hash`) AS high, max(`_loaded_at`) AS loaded FROM {places.table(part.full)}"
+        for part in contract.tables()
+    ]
+    return {
+        r["name"]: (int(r["n"]), r["low"], r["high"], str(r["loaded"]))
+        for r in run_sql(" UNION ALL ".join(parts))
+    }
+
+
+def verify_step(spark, args: argparse.Namespace) -> dict:
+    """Checks every Silver value against its Bronze text, and runs all other checks. Loads nothing.
+
+    It adds only its own records: the check results, one pipeline run and one audit event. It needs
+    no secret and sends no function to the workers: only the database's own functions are used.
+    """
+    started, run_sql, watch = time.perf_counter(), cloud_job.sql_runner(spark), cloud_job.Stopwatch()
+    catalog = DATASETS[DATASET]["catalog"]
+    places, test_places = Places(catalog), Places.practice(catalog)
+    summary = {"step": args.step, "python": sys.version.split()[0], "spark": getattr(spark, "version", "?")}
+    spark.conf.set("spark.sql.session.timeZone", TIME_ZONE)
+    objects.ensure_catalog(run_sql, catalog, create=False)
+    proof = watch.time("value_check_proof", lambda: values.proof(run_sql))
+    summary.update(proof_ok=proof["ok"], proof_found=proof["found"])
+    if not proof["ok"]:
+        # A comparison that does not count exactly the planted differences says nothing about real data.
+        summary.update(status="PROOF_FAILED", stage_seconds=watch.seconds)
+        return summary
+    # On the practice rows, where values really were changed by Silver, the check must find nothing.
+    tried = watch.time("practice_values", lambda: values.run(run_sql, test_places, practice.FEEDS))
+    summary.update(practice_rows_compared=values.rows_compared(tried), practice_differences=checks.failed(tried))
+    if checks.failed(tried) or not values.rows_compared(tried):
+        summary.update(status="PRACTICE_FAILED", stage_seconds=watch.seconds)
+        return summary
+    before = watch.time("snapshot", lambda: (bronze_fingerprint(run_sql, places), silver_fingerprint(run_sql, places)))
+    began = audit.now()
+    compared = watch.time("values", lambda: values.run(run_sql, places))
+    others = watch.time("checks", lambda: checks.run(run_sql, places))
+    results = [*compared, *others]
+    failed = checks.failed(results)
+    status = "CHECKS_FAILED" if failed else "SUCCEEDED"
+    run_id = RUN_PREFIX + uuid.uuid4().hex[:16].upper()
+
+    def save() -> None:
+        """Adds the check's own records: the results, one pipeline run and one audit event."""
+        tables.record(spark, run_sql, places, "data_quality_result", checks.as_records(results, run_id))
+        record_run(spark, run_sql, places, run_id, args, began, status, values.rows_compared(compared), 0, "silver_verification", "SILVER_VERIFIED")
+
+    watch.time("record", save)
+    after = watch.time("snapshot", lambda: (bronze_fingerprint(run_sql, places), silver_fingerprint(run_sql, places)))
+    summary.update(
+        status=status,
+        run_id=run_id,
+        rows_compared=values.rows_compared(compared),
+        value_rules=len(compared),
+        differences=checks.failed(compared),
+        tables=len({r.table for r in compared if r.rule_id == "row_has_its_bronze_row"}),
+        silver_rows=sum(facts[0] for facts in after[1].values()),
+        checks={"run": len(others), "blocking": sum(r.severity == "BLOCK" for r in others), "failed": checks.failed(others)},
+        bronze_rows_unchanged=before[0] == after[0],
+        silver_rows_unchanged=before[1] == after[1],
+        audit_events=audit.verify(run_sql, places, STREAM)[0],
+        stage_seconds=watch.seconds,
+        peak_memory_mb=watch.memory,
+        step_seconds=round(time.perf_counter() - started, 1),
+    )
+    return summary
+
+
 def run_step(spark, args: argparse.Namespace, key: str | None = None) -> dict:
     """Runs the step. Output: the summary. Raises when it cannot be completed safely.
 
     The key is given only by tests and the laptop rehearsal; in Databricks it is read from the secret.
+    The check-only step needs none.
     """
+    if args.step == "verify":
+        return verify_step(spark, args)
     started, run_sql, watch = time.perf_counter(), cloud_job.sql_runner(spark), cloud_job.Stopwatch()
     catalog = DATASETS[DATASET]["catalog"]
     summary = {"step": args.step, "python": sys.version.split()[0], "spark": getattr(spark, "version", "?")}
