@@ -1,6 +1,6 @@
 # Phase 4 plan: the Silver layer
 
-**Status: approved by the owner on 2026-12-01 ("I approve Phase 4."). Building on this computer. Nothing has run in Databricks. Gold is not authorized.**
+**Status: Silver RAN in Databricks on 2026-12-03 UTC and passed (section 10), after one failed run (section 9). Independently reviewed on this computer (section 8.6). **The owner accepted Phase 4 on 2026-12-03** ("Accept Phase 4. Commit and push it to production-hardening."), with the missing Silver value check open. Gold is not authorized.**
 
 ## 1. What Silver is
 A **table** is a grid of rows. **Bronze** keeps every value exactly as it arrived (text only). **Silver** decides what we can trust: correct types, one time zone, one currency for totals, no repeated rows, links that point to real rows, personal data hidden, and a **quarantine** for rows we cannot trust. A row is never silently dropped: it is either in a Silver table or in the quarantine, with a reason.
@@ -9,7 +9,7 @@ The Phase 1 design already defines Silver: 25 tables in `silver`, 3 in `silver_r
 
 ## 2. Owner choices made on 2026-12-01
 - Phase 3 is accepted, and is pushed to `production-hardening` (never `main`).
-- The secret key for personal-data tokens lives in a Databricks secret the owner creates. Claude never sees it. Whether Free Edition supports secrets: UNKNOWN. The Databricks run checks first and stops before writing anything if the secret is missing.
+- The secret key for personal-data tokens lives in a Databricks secret. **Created on 2026-12-01** (scope `aml_platform`, key `token_key`): the owner found the command-line steps too hard, said "Yes, create the secret for me", and a one-off program did it with the sign-in already in `.env`. The key is made inside that program with a secure random generator and was never printed, saved or shown to anyone. The free workspace accepted it; that a job can read it is shown only by the Silver run, which checks first and stops before writing anything if the secret cannot be read.
 
 ## 3. Facts found while planning
 - **Checked on the real 6,000-customer data** (read-only scan of all 25 feeds, 240,363 rows): 0 repeated keys, 0 empty required values, 0 empty or space-padded text, one timestamp format only (already UTC, ends in `Z`; 617 payments have no `posted_ts`, which the design allows), 4 currencies (USD 112,317 payments, GBP 2,689, CAD 2,684, EUR 2,310), `fx_rate` has all 720 = 180 days x 4 currencies, 0 broken links (all 49), and a child never points to a parent in a later part.
@@ -24,7 +24,7 @@ The Phase 1 design already defines Silver: 25 tables in `silver`, 3 in `silver_r
 | Schema validation | Bronze columns must match the model's raw columns (Bronze already blocks this). A row whose Bronze `ingestion_status` is not OK is counted and quarantined with a reason |
 | Data type standardization | Text is converted to the model's types; a value that cannot be converted is quarantined (`TYPE_CAST`), never turned into a wrong value |
 | Timestamp and timezone normalization | `Z` or `+hh:mm` accepted and converted to UTC; no zone at all is quarantined (`TIMESTAMP_NO_ZONE`), never guessed; dates come from the UTC value |
-| Currency validation and normalization | Code trimmed and upper-cased, must be 3 letters with a rate; `amount_usd = amount x rate` from the rate of the event day, or the latest earlier day up to 7 days back (`fx_rate_date` records the day used; the 7 is a default the owner can change); no rate: quarantine `NO_FX_RATE` |
+| Currency validation and normalization | Code trimmed and upper-cased, must be 3 letters with a rate; `amount_usd = amount x rate` from the rate of the event day, or the latest earlier day up to 7 days back (`fx_rate_date` records the day used; the 7 is a default the owner can change); no rate: the payment waits (`MISSING_PARENT:fx_rate`) and is looked at again each run, so a rate that arrives later still prices it |
 | Deduplication | Same key and identical content: keep one, count it. Same key but different content: keep none, quarantine all versions (`DUPLICATE_KEY_CONFLICT`), because we cannot know which is right |
 | Missing-value analysis | For every Silver column: how many are empty, against whether the design allows empty. Empty where not allowed: quarantine. Empty where allowed: reported only |
 | Customer-account relationship validation | `account_holder` must point to a real account and customer. An account without a holder, or a customer without an account, is a **warning, not quarantine** (D-063: do not throw evidence away) |
@@ -56,3 +56,95 @@ New code only in `aml_platform/silver/`. Nothing changes in `aml_platform/genera
 
 ## 7. Not in this phase
 Gold, detection and features. Bronze findings F2 to F7, the warning-test rule before 10,000 customers and the memory limit of the full checker stay open.
+
+
+## 8. Result on this computer (2026-12-01 and 2026-12-02): built, tested, rehearsed; NOT run in Databricks
+
+Everything in this section was measured on this computer, in a stand-in that runs the SQL in SQLite. It is not Databricks. **Not measured yet:** the run in Databricks, its speed and its compute use, and whether real Spark and Delta accept every statement.
+
+### 8.1 Tests
+- **1,289 tests passed in one full run (26 min 27 s), none failed; `ruff check .` clean.** The baseline was 1,140, so 149 are new (all in `tests/test_platform_silver.py`). No test was removed.
+- Two Bronze files were touched (an optional audit-chain name; the stand-in stores numbers as numbers); all Bronze tests still pass.
+
+### 8.2 Rehearsal on the 6,000-customer data (Bronze, Silver, Bronze, Silver, check)
+| Step | Bronze rows | Silver rows | Rejected | Repeats | Held back | Checks run (blocking), failed | Bronze changed? |
+|---|---|---|---|---|---|---|---|
+| Silver, parts 1 and 2 loaded | 160,363 | 166,377 | 0 | 0 | 0 | 388 (357), 0 | No |
+| Silver, part 3 added (adds only the 80,000 new payments) | 240,363 | **249,387** | 0 | 0 | 0 | 388 (357), 0 | No |
+| Build again | | adds 0 | | | | | |
+| Final Bronze check | 240,363 compared with their files | | | | | no problems | |
+
+Why 249,387 and not 240,363: customers (6,000) and counterparties (3,024) are each stored twice, an open row and a locked row, so 9,024 more rows (D-096, D-098). In this input nothing is rejected and nothing repeats, because the generated data is clean: that is a true result, not a proof that the rules work (see 8.4).
+
+**Rows by Silver table (27):** payment_transaction 120,000; digital_session 50,753; account_holder 13,207; account 12,000; ip_address 12,000; device 7,860; kyc_profile 7,552; customer 6,000 (+ customer_pii 6,000); counterparty 3,024 (+ counterparty_pii 3,024); alert_history_transaction 1,416; crypto_event 1,173; alert_history 900; crypto_wallet 782; fx_rate 720; shipment 648; business 606; trade_invoice 553; investigation_case_account 397; business_ownership 325; investigation_case_history 300; location 60; watchlist_entry 58; typology_catalog 12; country 9; commodity 8.
+
+**Quality measures:** 388 checks, 357 of them blocking, all passed: every Bronze row is in Silver or in the quarantine; every Silver row traces to its Bronze row (batch, file, fingerprint); keys are unique; every link points at a real row; every CHECK rule of the design holds; no personal token equals a raw value and each has 64 characters; the audit chain is intact; no account lacks a holder and no customer lacks an account. **Missing-value analysis:** no required column is empty in any table; 17 of 27 tables have empty values only in columns the design allows to be empty (for example `payment_transaction`: 87,449 of 120,000 have no `originator_counterparty_id` because most payers are our own accounts; `posted_ts` empty in 617 payments).
+
+### 8.3 Before and after (real rows and the practice's)
+| What | Before (Bronze text) | After (Silver) |
+|---|---|---|
+| A real payment | `event_ts` 2026-04-01T10:59:55Z, `amount` "240.27", currency USD | UTC time 2026-04-01 10:59:55, `event_date` 2026-04-01, amount 240.27 as a decimal, `fx_rate_date` 2026-04-01, `amount_usd` 240.27 |
+| Practice: time with an offset, currency with spaces and small letters | `2026-06-12T12:00:00+02:00`, " usd ", "250.50" | `2026-06-12 10:00:00` UTC, "USD", 250.50, rate of 2026-06-12 |
+| Practice: no rate on the payment's day | GBP, 80.00, on 2026-06-15; rates only for 2026-06-10 | rate of 2026-06-10 used, `fx_rate_date` says so, `amount_usd` 100.00 |
+| Practice: a personal value | e-mail `Pat.Example@example.com` | `email_token` = 64-character keyed fingerprint; the readable e-mail exists nowhere in the open tables |
+(In the stand-in, decimals print without trailing zeros, such as 250.5; in Databricks they are decimals with two places.)
+
+### 8.4 The practice on made-up broken rows (what proves the rules work)
+It runs first and must give exactly the right answer, written down before it runs. It did: 9 good rows loaded, and every planted fault was caught with its own rule and a reason in words: a number "12,50" (TYPE_CAST), a time with no zone (TIMESTAMP_NO_ZONE), amount 0 (CHECK rule), a missing customer country (REQUIRED), a bad date (TYPE_CAST), a business customer with no company (CHECK), a bad currency code (CHECK), a missing counterparty, a missing customer and a missing account (MISSING_PARENT, waiting), a row from Bronze marked not OK (BRONZE_STATUS), **two rows with one key and different values (both quarantined)**, **1 identical repeat (kept once, counted)**, a payment with no rate that never gets one (waiting), a payment whose rate arrives later (loaded, marked FIXED), a payment whose account arrives later (loaded, marked FIXED), a payment that reverses another that comes later in the same load (loaded in a second pass). A further build adds nothing, a changed Silver row is caught by the checks, and the blocking checks pass on the practice's own result.
+
+### 8.5 Every important transformation, in plain words
+| Transformation | What it does and why |
+|---|---|
+| Type standardisation | Every value arrives as text. Dates must be exactly yyyy-mm-dd and real (2026-02-30 is refused); numbers must be plain digits; 'true' or 'false' for yes/no. A value that does not fit is quarantined with its rule, never changed into something else |
+| Money kept exactly | A number with more decimals than the column keeps is refused unless the extra decimals are zeros: rounding would change money silently |
+| Time and time zone | `Z` or `+hh:mm` is accepted and converted to UTC. A time with no zone is quarantined: guessing could move a payment to another day. The date is taken from the UTC time, so 23:30 at -05:00 becomes the next day |
+| Currency | Codes are trimmed and put in capitals. `amount_usd` = amount x the rate of the payment's day, or the latest earlier day within 7 days; `fx_rate_date` records which day was used. No rate: the payment waits and is looked at again each run (D-097, C-050) |
+| Repeats | An identical row that arrives again is kept once and counted. Two rows with the same key but different values are both quarantined, because we cannot know which is right. A later conflicting row is quarantined; the earlier one stays |
+| Links (customer-account, counterparty and others) | A row must point at a real row. A parent that is not there yet means the row waits and is tried again; it is loaded and marked FIXED when the parent arrives. Children of a rejected parent wait too. Account without holder, or customer without account, is a warning, not a rejection |
+| Invalid records | Every CHECK rule of the approved design is a row rule with its own id and reason in words |
+| Personal data | Names, birth dates, street and postal code go only to the locked tables. Open tables hold keyed fingerprints (HMAC-SHA256 with a secret key) so equal values still match. Free text (`reference_text`, notes) is not masked in this phase (design: Phase 9) |
+| Quarantine | `silver_restricted.quarantine_record`: the rule, the reason, the raw row (locked, it may hold personal data) and a status. It is only ever added to |
+| Lineage | Every Silver row keeps its Bronze batch, source file and fingerprint, plus the run and the load time |
+
+### 8.6 Independent review (2026-12-02)
+New probes tried to break Silver: odd text (quotes, SQL, emoji, 5,000 letters), a time that changes the day, a row stopped between its two tables, a later conflicting row, a second copy of a loaded row, and deliberate breaks of the code (a rule removed, a rate window wider, a time guessed, a decimal rounded, a token equal to the raw value, a second table not written). **One real finding, fixed, with tests:** C-050 (a payment with no rate was rejected for good instead of waiting). A second finding I recorded (C-051) turned out to be wrong and is withdrawn. A first run of the practice also showed C-048 (a unit waiting for itself).
+
+### 8.7 What is not proven, and open points
+- **Not run in Databricks.** Not shown there: that Spark and Delta accept every statement; that the Python functions run on Databricks' workers; that a job can read the secret (it was created on 2026-12-01 and is only listed by name); speed and compute use (not measured; on this computer the build took 284 s for the last 80,000 payments, which says nothing about Databricks).
+- Python functions are slower than built-in ones: acceptable for 240,363 rows, to be revisited before 10 million payments.
+- Two builds at the same moment are not prevented (a duplicate key would be caught by the key check). The same limit as Bronze finding F3.
+- Free text is not masked. Bronze findings F2 to F7 stay open.
+- A rate that arrives after a payment was priced from an earlier day does not re-price that payment.
+
+## 9. First Databricks run (2026-12-03 UTC): FAILED
+- One one-time serverless run (220006704288324), approved with "run in databricks and once done let me know". Setup 225 s, execution 419 s.
+- It created the Silver, restricted and practice tables (create 161 s, practice objects 175 s), then the first practice build stopped: the worker computers did not have our code (`No module named 'aml_platform'`, C-052). **No real Silver row was written** (the failure was in the practice, before the real build). The practice's Bronze tables in `silver_test` hold the first made-up rows; a new run skips them.
+- Compared read-only afterwards (no compute, 03:10 UTC): old app tables, retired catalogs, jobs, input files, private files, answer tables, Bronze and Bronze practice tables and secret scopes unchanged. New: schemas `silver` (25 tables), `silver_restricted` (3, including the quarantine) and `silver_test` (38). That the real Silver tables are empty follows from where it stopped; it was not queried.
+- Fix built and tested on this computer; not yet run. A second run needs the owner's approval; after a second failure the launcher refuses to start any more.
+
+## 10. Second Databricks run (2026-12-03 UTC): SUCCEEDED
+One one-time serverless run (621145220350437), approved with "Approve one more Silver run.", after all 155 Silver tests passed on the fixed code. Python 3.11.10, Spark 4.2.0. Code: commit `df8c340` with uncommitted changes (marked as such by the launcher).
+
+| | Databricks | Rehearsal on this computer |
+|---|---|---|
+| Waiting to start / running | 225 s / 960 s (16 min) | |
+| Bronze rows / payments | 240,363 / 120,000 | the same |
+| Silver rows (27 tables) | **249,387** | the same, and every table's count equal |
+| Rejected / repeats / held in quarantine | 0 / 0 / 0 | the same |
+| Building again added | 0 rows | the same |
+| Checks run / blocking / failed | 388 / 357 / **0** | the same |
+| Empty values per column | equal in every table; no required column empty | |
+| Practice on broken rows | exactly the expected answer | the same |
+| Silver rows before this run | 0 (so the failed first run wrote no real row) | |
+| Bronze rows unchanged | yes | |
+
+Stage times (seconds): check the workers 13, create tables 23 (they existed), practice tables 14, practice 348, snapshot 10, **build 267**, build again 86, checks 130, records 6, profile 15; whole step 944. Peak memory of the main program 2,318 MB. **Compute units used: not measured.**
+
+Before and after in Databricks: a practice time `2026-06-12T12:00:00+02:00` with currency " usd " became `2026-06-12 10:00:00` UTC and "USD", amount 250.50; a GBP payment of 80.00 on 2026-06-15 used the rate of 2026-06-10 and became 100.00 USD; a practice e-mail became a 64-character token; a real payment of 240.27 USD kept its value, with its time in UTC.
+
+Compared read-only afterwards (no compute): old app tables, retired catalogs, jobs, schemas, input files, private files, answer tables, Bronze and Bronze practice tables and secret scopes unchanged. Only the Silver, restricted and practice tables changed (rows written).
+
+**Now proven that was open:** real Spark and Delta accept the statements; the typing and token functions run on the workers; the job can read the secret.
+
+**Not shown by this run:** that each Silver value equals what its Bronze text should become (the checks compare accounting, lineage, keys, links, rules and tokens, not every value; the same kind of gap as Bronze finding F1; tests on this computer compare times and dollar amounts); adding Silver part by part in Databricks; two builds at once; compute used.
+

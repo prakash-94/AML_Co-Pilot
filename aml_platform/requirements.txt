@@ -1,2 +1,3 @@
 # What the new platform needs on top of the Python standard library. See D-059.
 pyarrow>=23,<24   # reads and writes the Parquet data files
+cloudpickle>=3,<4  # tests that functions can be sent whole to Databricks workers (C-052)

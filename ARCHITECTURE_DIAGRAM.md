@@ -181,6 +181,27 @@ flowchart LR
 
 The loader and checks never read the answer key (D-090). The practice runs first: if it does not report exactly the planted faults, no real data is loaded (D-093).
 
+### 2d. Silver (Phase 4): ran in Databricks on 2026-12-03 UTC
+
+Approved on 2026-12-01; ran in Databricks on 2026-12-03 (run 621145220350437, after one failed run): 240,363 Bronze rows became 249,387 Silver rows in 27 tables, none rejected, 388 checks passed, Bronze unchanged, and the practice caught every planted fault. The same numbers as the rehearsal on this computer. The dashed arrow to Gold is not started and needs its own approval. The secret key box is something the owner creates; the code only reads it and never prints it.
+
+```mermaid
+flowchart LR
+    BR[("Phase 3 (section 2c): bronze, 25 tables, source values as text")] --> BUILD
+    KEY["token key: a Databricks secret the owner creates"] --> BUILD
+    BUILD["build, parents first: type every value, UTC time, dollar amount, tokens, repeats"] --> SIL[("silver: 25 tables, each row names its Bronze row")]
+    BUILD --> RES[("silver_restricted: names and addresses, and the quarantine with reasons")]
+    SIL --> CHK["checks: every row accounted for, traces to Bronze, keys, links, rules, no raw personal data"]
+    RES --> CHK
+    BR -->|"every Bronze row must be in Silver or in the quarantine"| CHK
+    CHK --> DQ[("monitoring.data_quality_result")]
+    BUILD --> AUD[("audit.platform_event: its own chain, silver_build")]
+    PRAC["practice rows, broken on purpose"] --> PRACB["the same build and checks, in schema silver_test"]
+    SIL -.->|"later, not started"| GOLD["Gold"]
+```
+
+A row is never dropped silently: it is in a Silver table or in the quarantine with a rule and a reason. A row waiting for a parent is looked at again on the next run. The practice runs first: if it does not report exactly the planted faults, the real build does not start (D-100). The build and checks never read the answer key.
+
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |
 |---|---|---|---|

@@ -378,6 +378,48 @@ step verify:   load nothing -> show the value comparison can fail -> all checks 
 
 To rehearse on this computer: `python -m aml_platform.bronze.local --data <dataset folder> --out <new folder>`. It runs the loader's SQL in SQLite (`local.py`); it is not Databricks.
 
+## 12. Building Silver (RAN in Databricks 2026-12-03 UTC: 249,387 rows in 27 tables)
+**Silver** turns Bronze's text into typed, clean, linked rows, hides personal data and quarantines what cannot be trusted. Approved 2026-12-01; the plan is in docs/platform/PHASE4_SILVER_PLAN.md.
+
+```
+step silver:   read the token key from the Databricks secret (stop before writing anything if missing)
+               -> send the typing and token functions whole to the workers, and try two there
+               -> create silver, silver_restricted and silver_test objects
+               -> practice on made-up broken rows (stop if the answer is not exactly right)
+               -> build every unit, parents first -> build again (must add 0)
+               -> checks -> record (results, pipeline run, audit event)
+```
+
+| Step | Where | What and why |
+|---|---|---|
+| Start | `main`, `start` in `aml_platform/silver/launch.py` | Needs `--yes-use-databricks`; shared `submit_and_judge` (D-094); first lists the secret NAMES (never values) and the Bronze check run must have passed |
+| Judge | `problems` | Wanted totals are in `STEPS`; the real input is known to be clean, so any rejected or repeated row is a problem |
+| Key | `job.read_secret`, `transform.make_token` | Keyed fingerprint (HMAC-SHA256); never printed or stored (D-098) |
+| Create | `tables.provision` | Silver tables from the design plus five lineage columns (D-099) |
+| Practice | `practice.self_test` | Made-up broken rows in `silver_test`; must give exactly `practice.expected()`, a third build adds nothing, a changed Silver row is caught (D-100) |
+| Order | `contract.units` | Feeds in parent-first order from the foreign keys; a loop is refused |
+| Type | `transform.typed`, `load.stage_one` | Text to date, number, time in UTC, boolean; a value that does not fit is flagged, never changed (D-097) |
+| Work out | `transform.derived`, `load.stage_two`, `load.exchange_views` | Dates, dollar amount from the day's rate or the latest within 7 days, tokens, repeat detection |
+| Judge a row | `rules.local_rules`, `linked_rules` | First failed rule: Bronze status, type, required, rate, design CHECK rules, conflicting repeat, then links |
+| Write | `load.insert_sql`, `quarantine_sql`, `fixed_sql` | Good rows once each; rejected rows to the restricted quarantine with a reason; waiting rows retried and marked FIXED (D-101) |
+| Check | `checks.run` | BLOCK: every Bronze row in Silver or the quarantine, every Silver row traces to Bronze, keys, links, rules, tokens are not raw values, audit chain. WARN: held rows, repeated unique values, account without holder |
+| Record | `job.record_run` | `pipeline_run`, `data_quality_result` and an audit event on their own chain `silver_build`, also after a failure |
+
+| Problem | What the code does |
+|---|---|
+| The secret is missing | Status `SECRET_MISSING`; nothing is created or written |
+| The practice answer is not exact | `PRACTICE_FAILED`; the real build does not start |
+| A value is not a valid type, or a time has no zone | Row quarantined with its rule and reason; nothing is guessed |
+| No exchange rate for the payment's day or the 7 days before | The payment waits and is looked at again each run; loaded and marked FIXED when a rate arrives |
+| The same row arrives twice | Kept once, counted |
+| Two rows with one key but different values | Both quarantined |
+| A row's parent is not there yet | Quarantined as waiting, looked at again next run, loaded and marked FIXED when the parent arrives |
+| The build stops part way | Running again handles only rows not yet handled; a failed run is recorded as FAILED |
+| Building again | Adds nothing |
+| Free text (`reference_text`, notes) | **Not masked** in this phase (redaction is Phase 9) |
+
+To rehearse on this computer: `python -m aml_platform.silver.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Bronze, Silver, check). It runs the SQL in SQLite; it is not Databricks.
+
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)
 Every backticked file and function name was checked to exist, and each step's call order was read in the code. All names exist. These statements were wrong or incomplete and are now fixed:
 1. Section 5 (and Step 1) said a network-expansion limit "marks the evidence incomplete". It does not: only a warning is added; the `complete` flag inside `Expansion` is never read (`ingestion/pipeline.py` uses only `net.warnings`). Also added to Section 7. DECISIONS.md D-004 had the same wrong wording and was corrected on 2026-11-23.

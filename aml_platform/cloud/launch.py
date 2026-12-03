@@ -221,13 +221,13 @@ def upload(client, folder: str) -> int:
     return len(files_to_upload())
 
 
-def wait(client, run_id: int, sleep) -> dict | None:
+def wait(client, run_id: int, sleep, polls: int | None = None) -> dict | None:
     """Waits for a run to end. Output: its final description, or None when it could not be followed.
 
-    It only reads. It never starts a run again.
+    It only reads. It never starts a run again. polls is how many times to look (default MAX_POLLS).
     """
     errors = 0
-    for _ in range(MAX_POLLS):
+    for _ in range(polls or MAX_POLLS):
         try:
             run = call(client, "GET", "/api/2.1/jobs/runs/get", params={"run_id": run_id})
         except Exception:  # noqa: BLE001 - any read problem: try again a few times, then give up
@@ -354,6 +354,7 @@ def submit_and_judge(
     record: Path,
     judge,
     sleep=time.sleep,
+    polls: int | None = None,
 ) -> int:
     """Starts one prepared run, waits, judges and records it. Shared by every launcher of the platform.
 
@@ -379,7 +380,7 @@ def submit_and_judge(
     entry["run_id"] = run_id
     save_record(record, [*runs, entry])
     say(f"run {run_id} started; waiting (nothing will be retried)")
-    run = wait(client, run_id, sleep)
+    run = wait(client, run_id, sleep, polls)
     outcome, message = outcome_of(run)
     entry["milliseconds"] = (
         {k: run.get(k) for k in ("setup_duration", "execution_duration", "cleanup_duration")}

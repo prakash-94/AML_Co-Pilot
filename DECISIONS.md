@@ -1375,6 +1375,100 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Revisit when: The data is much larger, or `verify` has been measured in Databricks.
 - Evidence: `aml_platform/bronze/checks.py`, `job.py`, `tests/test_platform_bronze.py`, docs/platform/PHASE3_BRONZE_PLAN.md section 11
 
+## D-096 - Silver is built one feed at a time, in four stacked views, parents first
+- Date: 2026-12-01
+- Status: Accepted (the owner approved Phase 4 and the plan); ran and passed in Databricks on 2026-12-03 UTC (docs/platform/PHASE4_SILVER_PLAN.md section 10)
+- The problem: Turn 25 Bronze feeds into the 27 Silver tables of the approved design without losing a row silently.
+- Options considered:
+1. One hand-written statement per table - good: easy to read / bad: 27 statements to keep in step with the design, and a rule could differ between tables
+2. Statements written by code from the design (types, required values, CHECK rules, links), a feed and its Silver tables handled together - good: the design's own CHECK rules are the row rules, one place to change / bad: the generated SQL is harder to read
+3. A Python loop over rows - good: simple to test / bad: cannot reach 10 million payments
+- Decision: option 2. Each feed gets four views (typed rows, worked-out columns and repeat detection, first rule failed that needs only the row, rules that need other tables). Feeds are loaded parents first, the order worked out from the foreign keys (a loop would be refused). Customers and counterparties also fill a restricted table; the two are written together.
+- Why: The design already holds every rule; writing them again would let the two drift apart.
+- Trade-off we accept: The generated SQL is long. A table that points at itself (a payment reversal) needs up to 6 passes.
+- Who decided: the owner approved the phase; the structure is Claude's.
+- Revisit when: A Databricks run shows the statements are too slow or too large.
+- Evidence: `aml_platform/silver/contract.py`, `load.py`, `rules.py`, `tests/test_platform_silver.py`
+
+## D-097 - Time, number, currency and repeat rules
+- Date: 2026-12-01
+- Status: Accepted (plan approved); the 7-day limit is Claude's default and the owner can change it
+- The problem: The request names time zones, currencies, types and repeats, but not the exact rules.
+- Options considered:
+1. Times: guess a zone when missing - bad: a wrong hour silently changes a day. Reject a time with no zone - chosen.
+2. Numbers: round extra decimals - bad: money changes silently. Refuse a number with more decimals than the column keeps unless the extra ones are zeros - chosen.
+3. Exchange rate missing for the payment's day: reject at once / use the latest earlier day within 7 days and record which day was used (`fx_rate_date`) - chosen / use any earlier day - bad: very old rates. No rate in the window: the payment waits (rule `MISSING_PARENT:fx_rate`) and is looked at again on every run, so a rate that arrives in a later part still prices it (review finding, C-050).
+4. Repeats: identical rows are kept once and counted; two rows with the same key but different values are both quarantined (we cannot know which is right); a conflicting row arriving later than the one in Silver is quarantined and the earlier stays.
+- Decision: as chosen above. Country and currency codes are trimmed and put in capitals; other text is only trimmed; a blank is a missing value.
+- Why: A refused value is visible and countable; a changed value is not.
+- Trade-off we accept: Some rows that a person could fix are quarantined. On the real data nothing is quarantined, so none of these paths is exercised there; the practice area exercises them. Why 7 days: UNKNOWN beyond "a short window"; no source says what is right.
+- Who decided: Claude, inside the approved plan. The owner can change it.
+- Revisit when: Real data has missing rates, or the owner names a rule.
+- Evidence: `aml_platform/silver/transform.py`, `load.py`, `rules.py`
+
+## D-098 - Personal data becomes keyed tokens made by one function that runs the same everywhere
+- Date: 2026-12-01
+- Status: Accepted (the owner chose a Databricks secret for the key); built and tested on a laptop. **On 2026-12-01 the secret was created** (scope `aml_platform`, key `token_key`) by a one-off program that Claude ran after the owner said "Yes, create the secret for me": it signs in with the token in `.env`, makes the key with a secure random generator, sends it to Databricks and drops it. The key was never printed, saved or shown to anyone. This proves the free workspace accepts secrets; that a job can READ it is not yet shown.
+- The problem: Open Silver tables must not hold personal values, yet people must still be matchable (same e-mail, same phone, same address).
+- Options considered:
+1. Drop the columns - good: simplest / bad: no matching on shared contacts later
+2. A plain hash - bad: short or guessable values can be found again by trying them
+3. A keyed fingerprint (HMAC-SHA256) of the value with a secret key; the field name is part of what is fingerprinted - chosen
+4. Spark's own functions for typing and tokens instead of Python functions - good: faster at scale / bad: the stand-in and Databricks could disagree, and no key function is built in
+- Decision: option 3, as Python functions registered in the stand-in and in Databricks (the same code, so tests show what Databricks will do). The key is read from the Databricks secret `aml_platform` / `token_key`, which the owner creates; it is never printed, stored or sent. Names, birth dates, street and postal code go only to the restricted schema. The launcher lists secret NAMES, never values.
+- Why: Same value gives the same token, but without the key the value cannot be found again.
+- Trade-off we accept: Python functions are slower than built-in ones, which matters well before 10 million payments; they can be replaced later. Free text (`reference_text`, `summary_text`) is not masked in this phase (design D-047 puts redaction in Phase 9).
+- Who decided: the owner ("Databricks secret you create"). Details by Claude.
+- Revisit when: A run measures the cost, or the secret turns out not to work on Free Edition.
+- Evidence: `aml_platform/silver/transform.py`, `job.py`, `launch.py`
+
+## D-099 - Silver's own columns and audit chain are defined in Silver's code
+- Date: 2026-12-01
+- Status: Accepted
+- The problem: Each Silver row must trace to its Bronze row, and Silver needs its own audit trail.
+- Decision: Five columns are added (`_batch_id`, `_source_file`, `_record_hash`, `_silver_run_id`, `_loaded_at`), defined in `aml_platform/silver/__init__.py`, not in `docs/design/model_spec.py` (editing that file stops Databricks datasets accepting new parts, as for D-089). The design's own lineage list had only two; the extra three let a row name the exact Bronze row. The audit chain gets its own name (`silver_build`) in the same table, using Bronze's audit code with a new optional stream and actor.
+- Trade-off we accept: The Silver tables differ from the design by these columns.
+- Who decided: Claude, inside the approved plan.
+- Evidence: `aml_platform/silver/__init__.py`, `aml_platform/bronze/audit.py`
+
+## D-100 - Silver's rules are proven on made-up broken rows before the real build
+- Date: 2026-12-01
+- Status: Accepted (the plan was approved with the practice area); built and tested on a laptop; not run in Databricks
+- The problem: The real input is clean, so Silver would report 0 rejected and 0 repeated rows and prove nothing about its rules. The owner earlier said yes to broken records "as an option off by default" (DECISION_LOG P2-D), never built.
+- Options considered:
+1. Add broken records to the generator - bad: editing the generator stops Databricks datasets accepting new parts
+2. A practice area of made-up broken Bronze rows in its own schema (`silver_test`), run first - chosen; same idea as D-093
+3. Only unit tests - good: no extra objects / bad: shows nothing in Databricks
+- Decision: option 2. The practice must give exactly the right answer, written down before it runs; a second and third build must add nothing; changing one Silver row must be caught by the checks. If not, the real build does not start. The practice can be run again after a stopped run.
+- Trade-off we accept: The real run shows 0 rejected rows; the evidence of the rules working is the practice's, and the report says so.
+- Who decided: the owner approved the plan; details by Claude.
+- Evidence: `aml_platform/silver/practice.py`
+
+## D-101 - Quarantine keeps every rejected row, with its raw values, and only grows
+- Date: 2026-12-01
+- Status: Accepted (plan approved)
+- The problem: The request asks for quarantine handling; the design has a table with OPEN, FIXED and DISCARDED.
+- Decision: A rejected row goes to `silver_restricted.quarantine_record` with the rule, a reason in words and its raw values (restricted because they can hold personal data). A row waiting for a parent is looked at again each run; when it loads, a new FIXED line is added and the old line stays, so the table is only ever added to. A row rejected for good is not looked at again. The relationship warnings (an account without a holder, a customer without an account) are reported, not quarantined, because quarantining evidence would throw it away (D-063).
+- Trade-off we accept: The latest state of a row is the latest line for it. DISCARDED is never written in this phase (no one decides to discard yet).
+- Who decided: Claude, inside the approved plan.
+- Evidence: `aml_platform/silver/load.py`
+
+## D-103 - Silver gets a longer time limit and asks fewer questions
+- Date: 2026-12-03
+- Status: Accepted by Claude; a second run needs the owner's approval
+- The problem: The first run used 419 s of work before failing, with no table yet filled; a full run's time is not measured, and a run stopped by its time limit would waste quota and count as a failure.
+- Decision: A one-hour limit for the Silver run only, watched for 75 minutes (the shared watching code takes the number of looks as an option). A unit with nothing new and nothing waiting now stops after two questions, and a redundant practice step was removed.
+- Trade-off we accept: A stuck run could use up to an hour of the shared daily allowance.
+- Who decided: Claude. The owner approves each run.
+- Evidence: `aml_platform/silver/launch.py`, `load.py`, `aml_platform/cloud/launch.py`
+
+## D-102 - One Databricks run for Silver; adding parts is proven on the laptop
+- Date: 2026-12-01
+- Status: Accepted (plan approved); no run has been approved yet
+- Decision: One step, `silver`, builds from everything Bronze holds, builds again (must add nothing) and checks. Each Databricks run still needs the owner's approval and uses the shared daily quota. Building part by part is tested on this computer only (a test builds from two parts, then three).
+- Trade-off we accept: Incremental Silver is not shown in Databricks.
+- Who decided: Claude; the owner keeps the right to approve the run.
+
 ## Challenge log
 
 ### C-046 - The rehearsal and the stand-in found two bugs the plan did not show
@@ -1392,6 +1486,45 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Fix: The earlier step's own files must be complete; the pass mark is rows already there plus rows loaded. Tests now stop each whole step and run it again.
 - Lesson: Test the restart at the level that will really be restarted. A stop is likely when a shared daily quota can end a run.
 - Related: D-091
+
+### C-048 - The first practice showed Silver waiting for itself
+- Date: 2026-12-01
+- Symptom: On the first run of the practice, customers and counterparties were never loaded, and every payment waited for a counterparty.
+- Cause: Customers and counterparties also fill a restricted table that points back at the main table. The unit counted that pointer as a parent to wait for, so the unit waited for itself.
+- Fix: A restricted table's pointer to the main table of its own unit is not waited for (they are written together); it is still checked afterwards. A test covers it.
+- Lesson: Run the whole flow on a small made-up case before the full data; this showed in 0.1 seconds.
+- Related: D-096
+
+### C-050 - A payment with no exchange rate was rejected for good
+- Date: 2026-12-01 (found in the Phase 4 review, before any Databricks run)
+- Symptom: A payment whose day had no rate, and none in the 7 days before, was quarantined with a final rule and never looked at again, even if the rate arrived in a later part.
+- Cause: A missing rate was treated as a rejected value, not as a missing parent like every other link.
+- Fix: The rule is now `MISSING_PARENT:fx_rate`: the payment waits and is retried each run, then loaded and marked FIXED. The practice shows a rate that arrives later (it prices a waiting payment) and a payment that never gets one (it keeps waiting).
+- Lesson: Ask of every rejection: can the missing thing still arrive? If yes it is waiting, not rejected.
+- Related: D-097, D-101
+
+### C-051 - A review finding of mine was wrong (withdrawn)
+- Date: 2026-12-02; withdrawn 2026-12-03
+- What I claimed: that the practice would pass even if a personal value were stored as its own token, so I added a second run of the blocking checks.
+- What is true: I had not run the old practice with that break. When run on 2026-12-03, the old practice **failed**: its tampering step requires exactly the two planted failures, and the token checks failed too. The added step only repeated work, which would have cost time in Databricks, and was removed. The test for the token break stays.
+- Lesson: Show that a gap really lets something through before calling it a finding.
+- Related: D-100
+
+### C-052 - The first Silver run in Databricks failed: the workers did not have our code
+- Date: 2026-12-03 (run 220006704288324)
+- Symptom: The tables were created, then the first practice build stopped with `PythonException ... ModuleNotFoundError: No module named 'aml_platform'`.
+- Cause: The upload puts our code on Databricks' main computer only. The typing and token functions were sent to the worker computers by name, so a worker tried to import our code. The stand-in runs everything in one place and could not show it. I had listed this as "not proven" but had not tested it.
+- Fix: The functions are sent whole (`register_pickle_by_value` of the transform module, in `transform.register`), and the job asks the workers to run two of them before it creates anything. A test sends them to a separate Python that cannot see our code (and shows the old way fails with the same message). Fewer statements are asked where there is nothing to do, and the run's time limit is one hour.
+- Lesson: When code runs in more than one place, test it where it does not have the code. The laptop could have shown this with one separate process.
+- Related: D-098, D-103
+
+### C-049 - Two of my "the practice must fail" tests did not test what they said
+- Date: 2026-12-01
+- Symptom: One test expected the practice to report a wrong answer, but the table's own required-value rule stopped the load first. Another switched off one function while a second function still made the same decision.
+- Cause: The pretend faults were not complete breaks.
+- Fix: The test accepts either way of stopping (a wrong answer or a refused row, both stop the run) and the no-zone test switches off both functions.
+- Lesson: A test that tries to break something must break the whole decision, not part of it.
+- Related: D-100
 
 ### C-045 - Hint tests fail by chance at small sizes, and two facts also lean for real
 - Date: 2026-11-28

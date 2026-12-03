@@ -19,6 +19,7 @@ import shutil
 import sqlite3
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 import pyarrow.parquet as pq
 
@@ -73,6 +74,15 @@ class LocalSpark:
     """The part of a Spark session that Bronze uses."""
 
     version = "sqlite stand-in"
+    # How a column type is stored. Numbers must be stored as numbers, or a rule such as amount > 0
+    # would compare text with a number and always pass.
+    KINDS: ClassVar[dict[str, str]] = {
+        "BIGINT": "INTEGER",
+        "INT": "INTEGER",
+        "DOUBLE": "REAL",
+        "DECIMAL": "NUMERIC",
+        "BOOLEAN": "INTEGER",
+    }
 
     def __init__(self, volumes: Path):
         """Input: the folder that plays /Volumes. The test catalog already exists, as in Databricks."""
@@ -135,7 +145,7 @@ class LocalSpark:
         statement = re.sub(
             r"to_json\(struct\(([^()]*)\)\)",
             lambda m: "json_object("
-            + ", ".join(f"'{c.strip(' `')}', {c.strip()}" for c in m[1].split(","))
+            + ", ".join(f"'{c.strip().split('.')[-1].strip('`')}', {c.strip()}" for c in m[1].split(","))
             + ")",
             statement,
         )
@@ -153,8 +163,9 @@ class LocalSpark:
         if full in self.columns:
             raise StandInError(f"{full} already exists")
         listed = re.findall(r"`(\w+)` ([A-Z]+(?:\([0-9,]+\))?)( NOT NULL)?", body)
-        kinds = {"BIGINT": "INTEGER", "INT": "INTEGER", "DOUBLE": "REAL"}
-        columns = ", ".join(f'"{n}" {kinds.get(k, "TEXT")}{empty}' for n, k, empty in listed)
+        columns = ", ".join(
+            f'"{n}" {self.KINDS.get(k.split("(")[0], "TEXT")}{empty}' for n, k, empty in listed
+        )
         self.db.execute(f'CREATE TABLE "{full}" ({columns})')
         self.columns[full], self.rules[full] = [(n, k) for n, k, _ in listed], {}
         if "'delta.appendOnly' = 'true'" in statement:

@@ -77,7 +77,10 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P3-G | Accept the value check, and approve one check-only run (`verify`) in Databricks? | **Done 2026-11-29:** approved and passed: 240,363 rows compared, no differences. Finding F1 closed |
 | P3-H | Accept Phase 3 (Bronze) as complete, with findings F2 to F7 open? | **Accepted 2026-12-01:** the owner approved Phase 4 and chose "Accept Phase 3 and push now". Findings F2 to F7 stay open |
 | P4-A | Start Phase 4 (Silver)? | **Approved 2026-12-01:** "I approve Phase 4." A plan was shown first and approved (docs/platform/PHASE4_SILVER_PLAN.md). Gold is not authorized |
-| P4-B | Where does the secret key for personal-data tokens live? | **Decided 2026-12-01:** a Databricks secret the owner creates; Claude never sees it. Whether Free Edition supports secrets: UNKNOWN |
+| P4-B | Where does the secret key for personal-data tokens live? | **Decided 2026-12-01:** a Databricks secret. **Created 2026-12-01** (scope `aml_platform`, key `token_key`) by a one-off program after the owner's "Yes, create the secret for me"; the value was never shown to anyone. Whether a job can read it: not yet shown |
+| P4-C | Approve the one Databricks run (`silver`)? | **Approved 2026-12-02:** "run in databricks and once done let me know". It **failed** 2026-12-03 (workers lacked our code, C-052) |
+| P4-D | Approve a second `silver` run with the fix? | **Approved 2026-12-03:** "Approve one more Silver run." **It succeeded:** 249,387 Silver rows, 0 rejected, 388 checks, 0 failed |
+| P4-E | Accept Phase 4 (Silver)? | **Accepted 2026-12-03:** "Accept Phase 4. Commit and push it to production-hardening." Open: no check compares every Silver value with its Bronze text |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |
