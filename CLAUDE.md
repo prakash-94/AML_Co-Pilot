@@ -87,7 +87,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - After each run, tell me the total number of tests and how many are new. The count only goes up. If a test is removed, explain why in DECISIONS.md.
 - Tests must not need the internet, real keys or real data. Use fakes.
 - Test command: `pytest -q`
-- Baseline on 2026-12-03 (Silver value check accepted, branch `production-hardening`): 1,344 tests, all passed in one full run on a clean copy of commit `f3c5c1a` (20 min 1 s; full runs have taken 12 to 33 min); `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 512 in `tests/test_platform_*.py`, 162 of them Bronze; 2026-11-29: 1,140; Silver added 155, its value check 49.)
+- Baseline on 2026-12-04 (Gold stage 5A committed, branch `production-hardening`): 1,444 tests, all passed in one full run on a clean copy of commit `f2ad001` (20 min 53 s; full runs have taken 12 to 33 min); `ruff check .` clean. This is the number the count must not go below. (2026-11-19: 577; then 51 in `tests/test_data_model.py`; then 512 in `tests/test_platform_*.py`, 162 of them Bronze; 2026-11-29: 1,140; Silver added 155, its value check 49; Gold 5A added 100.)
 - The data design is defined in `docs/design/model_spec.py`; after changing it run `python docs/design/model_spec.py`, then the tests. This design file lives outside `aml_copilot/` on purpose: it is not application code.
 - A test that touches settings must not leak into the real environment: `tests/test_dbx.py` has an automatic fixture, `private_environment`, for that.
 - To run one test: `pytest tests/test_webapp.py::test_a_request_with_no_identity_is_401 -q`.
