@@ -1,6 +1,6 @@
 # Phase 5 plan: the Gold layer, with alternatives checked and security
 
-**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built and rehearsed on this computer (results below). Nothing of Gold has run in Databricks. Stage 5B is not started. Phase 6 is not authorized.**
+**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. Stage 5B has not run in Databricks. Phase 6 is not authorized.**
 
 ## Context
 You approved Phase 5: business-ready Gold data for AML analysis, no future leakage, answer key isolated, aggregations validated, documented, then wait for Phase 6. You asked me to double-check against alternatives and include security.
@@ -95,6 +95,26 @@ Things to know when reading the values:
 - A peer average includes the account or customer itself.
 - A circle already known stays counted if its return payment is reversed later.
 - The second calculator checks a sample and shares the definitions with the SQL.
+
+## Results in Databricks (stage 5A, 2026-12-04 UTC)
+The owner approved one run ("Approve the Gold 5A run."), on the code of commit `341826a`. Run `138648525454723`: **succeeded** on the first try.
+
+| What | Result |
+|---|---|
+| Time | 125 s starting up, 849 s running (about 16 minutes in all). Of the running time, the practice took 380 s and creating its tables 138 s; the real build 108 s; checks 32 s; second calculator 33 s; rebuild without the future 46 s |
+| Practice on the made-up world | passed, including the second calculator |
+| Silver rows held back | 0 |
+| Gold rows | 1,246,520 in 9 tables, every table equal to the rehearsal |
+| Blocking checks | 206 run, 0 failed |
+| Second calculator | 123,640 rows compared, no differences |
+| Rebuild without the future | day 2026-05-31, 18,000 rows, no differences |
+| Building again | added nothing |
+| Rows showing rarer facts | equal to the rehearsal |
+| Silver | unchanged |
+
+**A read-only look before and after** showed: new schemas `gold` (11 tables: the 9, the build log and the proof table) and `gold_test` (made-up practice rows); rows added to the monitoring and audit tables; unchanged: other catalogs, the old app's tables, jobs, input files, the answer key area, Bronze, Silver, the restricted area and secret scope names.
+
+How much of the daily free quota the run used: **not measured**. The risk stated before the run (running out of the one-hour limit) did not happen.
 
 ## Limits I am stating now
 Not the last word: reviews usually find something. No detection, scores or machine learning. How well features separate planted cases: Not measured yet. Synthetic data says nothing about real laundering. Databricks time and quota use: Not measured yet. GitHub's 15-minute test limit is shorter than the tests (about 20 minutes); to fix before any merge to `main`.

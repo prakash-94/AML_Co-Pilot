@@ -1486,7 +1486,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-105 - Gold holds facts and flags; its extra tables are defined in Gold code
 - Date: 2026-12-03
-- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built; no Databricks run yet.
+- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built, run in Databricks and accepted by the owner on 2026-12-04; stage 5B approved to start (docs/platform/PHASE5_GOLD_PLAN.md).
 - Options considered:
 1. A 0 to 100 risk score in Gold - not chosen: scoring is Phase 6
 2. Facts and flags only - chosen

@@ -89,6 +89,8 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P5-D | On which days are features calculated? | **Decided:** active days plus month ends |
 | P5-E | Download real Spark (`pyspark`) to test Gold commands on this computer? | **Decided yes** (pypi.org, about 450 MB, in a separate environment) |
 | P5-F | Save stage 5A to GitHub? | **Decided 2026-12-04:** "Commit and push Gold 5A" (branch `production-hardening` only). The Databricks run of 5A is not yet approved |
+| P5-G | Run Gold 5A once in Databricks? | **Approved and run 2026-12-04:** "Approve the Gold 5A run." Succeeded (run 138648525454723) |
+| P5-H | Accept stage 5A, save the run record, and start 5B? | **Decided 2026-12-04:** "Accept Gold 5A, commit and push, then start 5B." Commit and push to `production-hardening` only. 5B is built on this computer; its Databricks run is not yet approved |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |

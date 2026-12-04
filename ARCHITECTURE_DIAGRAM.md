@@ -203,18 +203,18 @@ flowchart LR
 
 A row is never dropped silently: it is in a Silver table or in the quarantine with a rule and a reason. A row waiting for a parent is looked at again on the next run. The practice runs first: if it does not report exactly the planted faults, the real build does not start (D-100). The build and checks never read the answer key.
 
-### 2e. Gold (Phase 5): stage 5A built and rehearsed on this computer; nothing in Databricks yet
+### 2e. Gold (Phase 5): stage 5A ran in Databricks on 2026-12-04 (1,246,520 rows) and is accepted; 5B being built on this computer
 
 ```mermaid
 flowchart LR
-    SIL[("Phase 4 (section 2d): silver, verified value by value")] -.-> BA["5A: activity, network links, behaviour features (1, 7, 30, 90 days)"]
-    RULE["time rule: only what was recorded by the end of the day"] -.-> BA
-    BA -.-> G[("gold: facts per account and customer")]
+    SIL[("Phase 4 (section 2d): silver, verified value by value")] --> BA["5A: activity, network links, behaviour features (1, 7, 30, 90 days)"]
+    RULE["time rule: only what was recorded by the end of the day"] --> BA
+    BA --> G[("gold: facts per account and customer")]
     BA -.-> GS[("gold_sensitive: public-office flag, income, occupation")]
     G -.-> BB["5B: profiles, typology indicators, alert and case numbers"]
     BB -.-> G
-    PRAC["hand-calculated practice cases"] -.-> BA
-    PROOF["second calculator and cut-off proof"] -.-> G
+    PRAC["hand-calculated practice cases"] --> BA
+    PROOF["second calculator and cut-off proof"] --> G
     G -.->|"later, needs approval"| DET["Phase 6: detection and scores"]
 ```
 
