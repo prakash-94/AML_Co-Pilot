@@ -83,6 +83,12 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P4-E | Accept Phase 4 (Silver)? | **Accepted 2026-12-03:** "Accept Phase 4. Commit and push it to production-hardening." The value comparison it left open was closed the same day (P4-F) |
 | P4-F | Add a check comparing every Silver value with its Bronze text, and run it? | **Done 2026-12-03:** approved, built, and the Databricks run passed: 249,387 rows compared, no differences |
 | P4-G | Accept the value check? | **Accepted 2026-12-03:** "Accept the value check. Commit and push it to production-hardening." |
+| P5-A | Start Phase 5 (Gold)? | **Approved 2026-12-03** ("I approve Phase 5"). The owner asked twice for a better, double-checked plan including security; version 3 approved (docs/platform/PHASE5_GOLD_PLAN.md) |
+| P5-B | What do profiles contain before scoring is chosen? | **Decided:** facts and flags, no 0 to 100 score |
+| P5-C | Where are the extra Gold tables defined? | **Decided:** in Gold's own code; the design file is not edited |
+| P5-D | On which days are features calculated? | **Decided:** active days plus month ends |
+| P5-E | Download real Spark (`pyspark`) to test Gold commands on this computer? | **Decided yes** (pypi.org, about 450 MB, in a separate environment) |
+| P5-F | Save stage 5A to GitHub? | **Decided 2026-12-04:** "Commit and push Gold 5A" (branch `production-hardening` only). The Databricks run of 5A is not yet approved |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |

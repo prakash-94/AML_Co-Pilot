@@ -427,6 +427,52 @@ The value comparison (`values.run`, D-104) uses only the database's own function
 
 To rehearse on this computer: `python -m aml_platform.silver.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Bronze, Silver, check). It runs the SQL in SQLite; it is not Databricks.
 
+## 13. Building Gold, stage 5A (BUILT, runs on this computer only; no Databricks run yet)
+**Gold** is facts calculated from Silver for AML analysis. A **feature** is one such fact. The rule that matters most: a fact for day D uses only what the bank had **recorded** by the end of D (D-106). Gold holds facts and flags: no scores and no findings (Phase 6). Approved 2026-12-03; the plan is in docs/platform/PHASE5_GOLD_PLAN.md.
+
+```
+step gold:   create gold and gold_test objects
+             -> practice on a made-up world with hand-worked values, recalculated a second way too
+                (stop if anything differs)
+             -> stop if the latest Silver build failed, held rows back, or left no record
+             -> build a new numbered version -> build again (must add nothing)
+             -> checks -> second calculator on a sample -> rebuild one day without its future
+             -> record (results, pipeline run, audit event); Silver must be unchanged
+```
+
+| Step | Where | What and why |
+|---|---|---|
+| Start | `main`, `start` in `aml_platform/gold/launch.py` | Needs `--yes-use-databricks`; shared `submit_and_judge` (D-094); the Silver check run must have passed |
+| Judge | `problems` | Wanted totals are in `STEPS`; a missing result counts as failed (D-006) |
+| Create | `tables.provision` | Tables from `schema.py`; a build log; never drops, replaces or creates a catalog (D-105) |
+| Practice | `practice.self_test`, `job.try_practice` | Traps: a payment recorded a day late, one reversed later, a KYC fact that changes later (D-109) |
+| Silver gate | `job.held_back` | Reads Silver's own record of its checks (D-111) |
+| Choose the build | `load.input_fingerprint`, `code_fingerprint`, `choose_build` | Same Silver and code: nothing added; a stopped build is finished; any change: new number (D-107) |
+| 1. Activity | `activity.views` → `account_activity` | One row per side of a payment; "looks back" values are worked out once, from what was known then |
+| 2. Links | `network.views` → `network_edge_daily` | Payments, shared devices, shared addresses, ownership, wallet transfers |
+| 3. Totals | `features.account_window_views`, `customer_window_views` → `*_window` | 1, 7, 30 and 90 day totals for each day with recorded activity and each month end; `features.usable` is the time rule |
+| 4. Features | `features.*_features_views`, `*_behaviour_views` → `*_features_daily`, `*_behaviour_daily` | The approved columns, then ratios, peers, circles, devices, geography |
+| 5. Catalog | `load.fill_catalog` → `feature_catalog` | Meaning, window, sources, time rule and patterns of every column |
+| Check | `checks.run` | Activity equals Silver payment sides; totals recalculated straight from Silver; customers equal their accounts; every day has its rows; keys, rules, only listed columns, audit chain |
+| Second calculator | `reference.run` | Plain Python works out the same values from Silver for a sample, and every link |
+| Rebuild without the future | `checks.cut_off`, `proof_day` | Silver is cut after one day, activity rebuilt into `proof_activity`, that day's totals must be identical |
+| Record | `job.record_run` | `pipeline_run`, `data_quality_result` and an audit event on their own chain `gold_build`, also after a failure |
+
+| Problem | What the code does |
+|---|---|
+| The practice answer differs | `PRACTICE_FAILED`; the real build does not start |
+| Silver held rows back, failed, or left no record | `SILVER_INCOMPLETE`; no real data is written |
+| Fewer than 90 days of data before a day | The row says so (`window_complete`, `complete_30d`, `complete_90d`) |
+| A fact has no history (address, residence, country rating) | Today's value, labelled in the catalog |
+| A payment is reversed | Counted until the day the reversal was recorded, not after |
+| A build stops part way | Running again finishes the same number, table by table |
+| A check, the second calculator or the rebuild disagrees | `CHECKS_FAILED`; the build stays, the run is recorded as failed |
+| Silver changes during the run | `CHECKS_FAILED` |
+
+**What Gold may read** is the fixed list `SILVER_READ`; never the answer key, the raw layers or the restricted names (D-108).
+
+To rehearse on this computer: `python -m aml_platform.gold.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Gold in SQLite; it is not Databricks). Add `--silver <earlier folder>` instead of `--data` to start from a saved Silver. To try the practice on real Spark: `local_data/spark_env/Scripts/python.exe -m aml_platform.gold.spark_local`.
+
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)
 Every backticked file and function name was checked to exist, and each step's call order was read in the code. All names exist. These statements were wrong or incomplete and are now fixed:
 1. Section 5 (and Step 1) said a network-expansion limit "marks the evidence incomplete". It does not: only a warning is added; the `complete` flag inside `Expansion` is never read (`ingestion/pipeline.py` uses only `net.warnings`). Also added to Section 7. DECISIONS.md D-004 had the same wrong wording and was corrected on 2026-11-23.

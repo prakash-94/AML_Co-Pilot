@@ -1484,7 +1484,135 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner. Details by Claude.
 - Evidence: `aml_platform/silver/values.py`, `job.py` (`verify_step`), `launch.py`, `tests/test_platform_silver.py`
 
+## D-105 - Gold holds facts and flags; its extra tables are defined in Gold code
+- Date: 2026-12-03
+- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built; no Databricks run yet.
+- Options considered:
+1. A 0 to 100 risk score in Gold - not chosen: scoring is Phase 6
+2. Facts and flags only - chosen
+3. Add the new tables to the design file (`docs/design/model_spec.py`) - bad: editing it stops the datasets already made from accepting new parts (as for D-089)
+4. Keep the approved designed tables' columns, add Gold's own columns and tables in `aml_platform/gold/schema.py` - chosen
+5. A row for every account and every day - bad: many rows saying nothing changed
+6. Rows for days with recorded activity, plus every month end - chosen
+- Why: The design stays as approved, and the feature catalog is written from the same definitions as the tables.
+- Trade-off we accept: The design file no longer describes every Gold table. A quiet day between two month ends has no row.
+- Who decided: the owner (1-6); details by Claude.
+- Evidence: `aml_platform/gold/schema.py`, `tests/test_platform_gold.py`
+
+## D-106 - A fact for day D uses only what the bank had recorded by the end of D
+- Date: 2026-12-03
+- Status: Accepted (approved plan)
+- The problem: A fact for a past day must not use anything learned later ("future leakage").
+- Options considered:
+1. Count a payment on the day it happened - bad: 5,902 completed payments (4.9%, measured on the data made on this computer) were recorded a day later
+2. Count it from the day the bank recorded (posted) it - chosen
+3. Drop reversed payments by their latest status - bad: the status is today's knowledge
+4. Count a payment until the day its reversal was recorded - chosen
+- Decision: options 2 and 4, for every feature; values that look back at other payments (money in before money out, first dealings, circles) record only what was known when recorded.
+- Trade-off we accept: A past day's fact can differ from what, with hindsight, really happened. Facts with no history (address, residence, country rating, business expectation) use today's value and are labelled so.
+- Who decided: Claude, approved by the owner.
+- Evidence: `features.usable`, `activity.py`, the practice traps, the cut-off proof in `checks.py`
+
+## D-107 - Every build is a new numbered version; nothing is overwritten
+- Date: 2026-12-03
+- Status: Accepted (approved plan; the code part added in review)
+- Options considered:
+1. Replace the Gold tables at each build - bad: destroys what was there
+2. Fill empty tables once - bad: late or corrected data could never be rebuilt
+3. A numbered version tied to the exact Silver read and to the exact code that computes values - chosen
+- Decision: Same Silver and same code: nothing added. A stopped build is finished under its number, table by table. Anything changed: a new number.
+- Why: Without the code part, a corrected calculation would leave the earlier wrong build standing as "done" (C-056).
+- Trade-off we accept: Storage grows with every version; even a comment change in those files makes a new version.
+- Who decided: Claude, approved by the owner.
+- Evidence: `aml_platform/gold/load.py`, `gold.build_log`
+
+## D-108 - Gold may read only a fixed list of Silver tables and may hold only listed columns
+- Date: 2026-12-03
+- Status: Accepted (the owner asked for security to be handled; approved plan)
+- Decision: `SILVER_READ` (14 tables) is the only way to name a Silver table; the answer key, raw and restricted areas are never read; no names, birth dates, addresses, tokens, company legal names or free text are copied; a table with an unlisted column fails the build; commands are built from fixed text, and an id is checked before it enters one; Gold needs no secret. The sensitive customer facts (politically exposed, income, occupation) are left for a separate area in stage 5B. Access permissions are a later step that needs its own approval.
+- Trade-off we accept: These are protections in our code and tests, not Databricks permissions: who may read the tables in Databricks is unchanged. Whether Free Edition can enforce permissions: UNKNOWN.
+- Who decided: Claude, approved by the owner.
+- Evidence: `aml_platform/gold/__init__.py`, `checks.table_rules`, security tests in `tests/test_platform_gold.py`
+
+## D-109 - Gold's numbers are proven four ways before they are believed
+- Date: 2026-12-03
+- Status: Accepted (approved plan)
+- Options considered: more checks written in the same SQL (bad: agrees with itself); test tools (a new service); a second calculator in plain Python plus a rebuild-without-the-future proof (chosen)
+- Decision: (1) a made-up world with values worked out by hand, with traps (late record, later reversal, later KYC change); if wrong, the real build does not start; (2) the same facts recalculated in plain Python for 100 sampled accounts and 100 customers on all their days, plus some with rare facts, and every network link; (3) rebuild a day with everything later removed from Silver: values must be identical; (4) reconciliation with Silver. Tests show each can fail. The SQL is also run on real Spark on this computer; most tests use a SQLite stand-in. The rebuilt activity of proof (3) is saved in `gold.proof_activity`, added to and never changed (C-055).
+- Trade-off we accept: The second calculator checks a sample, not every row, and shares the definitions with the SQL, so a wrong definition passes both. The cut-off proof rebuilds a few days, not all. A circle already known stays counted if its return payment is reversed later.
+- Who decided: Claude, approved by the owner.
+- Evidence: `practice.py`, `reference.py`, `checks.py`, `spark_local.py`
+
+## D-110 - Gold is built by our own SQL jobs, from one row per payment side
+- Date: 2026-12-03
+- Status: Accepted (the owner: "make a double check with other alternatives before going to build gold phase"; approved plan)
+- Options considered:
+1. Databricks pipelines, Databricks Feature Engineering or dbt - not chosen: new services, not tested on Free Edition
+2. Our own jobs running SQL, as Bronze and Silver - chosen
+3. Pre-total each account's days and add them up - bad: in a test on a slice it gave 188.5 million where the right answer was 196.3 million, because late-recorded payments were lost
+4. Total each window from one table with one row per payment side, carrying the day happened and the day recorded - chosen
+- Trade-off we accept: Every window is recomputed from payment rows; cost in Databricks: Not measured yet.
+- Who decided: Claude, approved by the owner.
+- Evidence: `aml_platform/gold/activity.py`, `windows.py`, `features.py`
+
+## D-111 - Gold is not built from Silver that is holding rows back
+- Date: 2026-12-03
+- Status: Accepted (follows D-006)
+- Decision: The Gold job reads Silver's own record of its latest build. If that build did not succeed, held any row in quarantine, or left no record, Gold stops before writing real data.
+- Why: A missing payment would make an account look quiet.
+- Trade-off we accept: One held row blocks all of Gold until it is looked at. The gate trusts Silver's record.
+- Who decided: Claude.
+- Evidence: `aml_platform/gold/job.py` (`held_back`)
+
 ## Challenge log
+
+### C-057 - Real Spark refused a check the practice database accepted
+- Date: 2026-12-04
+- Symptom: On real Spark the practice stopped at "Correlated subqueries in the join predicate cannot reference both join inputs".
+- Cause: The check that recalculates totals asked, inside a join condition, whether a reversal existed. SQLite allows that; Spark does not.
+- Fix: Each payment is first given the day it was undone, then joined to the days.
+- Lesson: Run every statement on the real engine before paying for a cloud run. This one would have failed there.
+- Related: D-109
+
+### C-058 - The practice database stood still on the full data
+- Date: 2026-12-04
+- Symptom: Building the account totals on the 6,000 customers made no progress for more than 20 minutes.
+- Cause: SQLite computed a shared list again for every account joined to it. Spark and the SQL itself were not at fault.
+- Fix: The stand-in now computes such lists once and indexes them. The whole Gold step then took under 4 minutes, and the Gold tests fell from about 3 minutes to 36 seconds.
+- Lesson: When a run is silent, time each step on its own before guessing.
+- Related: D-109
+
+### C-053 - The first Gold plan would have used the future
+- Date: 2026-12-03
+- Symptom: Plan version 1 counted a payment on the day it happened. The owner asked whether the plan was really the best; on the second look this was wrong.
+- Cause: The day a payment happens and the day the bank records it differ for 4.9% of completed payments.
+- Fix: D-106.
+- Lesson: Before building on dates, count how often the two dates differ.
+- Related: D-106, D-110
+
+### C-054 - Real Spark refused what the SQLite stand-in accepted
+- Date: 2026-12-03
+- Symptom: The practice passed in SQLite; on real Spark the test adapter refused a decimal going into a DOUBLE column.
+- Cause: SQLite barely checks types; the adapter was also stricter than a real insert.
+- Fix: The adapter converts as a strict insert does, and the SQL names the DOUBLE type itself.
+- Lesson: A stand-in proves logic, not that the real engine accepts it.
+- Related: D-109
+
+### C-055 - The "rebuild without the future" proof computed the same thing over and over
+- Date: 2026-12-03
+- Symptom: The practice on real Spark, a dozen rows, was still running after about 15 minutes with over 3,000 seconds of processor time, and was stopped.
+- Cause: The rebuilt activity was only a view, so every statement that read it, directly or through other views, computed the whole chain again.
+- Fix: It is computed once into `gold.proof_activity` and read from there.
+- Lesson: Spark does not remember a view's result. Save what is read many times. In Databricks this would have used the daily quota.
+- Related: D-109
+
+### C-056 - Three weaknesses found in review, before any run
+- Date: 2026-12-03
+- Symptom: (a) After a failed run caused by wrong code, a corrected run would have kept the wrong build as "done". (b) A practice stopped while writing its made-up rows would write some twice. (c) The incomplete-Silver gate looked only at successful Silver runs, ignoring a later failed one.
+- Cause: Restarts were only tested for the real build, not for these cases.
+- Fix: (a) The build is tied to the code too. (b) Only empty practice tables are written. (c) The latest Silver run must itself have succeeded.
+- Lesson: Ask of every "already done" shortcut: done by which code, from which data?
+- Related: D-107, D-111
 
 ### C-046 - The rehearsal and the stand-in found two bugs the plan did not show
 - Date: 2026-11-28

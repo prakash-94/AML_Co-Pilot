@@ -1,0 +1,103 @@
+# Phase 5 plan: the Gold layer, with alternatives checked and security
+
+**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built and rehearsed on this computer (results below). Nothing of Gold has run in Databricks. Stage 5B is not started. Phase 6 is not authorized.**
+
+## Context
+You approved Phase 5: business-ready Gold data for AML analysis, no future leakage, answer key isolated, aggregations validated, documented, then wait for Phase 6. You asked me to double-check against alternatives and include security.
+**Gold** = facts calculated from Silver. A **feature** = one such fact. **Leakage** = a fact for a date that secretly uses information from after it.
+
+## Alternatives I compared
+| Question | Options | Choice and why |
+|---|---|---|
+| What builds Gold | our own jobs running database commands (SQL); Databricks pipelines; Databricks Feature Engineering; extra tools such as dbt | **Our own SQL jobs.** Same pattern as Bronze and Silver, testable on your computer, no new service. The others add services I have not tested on Free Edition |
+| Time rule | by the day it happened; by the day the bank **recorded** it | **Recorded day.** The first rule leaks: 5,902 completed payments (4.9%) were recorded a day later |
+| How to compute time windows | join every payment; pre-total per day; pre-total per account, happened-day **and** recorded-day | **The third.** Measured: plain daily totals gave 188.5 million where the correct answer was 196.3 million on a test slice, because they lose late records |
+| Typology indicators | one row per value (about a million rows, my estimate); one row per customer per month end with a column per indicator | **Wide table**, much smaller; a catalog says which column serves which typology |
+| Rebuilding | fill empty tables once; every build adds a new numbered version | **Numbered builds.** Nothing is ever overwritten, and late data can be rebuilt. Costs storage |
+| Test engine | SQLite imitation; DuckDB; real Spark on your computer | **SQLite plus real Spark** (you approved the download). Spark catches Databricks-style errors first |
+| Delivery | all at once; two stages | **Two stages, 5A then 5B.** Two failed Databricks runs lock the launcher |
+| Proof | more SQL; test tools; a second calculator in plain Python | **Second calculator** plus the cut-off proof. Independent of the SQL |
+
+Sizes estimated when planning: 185,117 account rows, 150,465 customer rows, from 128,609 payment sides. These left out rejected payments and reversal rows; the built sizes are in "Results on this computer" below.
+
+## Your earlier choices (unchanged)
+Facts and flags, no 0 to 100 score. Extra tables defined in Gold code; design file untouched. Rows for active days plus month ends.
+
+## Step 0: real Spark trial (time-boxed)
+Install `pyspark` from pypi.org into a **separate** test environment (about 450 MB; the project's own environment stays as it is). Try a few Gold-style commands. If it will not run properly on Windows (unknown), I stop, say so, and continue with SQLite only.
+
+## Stage 5A: base and behaviour features
+- Designed tables: `account_activity`, `network_edge_daily`, `account_features_daily`, `customer_features_daily`.
+- New: `account_behaviour_daily`, `customer_behaviour_daily` (1, 7, 30, 90 days: counts, sums, velocity, amount deviation from own past and from **peers** of the same customer type on the same dates, cash, rapid movement and dwell time, money-in to money-out ratio, many-to-one and one-to-many, new and concentrated counterparties, dormant return, shared devices, geography, circles) and `feature_catalog` (meaning, window, sources, time rule, sensitivity, typologies, written from the code).
+- Order inside 5A: features for structuring, layering and money mules first.
+
+## Stage 5B: profiles, indicators, analytics
+`transaction_indicator`; `customer_profile`, `account_profile`, `counterparty_profile`, `business_profile` (month ends); `typology_indicator` (12 typologies, values only, no verdict); `alert_analytics`, `investigation_analytics` (900 past alerts, 300 past cases; an outcome counts only from its closing date).
+Not built (Phase 6): scores, findings, alerts.
+
+## Proof the numbers are right and honest
+1. Hand-calculated practice cases (`gold_test`) with traps: late record, later reversal, later KYC change. Exact match or the real build does not start.
+2. Second calculator in plain Python: every feature, for sampled accounts and customers, on all their dates.
+3. Cut-off proof: delete everything after date D, rebuild, rows for D identical.
+4. Reconciliation both ways: activity equals Silver payment sides; customer totals equal their accounts; core sums recalculated from Silver for all rows in Databricks.
+5. Every check is shown to fail on a planted error before I rely on it.
+6. Missing or incomplete data is marked, never shown as quiet (D-006). Facts with no history (address, residence, counterparty category, country rating) are labelled so.
+
+## Security
+| Risk | Protection (enforced by code and tests) |
+|---|---|
+| Answer key reaching features | Gold reads only a fixed list of Silver tables; never `eval`, `bronze`, `silver_restricted`; a test inspects every command |
+| Personal data copied | A column-by-column allow-list: no names, birth dates, addresses, tokens, company names or free text; an unlisted column fails the build |
+| Sensitive customer facts (politically exposed, income, occupation) | Only in a separate `gold_sensitive` area |
+| Hostile text changing a command | Commands are built from fixed text only |
+| Silent changes | Each build records input versions, row counts and a tamper-evident audit trail |
+| Secrets | Gold needs none; secret scan before every push (the repository is public) |
+
+**Stage 5S, access permissions (changes security settings, so separate approval):** read-only look at owners, permissions, service accounts and what automatic table statistics reveal; then a least-privilege proposal with safe views; apply only after your yes, and test that a limited account is really refused. Whether Free Edition can enforce this is **UNKNOWN** ([its limits page](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) lists no account console and does not mention permissions). Your task: check your Databricks token has an expiry date; I never open `.env`.
+
+## My definitions (you can change any)
+Near-threshold cash 7,000 to under 10,000 USD (old app, D-003; why 7,000: UNKNOWN). Customer's accounts: PRIMARY or JOINT on D. Dormant return: 60+ quiet days. Rapid movement: out within 48 hours of money in. Circle: back within 30 days in 2 or 3 transfers. Peers: same customer type. Geography: session from another country, payment to a HIGH-risk country, cash at a place unused for 90 days. Never chosen by looking at the answer key.
+
+## Order and stops
+1. Whiteboard section 8, `ARCHITECTURE_DIAGRAM.md`, `docs/platform/PHASE5_GOLD_PLAN.md`.
+2. Step 0 (Spark trial). 3. 5A on this computer, tests, rehearsal (I keep the Silver result on disk so each try does not start from Bronze), independent review. **Stop:** you decide commit/push and the 5A Databricks run.
+4. 5B the same way. **Stop.** 5. 5S read-only look. **Stop** before any change.
+6. "How Gold supports AML detection" document. **Wait for Phase 6 approval.**
+Reused: `aml_platform/silver` and `bronze` patterns, `quality` `Result`, `cloud/launch.submit_and_judge`. New code in `aml_platform/gold/`. No change to the generator, `model.py` or `model_spec.py`.
+
+## Results on this computer (stage 5A, 2026-12-04; not Databricks)
+One Gold step on the 6,000-customer data, from the saved Silver, in the SQLite stand-in: SUCCEEDED.
+
+| What | Result |
+|---|---|
+| Gold rows | 1,246,520 in 9 tables |
+| Rows by table | activity 130,150; links 107,797; account totals, features and behaviour 185,258 each; customer totals, features and behaviour 150,865 each; catalog 204 |
+| Counted straight from the input files | payment sides 130,150, account days 185,258, customer days 150,865: equal |
+| Blocking checks | 206 run, 0 failed |
+| Second calculator | 123,640 rows compared (sample of accounts and customers, and every link), no differences |
+| Rebuild without the future | day 2026-05-31, 18,000 rows, no differences |
+| Building again | added nothing |
+| Silver | unchanged |
+| Rows showing rarer facts (account days) | money out soon after money in 41,271; just-under-threshold cash 7,268; high-risk country 12,851; dormant return 5,172; two-step circle 865; three-step circle 12 |
+
+These counts say a fact is present, not that it finds laundering: how well features separate planted cases is **not measured**.
+
+**Real Spark on this computer** (made-up practice world only): the whole job practice passed: every hand-worked value, building again, rebuilding without the future, the checks, the second calculator, and the job's two other questions. It does not show Delta, permissions, speed or cost.
+
+**All project tests:** 1,444 passed on this working copy (20 min 41 s), 100 of them new; `ruff check .` clean.
+
+**Found and fixed before any Databricks run:** C-053 to C-058 in DECISIONS.md, and one definition that differed from this plan (a cash place counts as new when never used or not for over 90 days).
+
+**For the Databricks run:** how long it takes and how much of the daily quota it uses are **not measured**. The run limit is one hour. On this computer some single statements took 30 to 40 seconds on real Spark even with a few rows, because of long chains of views, so a slow run is a real risk.
+
+Things to know when reading the values:
+- In the first 30 to 90 days of data, "new" parties and comparisons with the past look larger than they are. `complete_30d`, `complete_90d` and `window_complete` mark those rows.
+- A peer average includes the account or customer itself.
+- A circle already known stays counted if its return payment is reversed later.
+- The second calculator checks a sample and shares the definitions with the SQL.
+
+## Limits I am stating now
+Not the last word: reviews usually find something. No detection, scores or machine learning. How well features separate planted cases: Not measured yet. Synthetic data says nothing about real laundering. Databricks time and quota use: Not measured yet. GitHub's 15-minute test limit is shorter than the tests (about 20 minutes); to fix before any merge to `main`.
+
+## Verification
+Full `pytest -q` (baseline 1,344, never lower), `ruff check .`, proofs 1 to 6, real-Spark checks where the trial works, and after each approved run a read-only before/after comparison.
