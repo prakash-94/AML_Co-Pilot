@@ -1,6 +1,6 @@
 # Phase 5 plan: the Gold layer, with alternatives checked and security
 
-**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. **Stage 5B ran in Databricks and passed on 2026-12-05, on the third run (results below); the owner accepted it the same day.** Phase 6 is not authorized.**
+**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. **Stage 5B ran in Databricks and passed on 2026-12-05, on the third run (results below); the owner accepted it the same day.** The explanation and the end-of-phase review are written (2026-12-05); **the owner accepted Phase 5 as complete on 2026-12-05.** Phase 6 is not authorized.**
 
 ## Context
 You approved Phase 5: business-ready Gold data for AML analysis, no future leakage, answer key isolated, aggregations validated, documented, then wait for Phase 6. You asked me to double-check against alternatives and include security.
@@ -135,6 +135,24 @@ The zero: no invoice in this data is paid more than its value (checked in the in
 - If an earlier payment is recorded after a later one, the later one keeps its "after a quiet spell" or "new place" mark (D-115).
 - The `gold_sensitive` area separates the sensitive facts; who may read it is not yet restricted (stage 5S).
 - How well any value separates planted cases: Not measured yet.
+
+## End-of-phase review (2026-12-05)
+How Gold supports detection is explained in [PHASE5_HOW_GOLD_SUPPORTS_AML.md](PHASE5_HOW_GOLD_SUPPORTS_AML.md); access is in [PHASE5_ACCESS_REVIEW.md](PHASE5_ACCESS_REVIEW.md). Before Phase 6, the phase was reviewed again with tests that had not been made before. All on this computer, in the SQLite stand-in; nothing ran in Databricks.
+
+| New test | Result |
+|---|---|
+| Rebuild without the future on four other days of the full data (30 April, 15 June, 30 June, 31 August) | no differences (50,328; 2,164; 52,352; 52,392 rows) |
+| Names, addresses, e-mail, phone, identity and address tokens and company legal names searched in all 83 text columns of Gold | none found |
+| Totals not compared before (near-limit deposits, all past alerts and cases, all customers, alerts naming an account) | all equal Silver |
+| Do past alerts or cases give away the planted laundering? | already tested by the data checker on this data: passed (ranking scores 0.53 and 0.53, where 0.5 is chance) |
+| Eight new mistakes planted in the code | 5 caught, **3 not caught** (C-064); after adding the cases to the practice world, all 8 caught |
+| Unfinished or placeholder code in `aml_platform/gold` | none found |
+
+Requirements of the phase: all datasets, the 1, 7, 30 and 90 day windows, the named signals, no future leakage, aggregation checks, isolation of the answer key, the explanation and the documents are in place.
+
+**Changed after the last Databricks run:** the practice world gained three cases (C-064). It was rehearsed on this computer, not on real Spark or in Databricks. The values of real Gold are not affected.
+
+**Still open, outside this phase:** earlier Bronze review findings (docs/platform/PHASE3_BRONZE_PLAN.md section 10); the warning-test rule before 10,000 customers; GitHub's automatic test run stops after 15 minutes and the tests now take longer, so a merge request to `main` would fail; access separation is not enforced by permissions yet (D-120).
 
 ## First Databricks run of stage 5B (2026-12-05 UTC): failed
 The owner approved one run ("Raise the limit to 2 hours, commit and push 5B, then run it in Databricks."), on commit `b61c6f5`. Run `391583498844524` **failed** in the practice step after 255 s starting up and 987 s running: the practice area still held 5A's made-up rows (C-062). The real build had not started; nothing was removed and 5A's tables are unchanged. The fix (D-117) is built and tested on this computer, including the whole job on top of a finished 5A job. **It has not run in Databricks.** One more failed run locks the launcher.

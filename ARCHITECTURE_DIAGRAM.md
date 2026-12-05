@@ -218,7 +218,7 @@ flowchart LR
     G -.->|"later, needs approval"| DET["Phase 6: detection and scores"]
 ```
 
-Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S). Dashed arrows: planned, not built.
+How these values serve the twelve patterns: docs/platform/PHASE5_HOW_GOLD_SUPPORTS_AML.md. Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S). Dashed arrows: planned, not built.
 
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |

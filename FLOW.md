@@ -476,6 +476,8 @@ step gold2:  create gold, gold_sensitive and gold_test objects
 | A check, the second calculator or the rebuild disagrees | `CHECKS_FAILED`; the build stays, the run is recorded as failed |
 | Silver changes during the run | `CHECKS_FAILED` |
 
+**What the values are for:** docs/platform/PHASE5_HOW_GOLD_SUPPORTS_AML.md.
+
 **What Gold may read** is the fixed list `SILVER_READ` (22 tables); never the answer key, the raw layers, the restricted names or the watch list (D-108, D-112). The sensitive KYC facts are kept in `gold_sensitive`; who may read it is not yet restricted (stage 5S).
 
 To rehearse on this computer: `python -m aml_platform.gold.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Gold in SQLite; it is not Databricks). Add `--silver <earlier folder>` instead of `--data` to start from a saved Silver. To try the practice on real Spark: `local_data/spark_env/Scripts/python.exe -m aml_platform.gold.spark_local`.

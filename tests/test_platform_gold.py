@@ -353,6 +353,50 @@ def test_a_crypto_sale_made_after_the_day_fails_the_practice(tmp_path, monkeypat
     assert verdict["ok"] is False and any("crypto_sold_usd_90d" in line for line in verdict["wrong"])
 
 
+def planted(monkeypatch, table, old, new):
+    """Changes a text in one table's build statements; the test fails if the text is not there."""
+    seen = []
+
+    def wrap(make):
+        """Output: a maker whose statements carry the mistake."""
+
+        def made(places, build):
+            """Output: (steps, final view) with the text changed."""
+            steps, final = make(places, build)
+            seen.extend(name for name, query in steps if old in query)
+            return [(name, query.replace(old, new)) for name, query in steps], final
+
+        return made
+
+    monkeypatch.setattr(load, "STEPS", tuple((n, wrap(m) if n == table else m) for n, m in load.STEPS))
+    return seen
+
+
+@pytest.mark.parametrize(
+    "table, old, new, noticed",
+    [
+        ("business_profile", "AND o.`valid_from` <= k.`as_of_date` AND", "AND", "BZ2 2026-05-31 owner_people"),
+        (
+            "typology_indicator",
+            "AND (a.`reversed_recorded_date` IS NULL OR a.`reversed_recorded_date` > k.`as_of_date`) LEFT JOIN",
+            "LEFT JOIN",
+            "real_estate_out_usd_90d",
+        ),
+        (
+            "customer_profile",
+            " AND (a.`closed_date` IS NULL OR a.`closed_date` >= k.`as_of_date`)",
+            "",
+            "C1 2026-05-31 accounts_open",
+        ),
+    ],
+)
+def test_mistakes_the_phase_review_found_unnoticed_now_fail_the_practice(tmp_path, monkeypatch, table, old, new, noticed):
+    seen = planted(monkeypatch, table, old, new)
+    verdict = practice_with(tmp_path)
+    assert seen and verdict["ok"] is False
+    assert any(noticed in line for line in verdict["wrong"]), verdict["wrong"]
+
+
 def test_the_hand_worked_values_cover_every_stage_b_table_and_the_later_traps():
     found = practice.expected()
     assert {t.name for t in schema.stage_b_tables()} <= {table for table, *_ in found}

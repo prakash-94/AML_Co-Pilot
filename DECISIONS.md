@@ -1486,7 +1486,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-105 - Gold holds facts and flags; its extra tables are defined in Gold code
 - Date: 2026-12-03
-- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built, run in Databricks and accepted by the owner on 2026-12-04; stage 5B run in Databricks and accepted by the owner on 2026-12-05 (docs/platform/PHASE5_GOLD_PLAN.md).
+- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built, run in Databricks and accepted by the owner on 2026-12-04; stage 5B run in Databricks and accepted by the owner on 2026-12-05; Phase 5 accepted as complete the same day (docs/platform/PHASE5_GOLD_PLAN.md).
 - Options considered:
 1. A 0 to 100 risk score in Gold - not chosen: scoring is Phase 6
 2. Facts and flags only - chosen
@@ -1671,6 +1671,14 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Evidence: docs/platform/PHASE5_ACCESS_REVIEW.md
 
 ## Challenge log
+
+### C-064 - Three planted mistakes went unnoticed
+- Date: 2026-12-05
+- Symptom: In the end-of-phase review, 3 of 8 mistakes planted in stage 5B's statements were caught by nothing: counting an ownership before it began, counting reversed payments in the pattern values, and counting closed accounts as open.
+- Cause: Neither the practice world nor the small test data held a case where the mistake changes a value. The code itself was right.
+- Fix: The practice world got an ownership starting after the month end, an account closed before it and a reversed payment to a property firm; three tests plant the same mistakes.
+- Lesson: A check proves only what its data can show. After building checks, break the code and see.
+- Related: D-109
 
 ### C-063 - The same data gave a value differing in its 17th digit
 - Date: 2026-12-05

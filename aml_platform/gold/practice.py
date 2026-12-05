@@ -4,8 +4,9 @@ It has traps for using the future: a payment recorded the day after it happened,
 four days late, a payment reversed three days later, a KYC fact that changes later, and an alert, a
 case, a shipment and a crypto sale that are only known after the month end. It also has a
 two-transfer circle, a shared device, a foreign session, a shared address, a company that buys and
-sells, crypto wallets and past alerts. Gold must give exactly the hand-worked values, or the real
-build does not start (D-109).
+sells, crypto wallets, past alerts, an account shut before the month end, an ownership that begins
+after it and a reversed payment to a property firm. Gold must give exactly the hand-worked values,
+or the real build does not start (D-109).
 """
 
 import hashlib
@@ -143,6 +144,9 @@ def rows() -> dict[str, list[dict]]:
         _pay("R02", "2026-05-18", "09:00:00", "WIRE", "1500.00", originator_counterparty_id="CP2", beneficiary_account_id="A3", invoice_id="INV1"),
         _pay("R03", "2026-05-20", "09:00:00", "WIRE", "1000.00", originator_account_id="A3", beneficiary_counterparty_id="CP3"),
         _pay("R04", "2026-05-21", "13:00:00", "WIRE", "400.00", originator_account_id="A3", beneficiary_counterparty_id="CP4", session_id="S4"),
+        # a second payment to the property firm, reversed the next day: it must not count
+        _pay("R05", "2026-05-24", "09:00:00", "WIRE", "700.00", originator_account_id="A3", beneficiary_counterparty_id="CP3", transaction_status="REVERSED"),
+        _pay("R06", "2026-05-25", "09:00:00", "WIRE", "700.00", originator_counterparty_id="CP3", beneficiary_account_id="A3", reversal_of_transaction_id="R05"),
     ]
     location = lambda number, region: {"location_id": number, "location_type": "BRANCH", "location_name": number, "region": region, "country_code": "US"}
     ip = lambda number, country: {"ip_id": number, "ip_token": f"t{number}", "ip_country_code": country, "network_type": "RESIDENTIAL", "is_anonymizer": "0"}
@@ -158,6 +162,7 @@ def rows() -> dict[str, list[dict]]:
             _owner(1, "BZ1", "2021-01-01", owner_customer_id="C1", ownership_percent="100.00"),
             _owner(2, "BZ2", "2026-01-01", owner_customer_id="C1"),
             _owner(3, "BZ1", "2022-01-01", owner_business_id="BZ3"),
+            _owner(4, "BZ2", "2026-06-15", owner_customer_id="C2"),  # begins after the month end
         ],
         "customer": [_customer("C1", address="addr1"), _customer("C2", address="addr1"), _customer("CB1", "BUSINESS", "BZ1")],
         "kyc_profile": [
@@ -166,8 +171,11 @@ def rows() -> dict[str, list[dict]]:
             _kyc(3, "C2", "2020-01-01", None, "500.00"),
             _kyc(4, "CB1", "2020-01-01", None, None),
         ],
-        "account": [_account(a) for a in ("A1", "A2", "A3", "A4")],
-        "account_holder": [_holder("A1", "C1"), _holder("A2", "C2"), _holder("A3", "CB1"), _holder("A4", "C1")],
+        "account": [
+            *(_account(a) for a in ("A1", "A2", "A3", "A4")),
+            {**_account("A5"), "closed_date": "2026-05-15", "account_status": "CLOSED"},  # shut before the month end
+        ],
+        "account_holder": [_holder("A1", "C1"), _holder("A2", "C2"), _holder("A3", "CB1"), _holder("A4", "C1"), _holder("A5", "C1")],
         "counterparty": [
             _party("CP1", "MERCHANT", "2020-01-01", "XX"),
             _party("CP2", "BUSINESS", "2026-05-01", business_id="BZ2"),
@@ -298,7 +306,8 @@ def _expected_profiles() -> list:
         *_lines("counterparty_profile", "CP1", end, payments_30d=0, payments_90d=1, received_from_us_usd_90d=3000, sent_to_us_usd_90d=0, our_accounts_90d=1, top_account_share_90d=1.0, alerted_payments_to_date=1, country_risk="HIGH"),
         *_lines("counterparty_profile", "CP2", end, payments_90d=2, sent_to_us_usd_90d=3500, alerted_payments_to_date=1),
         *_lines("business_profile", "BZ1", end, customer_id="CB1", is_counterparty=False, owner_people=1, owner_businesses=1, high_risk_owner_businesses=1, declared_ownership_percent=100, same_address_businesses=1, businesses_sharing_owner=1, own_in_usd_90d=4200, own_out_usd_90d=1400, own_cash_in_usd_30d=700, revenue_ratio_90d=4200 / 9000, invoices_sold_90d=1, invoices_bought_90d=0, invoiced_usd_90d=3000, paid_by_us_usd_90d=None),
-        *_lines("business_profile", "BZ2", end, customer_id=None, is_counterparty=True, paid_to_us_usd_90d=3500, paid_by_us_usd_90d=0, invoices_bought_90d=1, businesses_sharing_owner=1),
+        *_lines("business_profile", "BZ2", end, customer_id=None, is_counterparty=True, paid_to_us_usd_90d=3500, paid_by_us_usd_90d=0, invoices_bought_90d=1, businesses_sharing_owner=1, owner_people=1),
+        *_lines("customer_profile", "C2", end, businesses_owned=0),
         *_lines("customer_sensitive_profile", "C1", end, is_pep=True, occupation="Trader", declared_annual_income_usd=73000, source_of_funds="SALARY", inflow_90d_vs_income_ratio=16700 / 18000, asset_out_90d_vs_income_ratio=0.0),
         *_lines("customer_sensitive_profile", "CB1", end, declared_annual_income_usd=None, inflow_90d_vs_income_ratio=None),
     ]
@@ -329,7 +338,7 @@ def _expected_history() -> list:
     ]
 
 
-EDGES = {"PAYMENT": 9, "SHARED_DEVICE": 1, "SHARED_ADDRESS": 1, "OWNERSHIP": 3, "WALLET_TRANSFER": 1}
+EDGES = {"PAYMENT": 10, "SHARED_DEVICE": 1, "SHARED_ADDRESS": 1, "OWNERSHIP": 4, "WALLET_TRANSFER": 1}
 # The columns naming a row's subject, where they are not simply the account or the customer.
 SUBJECTS = {
     "transaction_indicator": ("transaction_id", "account_id"),
