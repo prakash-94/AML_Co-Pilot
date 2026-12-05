@@ -12,6 +12,7 @@ from aml_platform.gold import (
 )
 
 CASH_TYPES = "'CASH_DEPOSIT','CASH_WITHDRAWAL'"
+CASH_PLACE = " AND `is_cash` AND `location_id` IS NOT NULL"
 # One more day than the longest match: the day column narrows the search, the hours decide.
 DWELL_LIMIT_DAYS = DWELL_LIMIT_HOURS // 24 + 1
 
@@ -67,12 +68,27 @@ def money_in_before() -> str:
     )
 
 
-def quiet_spells() -> str:
-    """Output: for each account's active day, the whole quiet days since its previous active day."""
+def used_days(place: bool, condition: str) -> str:
+    """Input: whether to keep the cash place apart, and a further condition. Output: each day an
+    account made real payments, with the first day the bank had recorded one of them.
+    """
+    named, grouped = ("`location_id` AS `place`, ", "`location_id`, ") if place else ("", "")
     return (
-        "SELECT `account_id` AS `a`, `event_date` AS `d`, "
-        "datediff(`event_date`, lag(`event_date`) OVER (PARTITION BY `account_id` ORDER BY `event_date`)) - 1 "
-        "AS `quiet` FROM (SELECT DISTINCT `account_id`, `event_date` FROM gold_base WHERE `real_payment`) x"
+        f"SELECT `account_id` AS `a`, {named}`event_date` AS `d`, min(`recorded_date`) AS `known` "
+        f"FROM gold_base WHERE `real_payment`{condition} GROUP BY `account_id`, {grouped}`event_date`"
+    )
+
+
+def quiet_spells() -> str:
+    """Output: for each account, payment day and recording day, the quiet days since the previous
+    active day that was already recorded then. A payment recorded later never changes it (D-115).
+    """
+    return (
+        "SELECT t.`a`, t.`d`, t.`r`, datediff(t.`d`, max(p.`d`)) - 1 AS `quiet` "
+        "FROM (SELECT DISTINCT `account_id` AS `a`, `event_date` AS `d`, `recorded_date` AS `r` "
+        "FROM gold_base WHERE `real_payment`) t "
+        "LEFT JOIN gold_active_days p ON p.`a` = t.`a` AND p.`d` < t.`d` AND p.`known` <= t.`r` "
+        "GROUP BY t.`a`, t.`d`, t.`r`"
     )
 
 
@@ -90,12 +106,16 @@ def first_dealings() -> str:
 
 
 def place_uses() -> str:
-    """Output: for each day an account used a cash place, the days since it last used that place."""
+    """Output: for each account, cash place, payment day and recording day, the days since the
+    account's previous use of that place that was already recorded then (D-115).
+    """
     return (
-        "SELECT `account_id` AS `a`, `location_id` AS `place`, `event_date` AS `d`, "
-        "datediff(`event_date`, lag(`event_date`) OVER (PARTITION BY `account_id`, `location_id` "
-        "ORDER BY `event_date`)) AS `idle` FROM (SELECT DISTINCT `account_id`, `location_id`, `event_date` "
-        "FROM gold_base WHERE `real_payment` AND `is_cash` AND `location_id` IS NOT NULL) x"
+        "SELECT t.`a`, t.`place`, t.`d`, t.`r`, datediff(t.`d`, max(p.`d`)) AS `idle` "
+        "FROM (SELECT DISTINCT `account_id` AS `a`, `location_id` AS `place`, `event_date` AS `d`, "
+        "`recorded_date` AS `r` FROM gold_base "
+        f"WHERE `real_payment`{CASH_PLACE}) t "
+        "LEFT JOIN gold_place_days p ON p.`a` = t.`a` AND p.`place` = t.`place` AND p.`d` < t.`d` "
+        "AND p.`known` <= t.`r` GROUP BY t.`a`, t.`place`, t.`d`, t.`r`"
     )
 
 
@@ -179,9 +199,10 @@ def final() -> str:
         f"SELECT {', '.join(columns)} FROM gold_base b "
         f"LEFT JOIN gold_money_in i ON i.`t` = b.`transaction_id` AND i.`a` = b.`account_id` AND {out} "
         "LEFT JOIN gold_quiet q ON q.`a` = b.`account_id` AND q.`d` = b.`event_date` "
+        "AND q.`r` = b.`recorded_date` "
         f"LEFT JOIN gold_first_party p ON {match('p')} "
         "LEFT JOIN gold_place_uses l ON l.`a` = b.`account_id` AND l.`place` = b.`location_id` "
-        "AND l.`d` = b.`event_date` "
+        "AND l.`d` = b.`event_date` AND l.`r` = b.`recorded_date` "
         "LEFT JOIN gold_circle2 c2 ON c2.`t` = b.`transaction_id` "
         "LEFT JOIN gold_circle3 c3 ON c3.`t` = b.`transaction_id`"
     )
@@ -194,8 +215,10 @@ def views(places: Places) -> tuple[list[tuple[str, str]], str]:
         ("gold_sides", sides(places)),
         ("gold_base", base()),
         ("gold_money_in", money_in_before()),
+        ("gold_active_days", used_days(False, "")),
         ("gold_quiet", quiet_spells()),
         ("gold_first_party", first_dealings()),
+        ("gold_place_days", used_days(True, CASH_PLACE)),
         ("gold_place_uses", place_uses()),
         ("gold_transfers", transfers()),
         ("gold_circle2", circles(2)),

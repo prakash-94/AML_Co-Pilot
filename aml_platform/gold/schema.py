@@ -1,11 +1,12 @@
-"""The Gold tables of stage 5A: every column, what it means, where it comes from and how it is timed.
+"""The Gold tables: every column, what it means, where it comes from and how it is timed.
 
 The four designed tables keep the approved design's columns (docs/design/model_spec.py is not edited,
-D-105); Gold adds columns of its own there and defines the new tables here. The feature catalog is
-written from these definitions, so it cannot say anything the tables do not hold.
+D-105); Gold adds columns of its own there and defines the other tables here and, for stage 5B,
+beside their SQL. The feature catalog is written from these definitions, so it cannot say anything
+the tables do not hold.
 """
 
-from dataclasses import dataclass
+from dataclasses import replace
 from functools import lru_cache
 
 from aml_platform import model
@@ -15,56 +16,37 @@ from aml_platform.gold import (
     PLACE_IDLE_DAYS,
     SHARED_WINDOW_DAYS,
     WINDOWS,
+    analytics,
+    indicators,
+    profiles,
+    sensitive,
     windows,
 )
-
-# How a value depends on time.
-POINT_IN_TIME = "as known by the end of the day"
-NO_HISTORY = "uses a fact with no history (today's value)"
-FIXED = "does not change with time"
-
-# How sensitive a value is. Nothing in stage 5A holds a name, an address or a sensitive KYC fact.
-ACTIVITY = "ACTIVITY"  # worked out from payments, sessions and links
-FROM_PROFILE = "FROM_PROFILE"  # also uses a customer's profile, or protected personal data
-USES_PROFILE = ("inflow_vs_expected_ratio", "cash_vs_business_expected_ratio", "shared_address_customers", "foreign_sessions_30d")
-
-
-@dataclass(frozen=True)
-class Column:
-    """One Gold column and the facts the catalog records about it."""
-
-    name: str
-    kind: str
-    nullable: bool
-    meaning: str
-    sources: str = ""
-    window_days: int | None = None
-    timing: str = POINT_IN_TIME
-    typologies: str = ""
-
-
-@dataclass(frozen=True)
-class Table:
-    """One Gold table: its columns, its key and the CHECK rules it carries."""
-
-    name: str
-    columns: tuple[Column, ...]
-    key: tuple[str, ...]
-    checks: tuple[str, ...] = ()
-    designed: bool = False
-
-
-# Typology codes, shortened for the catalog.
-STR, LAY, MULE, FUN, SHELL, CASH, CRY = (
-    "STRUCTURING",
-    "LAYERING",
-    "MONEY_MULE",
-    "FUNNEL_ACCOUNT",
-    "SHELL_COMPANY",
-    "CASH_INTENSIVE",
-    "CRYPTO_CYCLING",
+from aml_platform.gold.spec import (
+    ACTIVITY,
+    CASH,
+    FIXED,
+    FROM_PROFILE,
+    FUN,
+    HAW,
+    LAY,
+    LUX,
+    MULE,
+    NO_HISTORY,
+    POINT_IN_TIME,
+    REAL,
+    SAN,
+    SHELL,
+    STR,
+    Cell,
+    Column,
+    Table,
+    table_of,
 )
-HAW, SAN, REAL, LUX = "HAWALA", "SANCTIONS_EVASION", "REAL_ESTATE", "LUXURY_ASSET"
+
+USES_PROFILE = ("inflow_vs_expected_ratio", "cash_vs_business_expected_ratio", "shared_address_customers", "foreign_sessions_30d")
+# A stage 5B column worked out with one of these is marked as using profile facts.
+PROFILE_SOURCES = ("kyc_profile", "customer", "business", "business_ownership", "business_profile", "customer_profile")
 
 
 def _designed(name: str, extras: tuple[Column, ...], notes: dict[str, tuple]) -> Table:
@@ -130,12 +112,12 @@ def activity_table() -> Table:
             "quiet_days_before",
             "INT",
             True,
-            "Days since the account's previous active day",
+            "Quiet days since the previous active day the bank had recorded by then",
             pay,
             typologies=MULE,
         ),
         Column("party_first_date", "DATE", True, "First day this account dealt with the other party", pay),
-        Column("location_idle_days", "INT", True, "For cash: days since this account last used this place; empty if never", pay),
+        Column("location_idle_days", "INT", True, "For cash: days since the last use of this place recorded by then; empty if none", pay),
         Column(
             "circle2_known_date",
             "DATE",
@@ -315,6 +297,52 @@ def window_table(subject: str) -> Table:
     return Table(f"{subject}_window", tuple(columns), (key, "as_of_date"))
 
 
+def _profiled(name: str, cells: tuple[Cell, ...], key: tuple[str, ...], checks: tuple = ()) -> Table:
+    """Input: a stage 5B table's cells. Output: the table, with columns that use profile facts marked."""
+    found = table_of(name, cells, key, checks)
+    marked = tuple(
+        replace(c, sensitivity=FROM_PROFILE)
+        if not c.sensitivity and any(s.strip() in PROFILE_SOURCES for s in c.sources.split(","))
+        else c
+        for c in found.columns
+    )
+    return replace(found, columns=marked)
+
+
+def stage_b_tables() -> tuple[Table, ...]:
+    """Output: the tables stage 5B adds, in the order they are built."""
+    by_subject = lambda name, key, cells, checks=(): _profiled(name, cells, (key, "as_of_date", "feature_set_version"), checks)
+    return (
+        _profiled(
+            "transaction_indicator",
+            indicators.PAYMENT_CELLS,
+            ("transaction_id", "account_id", "direction"),
+            ("direction IN ('IN','OUT')", "amount_usd > 0"),
+        ),
+        by_subject("account_profile", "account_id", profiles.ACCOUNT_CELLS, ("age_days >= 0", "alerts_open <= alerts_to_date")),
+        by_subject("customer_profile", "customer_id", profiles.CUSTOMER_CELLS, ("tenure_days >= 0", "cases_open <= cases_to_date")),
+        by_subject("counterparty_profile", "counterparty_id", profiles.COUNTERPARTY_CELLS, ("days_known >= 0",)),
+        by_subject("business_profile", "business_id", profiles.BUSINESS_CELLS, ("age_days >= 0",)),
+        by_subject("typology_indicator", "customer_id", indicators.TYPOLOGY_CELLS),
+        by_subject(
+            "alert_analytics",
+            "alert_reason",
+            analytics.ALERT_CELLS,
+            ("open_at_date + closed_to_date = raised_to_date", "closed_no_action_to_date + escalated_to_date = closed_to_date"),
+        ),
+        by_subject(
+            "investigation_analytics",
+            "case_type",
+            analytics.CASE_CELLS,
+            (
+                "open_at_date + closed_to_date = opened_to_date",
+                "false_positive_to_date + insufficient_evidence_to_date + escalated_to_date + reports_filed_to_date = closed_to_date",
+            ),
+        ),
+        by_subject("customer_sensitive_profile", "customer_id", sensitive.CELLS),
+    )
+
+
 def catalog_table() -> Table:
     """Output: the table describing every Gold column."""
     words = (
@@ -337,7 +365,7 @@ def catalog_table() -> Table:
 
 @lru_cache(maxsize=1)
 def tables() -> tuple[Table, ...]:
-    """Output: the Gold tables of stage 5A, in the order they are built."""
+    """Output: the Gold tables, in the order they are built."""
     return (
         activity_table(),
         network_table(),
@@ -347,6 +375,7 @@ def tables() -> tuple[Table, ...]:
         window_table("customer"),
         customer_features_table(),
         customer_behaviour_table(),
+        *stage_b_tables(),
         catalog_table(),
     )
 
@@ -384,7 +413,7 @@ def catalog_rows() -> list[dict]:
             "window_days": c.window_days,
             "timing": c.timing,
             "typologies": c.typologies or None,
-            "sensitivity": FROM_PROFILE if c.name in USES_PROFILE else ACTIVITY,
+            "sensitivity": c.sensitivity or (FROM_PROFILE if c.name in USES_PROFILE else ACTIVITY),
             "feature_set_version": FEATURE_SET_VERSION,
         }
         for t in tables()

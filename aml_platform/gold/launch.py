@@ -2,7 +2,7 @@
 
     python -m aml_platform.gold.launch show
         prints what would be uploaded and started. Uses no network and reads no secret.
-    python -m aml_platform.gold.launch run --step gold --yes-use-databricks
+    python -m aml_platform.gold.launch run --step gold2 --yes-use-databricks
 
 The safety rules are those of the data test's launcher (aml_platform/cloud/launch.py), whose code it
 uses: nothing happens without --yes-use-databricks; the run is a one-time serverless run with
@@ -23,10 +23,11 @@ from aml_platform.silver import launch as silver_launch
 
 RECORD = shared.ROOT / "local_data" / "databricks_gold_runs.json"
 FOLDER = "aml_platform_gold"  # in the user's workspace, used only by these runs
-# How long a Gold run takes in Databricks is not measured: one hour for the run, watched for 75
-# minutes so the watching never ends first (as for Silver, D-103).
-TIMEOUT_SECONDS = 3600
-POLLS = 150  # looks, 30 seconds apart
+# How long a build of all of Gold takes in Databricks is not measured, and its practice is several
+# times larger than stage 5A's: two hours for the run, watched for two and a quarter so the
+# watching never ends first (D-116).
+TIMEOUT_SECONDS = 7200
+POLLS = 270  # looks, 30 seconds apart
 
 
 def check_allowed(runs: list[dict], step: str, silver_runs: list[dict]) -> None:
@@ -107,7 +108,7 @@ def start(client, step: str, version: str, mode: str, record: Path, silver_recor
 def show() -> None:
     """Prints what a run would send, without any network use and without reading .env."""
     shared.say(f"{len(shared.files_to_upload())} files would be uploaded.")
-    request = run_request("<your own workspace folder>", "gold", "<commit>", 1, "standard")
+    request = run_request("<your own workspace folder>", "gold2", "<commit>", 1, "standard")
     shared.say("one-time run request:\n" + json.dumps(request, indent=1))
 
 

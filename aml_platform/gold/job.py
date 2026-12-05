@@ -1,6 +1,6 @@
 """The Gold program that runs inside Databricks, as a one-time serverless run.
 
-    --step gold   create the Gold objects; practice on a made-up world with hand-worked values; refuse
+    --step gold2  create the Gold objects; practice on a made-up world with hand-worked values; refuse
                   Silver that is holding rows back; build Gold; build again (must add nothing); check;
                   recalculate a sample a second way; rebuild one day without its future; record
 
@@ -40,6 +40,7 @@ from aml_platform.gold import (
     load,
     practice,
     reference,
+    reference_b,
     schema,
     tables,
 )
@@ -55,6 +56,16 @@ RARE_FACTS = (
     "rapid_out_usd_30d",
     "new_parties_30d",
     "high_risk_out_usd_30d",
+)
+# The same for the pattern values: how many customer month ends show each rarer one.
+RARE_PATTERNS = (
+    "invoices_priced_above_range_90d",
+    "invoices_overpaid_90d",
+    "crypto_to_mixing_usd_90d",
+    "real_estate_out_usd_90d",
+    "luxury_out_usd_90d",
+    "money_service_out_usd_30d",
+    "high_risk_owner_businesses",
 )
 
 
@@ -91,10 +102,17 @@ def held_back(run_sql, places: Places) -> int | None:
     return int(row["held"]) if int(row["n"]) else None
 
 
+def recalculate(run_sql, places: Places, build: int, size: int = reference.SAMPLE) -> tuple[list, list]:
+    """Output: (the second calculator's results for every table it covers, examples of differences)."""
+    first, examples = reference.run(run_sql, places, build, size)
+    second, more = reference_b.run(run_sql, places, build, size)
+    return [*first, *second], [*examples, *more]
+
+
 def try_practice(spark, run_sql, places: Places) -> dict:
     """Builds the made-up world and recalculates all of it. Output: the verdict for the summary."""
     tried = practice.self_test(spark, run_sql, places, RUN_PREFIX + "PRACTICE", audit.now())
-    results, examples = reference.run(run_sql, places, tried["build"]["build"])
+    results, examples = recalculate(run_sql, places, tried["build"]["build"])
     disagreeing = checks.failed(results)
     return {
         "ok": tried["ok"] and not disagreeing and all(r.rows_checked for r in results),
@@ -116,11 +134,20 @@ def facts_present(run_sql, places: Places, build: int) -> dict[str, int]:
     return {name: int(row[name]) for name in RARE_FACTS}
 
 
+def patterns_present(run_sql, places: Places, build: int) -> dict[str, int]:
+    """Output: for each rarer pattern value, the customer month ends of this build that show it."""
+    counted = ", ".join(
+        f"coalesce(sum(CASE WHEN `{name}` > 0 THEN 1 ELSE 0 END), 0) AS `{name}`" for name in RARE_PATTERNS
+    )
+    row = run_sql(f"SELECT {counted} FROM {places.table('typology_indicator')} WHERE `_gold_build` = {int(build)}")[0]
+    return {name: int(row[name]) for name in RARE_PATTERNS}
+
+
 def prove(run_sql, places: Places, built: dict, sample: int, watch) -> tuple[list, dict]:
     """Runs the three proofs on a build. Output: (every result, what the summary says about them)."""
     number = built["build"]
     ordinary = watch.time("checks", lambda: checks.run(run_sql, places, number))
-    recalculated, examples = watch.time("second_calculator", lambda: reference.run(run_sql, places, number, sample))
+    recalculated, examples = watch.time("second_calculator", lambda: recalculate(run_sql, places, number, sample))
     day = checks.proof_day(run_sql, places, number)
     cut = watch.time("cut_off", lambda: checks.cut_off(run_sql, places, number, day))
     told = {
@@ -221,6 +248,7 @@ def run_step(spark, args: argparse.Namespace) -> dict:
         gold_rows=sum(rows.values()),
         tables=len(schema.tables()),
         facts_present=facts_present(run_sql, places, built["build"]),
+        patterns_present=patterns_present(run_sql, places, built["build"]),
         silver_unchanged=unchanged,
         audit_events=audit.verify(run_sql, places, STREAM)[0],
         stage_seconds=watch.seconds,

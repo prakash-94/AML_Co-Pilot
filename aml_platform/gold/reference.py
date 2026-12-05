@@ -205,20 +205,26 @@ class World:
             self._once[key] = hours if hours is not None and hours <= DWELL_LIMIT_HOURS else None
         return self._once[key]
 
-    def place_was_new(self, side: Side, day: date) -> bool:
+    def place_was_new(self, side: Side) -> bool:
         """Output: whether this cash place had not been used before, or not for a long time, going by
-        the payments recorded by the given day.
+        the payments the bank had recorded when it recorded this one.
         """
         earlier = [
             s.day
             for s in self.sides[side.account]
-            if s.real and s.recorded <= day and s.kind in CASH and s.location == side.location and s.day < side.day
+            if s.real and s.recorded <= side.recorded and s.kind in CASH
+            and s.location == side.location and s.day < side.day
         ]
         return not earlier or (side.day - max(earlier)).days > PLACE_IDLE_DAYS
 
-    def quiet_days_before(self, side: Side, day: date) -> int | None:
-        """Output: quiet days before this payment's day, among payments recorded by the given day."""
-        earlier = [s.day for s in self.sides[side.account] if s.real and s.recorded <= day and s.day < side.day]
+    def quiet_days_before(self, side: Side) -> int | None:
+        """Output: quiet days before this payment's day, going by the payments the bank had recorded
+        when it recorded this one.
+        """
+        earlier = [
+            s.day for s in self.sides[side.account]
+            if s.real and s.recorded <= side.recorded and s.day < side.day
+        ]
         return (side.day - max(earlier)).days - 1 if earlier else None
 
     def first_seen(self, account: str, day: date, matches) -> date | None:
@@ -327,10 +333,11 @@ class World:
             s.party
             for s in month
             if s.party and other(s)
-            and self.first_seen(s.account, day, lambda o, s=s: o.party == s.party) > day - timedelta(days=30)
+            and self.first_seen(s.account, s.recorded, lambda o, s=s: o.party == s.party)
+            > day - timedelta(days=30)
         }
-        new_places = {s.location for s in month if s.location and s.kind in CASH and self.place_was_new(s, day)}
-        quiet = [(s, self.quiet_days_before(s, day)) for s in month]
+        new_places = {s.location for s in month if s.location and s.kind in CASH and self.place_was_new(s)}
+        quiet = [(s, self.quiet_days_before(s)) for s in month]
         round_trips = lambda steps: sum(
             1 for s in outs if (known := self.circle_known(s, steps)) is not None and known <= day
         )

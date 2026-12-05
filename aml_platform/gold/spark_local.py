@@ -168,6 +168,7 @@ def practice() -> dict:
     # Here only to see that Spark accepts them; the practice has no Silver run to read.
     found["silver_rows_held_back"] = job.held_back(run_sql, places)
     found["facts_present"] = job.facts_present(run_sql, places, 1)
+    found["patterns_present"] = job.patterns_present(run_sql, places, 1)
     return found
 
 

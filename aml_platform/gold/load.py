@@ -18,9 +18,13 @@ from aml_platform.gold import (
     SILVER_READ,
     Places,
     activity,
+    analytics,
     features,
+    indicators,
     network,
+    profiles,
     schema,
+    sensitive,
     tables,
 )
 
@@ -34,10 +38,33 @@ STEPS = (
     ("customer_window", features.customer_window_views),
     ("customer_features_daily", features.customer_features_views),
     ("customer_behaviour_daily", features.customer_behaviour_views),
+    # stage 5B: each reads only tables above it in this list, and Silver
+    ("transaction_indicator", indicators.transaction_indicator_views),
+    ("account_profile", profiles.account_profile_views),
+    ("customer_profile", profiles.customer_profile_views),
+    ("counterparty_profile", profiles.counterparty_profile_views),
+    ("business_profile", profiles.business_profile_views),
+    ("typology_indicator", indicators.typology_indicator_views),
+    ("alert_analytics", analytics.alert_analytics_views),
+    ("investigation_analytics", analytics.investigation_analytics_views),
+    ("customer_sensitive_profile", sensitive.customer_sensitive_views),
 )
 CATALOG = "feature_catalog"
 # The files whose contents decide the values Gold holds.
-DEFINING = ("__init__.py", "activity.py", "features.py", "load.py", "network.py", "schema.py", "windows.py")
+DEFINING = (
+    "__init__.py",
+    "activity.py",
+    "analytics.py",
+    "features.py",
+    "indicators.py",
+    "load.py",
+    "network.py",
+    "profiles.py",
+    "schema.py",
+    "sensitive.py",
+    "spec.py",
+    "windows.py",
+)
 
 
 def code_fingerprint(folder: Path | None = None) -> str:

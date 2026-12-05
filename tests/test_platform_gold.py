@@ -26,21 +26,28 @@ from aml_platform.generator import writer
 from aml_platform.generator.config import HALF_PART
 from aml_platform.gold import (
     FORBIDDEN_COLUMNS,
+    SENSITIVE_COLUMNS,
+    SENSITIVE_TABLES,
     SILVER_READ,
     STEPS,
     STREAM,
     Places,
     activity,
+    analytics,
     checks,
     features,
+    indicators,
     job,
     launch,
     load,
     local,
     practice,
+    profiles,
     reference,
+    reference_b,
     schema,
     spark_local,
+    spec,
     tables,
 )
 from aml_platform.gold.local import GoldSpark
@@ -180,7 +187,7 @@ def test_forgetting_reversals_fails_the_practice(tmp_path, monkeypatch):
 
 
 def test_using_a_later_kyc_fact_fails_the_practice(tmp_path, monkeypatch):
-    monkeypatch.setattr(features, "_valid", lambda alias, day: f"{alias}.`valid_to` IS NULL")
+    monkeypatch.setattr(features, "valid", lambda alias, day: f"{alias}.`valid_to` IS NULL")
     assert practice_with(tmp_path)["ok"] is False
 
 
@@ -215,8 +222,157 @@ def test_cutting_silver_still_refuses_a_table_gold_may_not_read():
 
 
 def test_every_table_that_has_a_day_is_cut_in_the_proof():
-    dated = {"payment_transaction", "digital_session", "account", "account_holder", "customer", "kyc_profile", "business_ownership", "crypto_event"}
+    dated = {
+        "payment_transaction", "digital_session", "account", "account_holder", "customer", "kyc_profile",
+        "business", "business_ownership", "counterparty", "crypto_event", "alert_history",
+        "investigation_case_history", "trade_invoice", "shipment", "fx_rate",
+    }
     assert set(checks.CUTS) == dated and dated <= set(SILVER_READ)
+    assert set(checks.LATER) <= dated
+
+
+def test_the_cut_blanks_what_was_not_yet_known_and_leaves_out_forbidden_columns():
+    alert = checks.cut_view(PRACTICE, "alert_history", "2026-05-31")
+    for column in ("closed_date", "outcome", "case_id"):
+        assert f"CASE WHEN `closed_date` <= '2026-05-31' THEN `{column}` END AS `{column}`" in alert
+    assert "`raised_date` <= '2026-05-31'" in alert
+    for name in SILVER_READ:
+        view = checks.cut_view(PRACTICE, name, "2026-05-31")
+        assert not any(f"`{column}`" in view for column in FORBIDDEN_COLUMNS), name
+
+
+def test_the_proof_rebuilds_the_totals_and_every_stage_b_table():
+    stage_b = {t.name for t in schema.stage_b_tables()}
+    assert set(checks.PROVEN) == {"account_window", "customer_window"} | stage_b and len(stage_b) == 9
+
+
+@pytest.mark.parametrize(
+    "table, change",
+    [
+        ("customer_window", "SET tx_count_1d = tx_count_1d + 1"),
+        ("transaction_indicator", "SET earlier_payments_90d = earlier_payments_90d + 1"),
+        ("account_profile", "SET alerts_to_date = alerts_to_date + 1"),
+        ("customer_profile", "SET tenure_days = tenure_days + 1"),
+        ("counterparty_profile", "SET days_known = days_known + 1"),
+        ("business_profile", "SET age_days = age_days + 1"),
+        ("typology_indicator", "SET invoices_90d = invoices_90d + 1"),
+        ("alert_analytics", "SET customers_to_date = customers_to_date + 1"),
+        ("investigation_analytics", "SET accounts_to_date = accounts_to_date + 1"),
+        ("customer_sensitive_profile", "SET declared_annual_income_usd = 1"),
+    ],
+)
+def test_rebuilding_without_the_future_catches_a_changed_value_in_each_table(copy, table, change):
+    spark, run_sql, build = copy
+    day = "2026-05-31"
+    spark.db.execute(f"UPDATE {named(PRACTICE, table)} {change} WHERE as_of_date = '{day}'")
+    assert (table, f"same_without_the_future:{day}") in failures(checks.cut_off(run_sql, PRACTICE, build, day))
+
+
+def test_a_table_with_nothing_stored_for_a_day_is_not_rebuilt_but_still_listed(copy):
+    spark, run_sql, build = copy
+    spark.statements.clear()
+    results = checks.cut_off(run_sql, PRACTICE, build, "2026-05-02")  # not a month end: no profiles
+    looked = {r.table.rsplit(".", 1)[-1]: r.rows_checked for r in results}
+    assert set(looked) == set(checks.PROVEN)
+    assert looked["account_profile"] == 0 and looked["account_window"] > 0 and looked["transaction_indicator"] > 0
+    assert not any("VIEW gold_account_profile_new " in s for s in spark.statements)
+
+
+# ── stage 5B and late payments: results and facts that arrive later stay unknown until then ──
+def test_a_payment_recorded_days_late_never_changes_an_earlier_day(tmp_path, monkeypatch):
+    real = activity.used_days
+    known_always = lambda place, condition: real(place, condition).replace("min(`recorded_date`) AS", "'1900-01-01' AS")
+    monkeypatch.setattr(activity, "used_days", known_always)
+    verdict = practice_with(tmp_path)
+    assert verdict["ok"] is False
+    assert any("A3 2026-05-12 new_cash_places_30d: expected 2, found 1" in line for line in verdict["wrong"])
+    assert any("Q02|A3" in line and "is_new_cash_place" in line for line in verdict["wrong"])
+
+
+def test_a_quiet_spell_is_judged_as_known_when_the_payment_was_recorded(tmp_path, monkeypatch):
+    real = practice.rows
+    deposit = {"beneficiary_account_id": "A4", "location_id": "L1", "originator_country_code": None}
+
+    def with_a_late_one():
+        """Output: the practice rows, a deposit long before and one between recorded very late."""
+        found = real()
+        found["payment_transaction"] += [
+            practice._pay("Z1", "2026-02-01", "09:00:00", "CASH_DEPOSIT", "10.00", **deposit),
+            practice._pay("Z2", "2026-04-01", "09:00:00", "CASH_DEPOSIT", "10.00", posted="2026-05-08 09:00:00", **deposit),
+        ]
+        return found
+
+    monkeypatch.setattr(practice, "rows", with_a_late_one)
+    spark = GoldSpark(tmp_path)
+    run_sql = runner(spark)
+    tables.provision(run_sql, PRACTICE, practice.SILVER)
+    practice.insert_rows(spark, run_sql, PRACTICE)
+    build = load.build(spark, run_sql, PRACTICE, "GLD_LATE", NOW)["build"]
+    # on 7 May the April deposit was not yet known: 94 quiet days since February, not 35
+    quiet = run_sql(
+        f"SELECT `quiet_days_before` AS n FROM {PRACTICE.table('account_activity')} "
+        "WHERE `transaction_id` = 'P09' AND `account_id` = 'A4'"
+    )
+    assert int(quiet[0]["n"]) == 94
+    results, examples = job.recalculate(run_sql, PRACTICE, build)
+    assert examples == [] and failures(results) == set()
+    assert failures(checks.cut_off(run_sql, PRACTICE, build, "2026-05-07")) == set()
+
+
+def test_counting_an_alert_or_case_result_before_closing_fails_the_practice(tmp_path, monkeypatch):
+    monkeypatch.setattr(profiles, "_closed_as", lambda alias, column, value: f"{alias}.`{column}` = '{value}'")
+    verdict = practice_with(tmp_path)
+    assert verdict["ok"] is False and any("reports_filed_to_date" in line for line in verdict["wrong"])
+
+
+def test_counting_later_closings_in_the_history_numbers_fails_the_practice(tmp_path, monkeypatch):
+    # consistent with itself, so only the hand-worked values can notice it
+    monkeypatch.setattr(analytics, "CLOSED", "g.`closed_date` IS NOT NULL")
+    monkeypatch.setattr(analytics, "STILL_OPEN", "g.`closed_date` IS NULL")
+    verdict = practice_with(tmp_path)
+    assert verdict["ok"] is False and any(line.startswith("alert_analytics") for line in verdict["wrong"])
+
+
+def test_history_counts_that_do_not_add_up_are_refused_by_the_tables_own_rule(tmp_path, monkeypatch):
+    monkeypatch.setattr(analytics, "CLOSED", "g.`closed_date` IS NOT NULL")
+    with pytest.raises(RuntimeError, match="alert_analytics: CHECK rule"):
+        practice_with(tmp_path)
+
+
+def test_a_shipment_sent_after_the_day_fails_the_practice(tmp_path, monkeypatch):
+    real = indicators._trade
+    early = lambda places: [(n, q.replace("h.`ship_date` <= k.`as_of_date`", "h.`ship_date` IS NOT NULL")) for n, q in real(places)]
+    monkeypatch.setattr(indicators, "_trade", early)
+    verdict = practice_with(tmp_path)
+    assert verdict["ok"] is False and any("shipped_to_invoiced_ratio_90d" in line for line in verdict["wrong"])
+
+
+def test_a_crypto_sale_made_after_the_day_fails_the_practice(tmp_path, monkeypatch):
+    monkeypatch.setattr(indicators, "_recent", lambda column: f"{column} > date_add(k.`as_of_date`, -90)")
+    verdict = practice_with(tmp_path)
+    assert verdict["ok"] is False and any("crypto_sold_usd_90d" in line for line in verdict["wrong"])
+
+
+def test_the_hand_worked_values_cover_every_stage_b_table_and_the_later_traps():
+    found = practice.expected()
+    assert {t.name for t in schema.stage_b_tables()} <= {table for table, *_ in found}
+    by_hand = {(table, subject, column): value for table, subject, _, column, value in found}
+    # the alert closing in June is still open, the June shipment unsent and the June sale unmade
+    assert by_hand[("customer_profile", "CB1", "alerts_open")] == 1
+    assert by_hand[("typology_indicator", "CB1", "shipped_to_invoiced_ratio_90d")] == 0.5
+    assert by_hand[("typology_indicator", "CB1", "crypto_sold_usd_90d")] == 0
+    assert by_hand[("customer_profile", "C1", "reports_filed_to_date")] == 0
+
+
+@pytest.mark.parametrize(
+    "table",
+    ["account_profile", "customer_profile", "counterparty_profile", "business_profile", "typology_indicator", "customer_sensitive_profile"],
+)
+def test_a_missing_month_end_row_is_caught(copy, table):
+    spark, run_sql, build = copy
+    name = named(PRACTICE, table)
+    spark.db.execute(f"DELETE FROM {name} WHERE rowid = (SELECT min(rowid) FROM {name})")
+    assert (table, "every_subject_at_each_month_end") in failures(checks.run(run_sql, PRACTICE, build))
 
 
 # ── every check can fail ──
@@ -236,6 +392,18 @@ def test_all_checks_pass_on_an_untouched_build(copy):
         ("account_window", "SET out_usd_30d = out_usd_30d + 1", ("account_window", "recalculated:out_usd_30d")),
         ("customer_window", "SET tx_count_30d = tx_count_30d + 1", ("customer_window", "equals_accounts:tx_count_30d")),
         ("customer_window", "SET in_usd_30d = in_usd_30d + 1", ("customer_window", "equals_accounts:in_usd_30d")),
+        ("transaction_indicator", "SET amount_usd = amount_usd + 1", ("transaction_indicator", "equals_silver_payments")),
+        (
+            "counterparty_profile",
+            "SET received_from_us_usd_90d = received_from_us_usd_90d + 1",
+            ("counterparty_profile", "recalculated:received_from_us_usd_90d"),
+        ),
+        ("alert_analytics", "SET raised_to_date = raised_to_date + 1", ("alert_analytics", "adds_up_to_silver_history")),
+        (
+            "investigation_analytics",
+            "SET opened_to_date = opened_to_date + 1",
+            ("investigation_analytics", "adds_up_to_silver_history"),
+        ),
     ],
 )
 def test_a_planted_wrong_value_is_caught(copy, table, change, found):
@@ -275,6 +443,14 @@ def test_the_second_calculator_agrees_with_gold_on_every_practice_row(copy):
     assert len(results) == 7 and all(r.rows_checked for r in results)
 
 
+def test_the_second_calculator_agrees_with_every_stage_b_table(copy):
+    _, run_sql, build = copy
+    results, examples = reference_b.run(run_sql, PRACTICE, build)
+    assert examples == [] and failures(results) == set()
+    assert {r.table.rsplit(".", 1)[-1] for r in results} == {t.name for t in schema.stage_b_tables()}
+    assert all(r.rows_checked for r in results)
+
+
 @pytest.mark.parametrize(
     "table, change",
     [
@@ -285,12 +461,21 @@ def test_the_second_calculator_agrees_with_gold_on_every_practice_row(copy):
         ("customer_features_daily", "SET shared_device_customer_count_30d = 9"),
         ("customer_behaviour_daily", "SET foreign_sessions_30d = foreign_sessions_30d + 1"),
         ("network_edge_daily", "SET event_count = event_count + 1"),
+        ("transaction_indicator", "SET is_rapid_out = 1 - is_rapid_out"),
+        ("account_profile", "SET holders_count = holders_count + 1"),
+        ("customer_profile", "SET kyc_versions_to_date = kyc_versions_to_date + 1"),
+        ("counterparty_profile", "SET new_accounts_30d = new_accounts_30d + 1"),
+        ("business_profile", "SET directors = directors + 1"),
+        ("typology_indicator", "SET cash_regions_30d = cash_regions_30d + 1"),
+        ("alert_analytics", "SET repeat_customers_to_date = repeat_customers_to_date + 1"),
+        ("investigation_analytics", "SET from_alerts_to_date = from_alerts_to_date + 1"),
+        ("customer_sensitive_profile", "SET is_pep = 1 - coalesce(is_pep, 0)"),
     ],
 )
 def test_the_second_calculator_catches_a_wrong_value_in_each_table(copy, table, change):
     spark, run_sql, build = copy
     spark.db.execute(f"UPDATE {named(PRACTICE, table)} {change}")
-    results, examples = reference.run(run_sql, PRACTICE, build)
+    results, examples = job.recalculate(run_sql, PRACTICE, build)
     assert (table, "second_calculator") in failures(results) and examples
 
 
@@ -306,6 +491,16 @@ def test_a_column_the_second_calculator_does_not_work_out_counts_as_a_failure():
     examples = []
     found = reference.compare("account_features_daily", stored, {("A1", date(2026, 5, 1)): {}}, examples)
     assert found.rows_failed == 1 and "not worked out" in examples[0]
+
+
+def test_the_stage_b_calculators_small_helpers():
+    assert reference_b.divided(1, 4) == 0.25 and reference_b.divided(1, 0) is None
+    assert reference_b.divided(None, 4) is None and reference_b.divided(1, None) is None
+    day = date(2026, 5, 31)
+    assert reference_b.after("2026-05-02", day, 30) and not reference_b.after("2026-05-01", day, 30)
+    assert not reference_b.after("2026-06-01", day, 30) and not reference_b.after(None, day, 30)
+    assert reference_b.closed_by({"closed_date": "2026-05-31"}, day)
+    assert not reference_b.closed_by({"closed_date": "2026-06-01"}, day) and not reference_b.closed_by({"closed_date": None}, day)
 
 
 def test_values_are_compared_exactly_enough():
@@ -333,7 +528,7 @@ def test_the_sample_is_the_same_each_time(copy):
 def test_gold_may_read_only_its_listed_silver_tables():
     for name in SILVER_READ:
         assert GOLD.silver_table(name) == f"{CATALOG}.silver.{name}"
-    for name in ("customer_pii", "counterparty_pii", "quarantine_record", "sanctions_entry", "legacy_alert"):
+    for name in ("customer_pii", "counterparty_pii", "quarantine_record", "watchlist_entry", "legacy_alert"):
         with pytest.raises(KeyError):
             GOLD.silver_table(name)
 
@@ -343,6 +538,31 @@ def test_no_gold_column_holds_personal_or_free_text():
         for column in table.columns:
             assert column.name not in FORBIDDEN_COLUMNS, table.name
             assert not column.name.endswith("_token"), column.name
+            assert column.name not in SENSITIVE_COLUMNS or table.name in SENSITIVE_TABLES, table.name
+
+
+def test_the_sensitive_table_has_an_area_of_its_own():
+    for places, area in ((GOLD, "gold_sensitive"), (PRACTICE, "gold_test")):
+        assert places.table("customer_sensitive_profile") == f"{CATALOG}.{area}.customer_sensitive_profile"
+    assert GOLD.table("customer_profile") == f"{CATALOG}.gold.customer_profile"
+    assert "gold_sensitive" in GOLD.schemas
+
+
+def test_only_the_sensitive_builder_names_the_sensitive_facts():
+    folder = shared.ROOT / "aml_platform" / "gold"
+    allowed = {"__init__.py", "sensitive.py", "practice.py", "reference_b.py"}  # the last two only test
+    for path in folder.glob("*.py"):
+        if path.name in allowed:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for column in SENSITIVE_COLUMNS:
+            assert not re.search(rf"\b{column}\b", text), (path.name, column)
+
+
+def test_the_history_views_name_their_columns_so_free_text_cannot_ride_along():
+    for make in (analytics.alert_analytics_views, analytics.investigation_analytics_views):
+        steps, _ = make(GOLD, 1)
+        assert not any("h.*" in query or "summary_text" in query for _, query in steps)
 
 
 def test_gold_code_never_names_the_answer_key():
@@ -375,6 +595,22 @@ def test_facts_with_no_history_say_so():
         assert by_name[("customer_behaviour_daily", name)] == schema.NO_HISTORY, name
     assert by_name[("account_window", "high_risk_out_usd_30d")] == schema.NO_HISTORY
     assert by_name[("customer_features_daily", "cash_vs_business_expected_ratio")] == schema.NO_HISTORY
+
+
+@pytest.mark.parametrize(
+    "table, column, timing",
+    [
+        ("transaction_indicator", "is_anonymizer_session", schema.NO_HISTORY),
+        ("transaction_indicator", "is_high_risk_country", schema.NO_HISTORY),
+        ("counterparty_profile", "category_code", schema.NO_HISTORY),
+        ("business_profile", "employee_count", schema.NO_HISTORY),
+        ("typology_indicator", "invoices_overpaid_90d", spec.BY_ITS_DATE),
+        ("typology_indicator", "shipped_to_invoiced_ratio_90d", spec.BY_ITS_DATE),
+        ("typology_indicator", "crypto_swaps_90d", spec.BY_ITS_DATE),
+    ],
+)
+def test_stage_b_values_say_how_they_depend_on_time(table, column, timing):
+    assert next(c for c in schema.table(table).columns if c.name == column).timing == timing
 
 
 # ── numbered builds ──
@@ -486,7 +722,11 @@ def test_a_cash_place_counts_as_new_only_when_never_used_or_idle_for_long(copy):
 
 def test_every_value_in_the_catalog_has_a_sensitivity_and_profile_facts_are_marked():
     rows = {(r["table_name"], r["column_name"]): r["sensitivity"] for r in schema.catalog_rows()}
-    assert set(rows.values()) == {schema.ACTIVITY, schema.FROM_PROFILE}
+    assert set(rows.values()) == {"ACTIVITY", "FROM_PROFILE", "SENSITIVE"}
+    secret = {key for key, value in rows.items() if value == "SENSITIVE"}
+    assert {table for table, _ in secret} == set(SENSITIVE_TABLES)
+    assert {column for _, column in secret} >= set(SENSITIVE_COLUMNS)
+    assert rows[("customer_profile", "kyc_risk_rating")] == "FROM_PROFILE"
     for name in schema.USES_PROFILE:
         marked = [value for (_, column), value in rows.items() if column == name]
         assert marked and set(marked) == {schema.FROM_PROFILE}, name
@@ -543,9 +783,9 @@ def job_run(tmp_path_factory, silver_data):
     """One run of the Gold job on the small data: (session, summary, the pass marks for it)."""
     spark = from_silver(silver_data, tmp_path_factory.mktemp("gold"))
     spark.statements.clear()
-    summary = job.main(["--step", "gold", "--code-version", "abc1234"], spark=spark)
+    summary = job.main(["--step", "gold2", "--code-version", "abc1234"], spark=spark)
     rows = summary["build"]["rows"]
-    small = {"tables": 9, "rows": {name: rows[name] for name in STEPS["gold"]["rows"]}}
+    small = {"tables": 18, "rows": {name: rows[name] for name in STEPS["gold2"]["rows"]}}
     return spark, summary, small
 
 
@@ -568,6 +808,9 @@ def test_the_job_builds_proves_and_records(job_run):
 def test_the_job_on_real_shaped_data_finds_facts(job_run):
     summary = job_run[1]
     assert summary["facts_present"]["rapid_out_usd_30d"] > 0 and summary["facts_present"]["new_parties_30d"] > 0
+    assert summary["patterns_present"]["real_estate_out_usd_90d"] > 0 and summary["patterns_present"]["luxury_out_usd_90d"] > 0
+    rows = summary["build"]["rows"]
+    assert all(rows[t.name] > 0 for t in schema.stage_b_tables())
     assert summary["build"]["rows"]["network_edge_daily"] > 0 and summary["second_calculator"]["rows"] > 0
 
 
@@ -575,6 +818,14 @@ def test_the_job_never_reads_the_answer_key_the_raw_layer_or_personal_data(job_r
     asked = [s for s in job_run[0].statements if s.startswith(("SELECT ", "INSERT ", "CREATE OR REPLACE TEMP VIEW "))]
     assert len(asked) > 100
     allowed = {f"{CATALOG}.{schema_name}.{t}" for schema_name in ("silver", "gold_test") for t in SILVER_READ}
+    writes_sensitive = re.compile(rf"INSERT INTO {CATALOG}\.(gold_sensitive\.customer_sensitive_profile|gold_test\.)")
+    for statement in asked:
+        if any(f"`{column}`" in statement for column in SENSITIVE_COLUMNS):
+            if statement.startswith("INSERT "):
+                assert writes_sensitive.match(statement), statement[:120]
+            elif statement.startswith("CREATE "):
+                assert re.match(r"CREATE OR REPLACE TEMP VIEW (gold_cut_kyc_profile|gold_se_\w+|gold_sensitive_new) ", statement), statement[:120]
+    assert any(s.startswith(f"INSERT INTO {CATALOG}.gold_sensitive.customer_sensitive_profile") for s in asked)
     for statement in asked:
         assert not re.search(r"\.(eval|bronze|silver_restricted|silver_test)\.", statement), statement[:120]
         for column in FORBIDDEN_COLUMNS:
@@ -591,8 +842,8 @@ def test_the_job_never_changes_silver(job_run):
 
 def test_the_job_passes_its_own_pass_marks(job_run, monkeypatch):
     _, summary, small = job_run
-    monkeypatch.setitem(STEPS, "gold", small)
-    assert launch.problems("gold", summary) == []
+    monkeypatch.setitem(STEPS, "gold2", small)
+    assert launch.problems("gold2", summary) == []
 
 
 @pytest.mark.parametrize(
@@ -624,20 +875,20 @@ def test_the_job_passes_its_own_pass_marks(job_run, monkeypatch):
 )
 def test_a_bad_or_missing_result_is_not_a_success(job_run, monkeypatch, key, value):
     _, summary, small = job_run
-    monkeypatch.setitem(STEPS, "gold", small)
+    monkeypatch.setitem(STEPS, "gold2", small)
     changed = dict(summary)
     if value == "missing":
         del changed[key]
     else:
         changed[key] = value
-    assert launch.problems("gold", changed)
+    assert launch.problems("gold2", changed)
 
 
 def test_a_wrong_total_is_not_a_success(job_run, monkeypatch):
     _, summary, small = job_run
-    wrong = {"tables": 9, "rows": {**small["rows"], "account_window": 1}}
-    monkeypatch.setitem(STEPS, "gold", wrong)
-    assert launch.problems("gold", summary) == ["the totals are not the expected ones"]
+    wrong = {"tables": 18, "rows": {**small["rows"], "account_window": 1}}
+    monkeypatch.setitem(STEPS, "gold2", wrong)
+    assert launch.problems("gold2", summary) == ["the totals are not the expected ones"]
 
 
 @pytest.mark.parametrize(
@@ -654,16 +905,16 @@ def test_gold_is_not_built_from_incomplete_or_unknown_silver(silver_data, tmp_pa
         for change in ("UPDATE", "DELETE"):
             spark.db.execute(f'DROP TRIGGER IF EXISTS "{GOLD.record(name)} no {change}"')
     spark.db.execute(damage.format(results=GOLD.record("data_quality_result"), runs=GOLD.record("pipeline_run")))
-    summary = job.main(["--step", "gold"], spark=spark)
+    summary = job.main(["--step", "gold2"], spark=spark)
     assert summary["status"] == "SILVER_INCOMPLETE" and "build" not in summary
     assert not any(s.startswith(f"INSERT INTO {CATALOG}.gold.") for s in spark.statements)
-    assert launch.problems("gold", summary)
+    assert launch.problems("gold2", summary)
 
 
 def test_the_job_stops_before_the_real_build_if_the_practice_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(practice, "expected", lambda: [("account_window", "A1", "2026-05-01", "tx_count_1d", 99)])
     spark = GoldSpark(tmp_path)
-    summary = job.main(["--step", "gold"], spark=spark)
+    summary = job.main(["--step", "gold2"], spark=spark)
     assert summary["status"] == "PRACTICE_FAILED" and "build" not in summary
     assert not any(s.startswith(f"INSERT INTO {CATALOG}.gold.") for s in spark.statements)
 
@@ -680,7 +931,7 @@ def test_a_failed_build_is_recorded_as_failed_and_raised(silver_data, tmp_path, 
 
     monkeypatch.setattr(load, "build", build)
     with pytest.raises(RuntimeError, match="stopped"):
-        job.main(["--step", "gold"], spark=spark)
+        job.main(["--step", "gold2"], spark=spark)
     run_sql = runner(spark)
     runs = run_sql(f"SELECT `run_status` FROM {GOLD.record('pipeline_run')} WHERE `layer` = 'GOLD'")
     assert [r["run_status"] for r in runs] == ["FAILED"] and bronze_audit.verify(run_sql, GOLD, STREAM) == (1, 0)
@@ -712,19 +963,25 @@ def test_showing_the_plan_uses_no_network_and_no_secret(no_network, capsys):
 
 def test_nothing_happens_without_the_confirmation_flag(no_network, tmp_path, capsys):
     record = tmp_path / "runs.json"
-    assert launch.main(["run", "--step", "gold"], client_factory=forbidden_client, record=record) == 2
+    assert launch.main(["run", "--step", "gold2"], client_factory=forbidden_client, record=record) == 2
     assert "Nothing was done" in capsys.readouterr().out and not record.exists()
 
 
 def test_the_run_request_is_one_time_and_names_no_secret():
-    body = launch.run_request("/Workspace/x", "gold", "abc", 1, "standard")
+    body = launch.run_request("/Workspace/x", "gold2", "abc", 1, "standard")
     task = body["tasks"][0]
     assert task["max_retries"] == 0 and task["disable_auto_optimization"] is True
     assert task["spark_python_task"]["python_file"] == "/Workspace/x/aml_platform/gold/job.py"
-    assert task["spark_python_task"]["parameters"] == ["--root", "/Workspace/x", "--step", "gold", "--code-version", "abc"]
+    assert task["spark_python_task"]["parameters"] == ["--root", "/Workspace/x", "--step", "gold2", "--code-version", "abc"]
     assert "secret" not in json.dumps(body) and "schedule" not in json.dumps(body)
     assert launch.TIMEOUT_SECONDS < shared.POLL_SECONDS * launch.POLLS
     assert "aml_platform/gold/job.py" in shared.files_to_upload()
+
+
+def test_a_gold_run_may_take_two_hours_and_is_watched_longer():
+    assert launch.TIMEOUT_SECONDS == 7200
+    assert launch.run_request("/Workspace/x", "gold2", "abc", 1, "standard")["timeout_seconds"] == 7200
+    assert shared.POLL_SECONDS * launch.POLLS >= launch.TIMEOUT_SECONDS + 600
 
 
 def test_gold_keeps_its_own_record_of_runs():
@@ -776,7 +1033,7 @@ def silver_record(tmp_path, outcome="succeeded", step="verify"):
 def go(tmp_path, client, silver=None):
     """Output: the launcher's exit code for a run of the Gold step."""
     return launch.main(
-        ["run", "--step", "gold", "--yes-use-databricks"],
+        ["run", "--step", "gold2", "--yes-use-databricks"],
         client_factory=lambda: client,
         record=tmp_path / "runs.json",
         silver_record=silver or silver_record(tmp_path),
@@ -790,7 +1047,7 @@ def log_of(summary) -> str:
 
 
 def test_a_good_run_is_submitted_once_and_recorded(tmp_path, job_run, monkeypatch):
-    monkeypatch.setitem(STEPS, "gold", job_run[2])
+    monkeypatch.setitem(STEPS, "gold2", job_run[2])
     client = FakeDatabricks(log=log_of(job_run[1]))
     assert go(tmp_path, client) == 0
     assert client.count("/submit") == 1 and client.count("/secrets/list") == 0
@@ -806,16 +1063,20 @@ def test_gold_does_not_start_until_silver_passed_its_value_check(tmp_path, outco
     assert client.requests == []
 
 
+def test_the_stage_a_run_does_not_block_the_new_step():
+    launch.check_allowed([{"step": "gold", "outcome": "succeeded"}], "gold2", [{"step": "verify", "outcome": "succeeded"}])
+
+
 def test_two_failed_runs_stop_any_further_one(tmp_path):
-    record = [{"step": "gold", "outcome": "failed"}] * shared.MAX_FAILED_RUNS
+    record = [{"step": "gold2", "outcome": "failed"}] * shared.MAX_FAILED_RUNS
     with pytest.raises(shared.LaunchError, match="limit"):
-        launch.check_allowed(record, "gold", [{"step": "verify", "outcome": "succeeded"}])
+        launch.check_allowed(record, "gold2", [{"step": "verify", "outcome": "succeeded"}])
 
 
 def test_a_run_with_a_doubtful_end_blocks_the_next(tmp_path):
     for outcome in shared.BLOCKING:
         with pytest.raises(shared.LaunchError):
-            launch.check_allowed([{"step": "gold", "outcome": outcome}], "gold", [{"step": "verify", "outcome": "succeeded"}])
+            launch.check_allowed([{"step": "gold2", "outcome": outcome}], "gold2", [{"step": "verify", "outcome": "succeeded"}])
 
 
 def test_a_run_still_going_is_watched_longer_than_other_runs(tmp_path):
@@ -824,7 +1085,10 @@ def test_a_run_still_going_is_watched_longer_than_other_runs(tmp_path):
 
 
 def test_the_pass_marks_are_those_measured_in_the_rehearsal():
-    assert STEPS["gold"]["tables"] == len(schema.tables())
-    rows = STEPS["gold"]["rows"]
+    assert STEPS["gold2"]["tables"] == len(schema.tables())
+    rows = STEPS["gold2"]["rows"]
+    assert set(rows) == {t.name for t in schema.tables()} and rows["feature_catalog"] == len(schema.catalog_rows())
+    assert rows["customer_profile"] == rows["customer_sensitive_profile"]
+    assert rows["transaction_indicator"] < rows["account_activity"]
     assert rows["account_window"] == rows["account_features_daily"] == rows["account_behaviour_daily"]
     assert rows["customer_window"] == rows["customer_features_daily"] == rows["customer_behaviour_daily"]

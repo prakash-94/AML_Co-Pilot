@@ -25,6 +25,9 @@ WINDOWS = (1, 7, 30, 90)
 LONGEST_WINDOW = max(WINDOWS)
 OWNING_ROLES = ("PRIMARY", "JOINT")  # whose accounts count as a customer's own
 FEATURE_SET_VERSION = "F1"  # the definitions above; a change makes a new version
+# Kinds of outside party whose payments count as buying luxury assets.
+ASSET_CATEGORIES = ("LUXURY_GOODS", "JEWELLERY", "VEHICLES", "ART")
+OVERPAY_TOLERANCE = 0.01  # an invoice counts as overpaid beyond this share over its value
 
 # The only Silver tables Gold may read. Anything else is refused by a test (D-108).
 SILVER_READ = (
@@ -42,9 +45,17 @@ SILVER_READ = (
     "kyc_profile",
     "location",
     "payment_transaction",
+    # added for stage 5B
+    "alert_history",
+    "alert_history_transaction",
+    "commodity",
+    "fx_rate",
+    "investigation_case_account",
+    "investigation_case_history",
+    "shipment",
+    "trade_invoice",
 )
-# Columns Gold must never read: names, readable personal data, free text, and (until the sensitive
-# stage) the sensitive KYC facts.
+# Columns Gold must never read: names, readable personal data and free text.
 FORBIDDEN_COLUMNS = (
     "legal_name",
     "full_name",
@@ -57,10 +68,10 @@ FORBIDDEN_COLUMNS = (
     "phone_token",
     "reference_text",
     "summary_text",
-    "is_pep",
-    "declared_annual_income_usd",
-    "occupation",
 )
+# Sensitive KYC facts: read only by sensitive.py and written only to the gold_sensitive area (D-114).
+SENSITIVE_COLUMNS = ("is_pep", "declared_annual_income_usd", "occupation", "source_of_funds")
+SENSITIVE_TABLES = ("customer_sensitive_profile",)
 
 # The columns every Gold table gets: which build wrote the row, the run and the time (D-107).
 LINEAGE = (
@@ -73,13 +84,14 @@ LINEAGE_NAMES = tuple(name for name, _, _ in LINEAGE)
 STREAM, ACTOR = "gold_build", "gold_builder"  # Gold's own audit chain; never a person
 RUN_PREFIX = "GLD_"
 
-# What the one Databricks step of stage 5A must show on the real data (this code's own numbers, not
-# the job's), measured in the rehearsal on the same data made on this computer.
+# What the Databricks step of stage 5B must show on the real data (this code's own numbers, not the
+# job's). It builds every Gold table again under a new build number. Stage 5A's own step ("gold",
+# 9 tables) ran and passed on 2026-12-04; its record stands.
 STEPS = {
-    "gold": {
-        "tables": 9,
+    "gold2": {
+        "tables": 18,
         "rows": {
-            # The activity and row-per-day totals were also counted straight from the input files.
+            # stage 5A's tables, as measured then
             "account_activity": 130_150,  # one for each payment side that is one of our accounts
             "network_edge_daily": 107_797,
             "account_window": 185_258,
@@ -88,7 +100,17 @@ STEPS = {
             "customer_window": 150_865,
             "customer_features_daily": 150_865,
             "customer_behaviour_daily": 150_865,
-            "feature_catalog": 204,
+            # stage 5B: each counted straight from the input files made on this computer
+            "transaction_indicator": 128_609,  # payment sides that went through
+            "account_profile": 71_462,
+            "customer_profile": 35_792,
+            "counterparty_profile": 18_095,
+            "business_profile": 3_636,
+            "typology_indicator": 35_792,
+            "alert_analytics": 48,
+            "investigation_analytics": 40,
+            "customer_sensitive_profile": 35_792,
+            "feature_catalog": 434,  # one for each described column
         },
     }
 }
@@ -106,6 +128,7 @@ class Places:
     gold: str = "gold"
     records: str = "monitoring"
     audit: str = "audit"
+    sensitive: str = "gold_sensitive"
 
     def silver_table(self, name: str) -> str:
         """Input: a Silver table name on the allow-list. Output: its full name. Raises KeyError."""
@@ -114,8 +137,9 @@ class Places:
         return f"{self.catalog}.{self.silver}.{name}"
 
     def table(self, name: str) -> str:
-        """Input: a Gold table name. Output: its full name."""
-        return f"{self.catalog}.{self.gold}.{name}"
+        """Input: a Gold table name. Output: its full name; sensitive tables are in their own area."""
+        schema = self.sensitive if name in SENSITIVE_TABLES else self.gold
+        return f"{self.catalog}.{schema}.{name}"
 
     def record(self, name: str) -> str:
         """Input: 'pipeline_run' or 'data_quality_result'. Output: its full name."""
@@ -129,10 +153,10 @@ class Places:
     @property
     def schemas(self) -> tuple[str, ...]:
         """Output: the schemas Gold writes to, once each (Silver is never created or changed)."""
-        return tuple(dict.fromkeys((self.gold, self.records, self.audit)))
+        return tuple(dict.fromkeys((self.gold, self.sensitive, self.records, self.audit)))
 
     @staticmethod
     def practice(catalog: str) -> "Places":
         """Output: the places of the practice area (made-up rows only)."""
         name = "gold_test"
-        return Places(catalog, name, name, name, name)
+        return Places(catalog, name, name, name, name, name)

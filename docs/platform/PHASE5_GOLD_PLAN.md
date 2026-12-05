@@ -1,6 +1,6 @@
 # Phase 5 plan: the Gold layer, with alternatives checked and security
 
-**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. Stage 5B has not run in Databricks. Phase 6 is not authorized.**
+**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. **Stage 5B is built and rehearsed on this computer (results below). It has not run in Databricks.** Phase 6 is not authorized.**
 
 ## Context
 You approved Phase 5: business-ready Gold data for AML analysis, no future leakage, answer key isolated, aggregations validated, documented, then wait for Phase 6. You asked me to double-check against alternatives and include security.
@@ -95,6 +95,46 @@ Things to know when reading the values:
 - A peer average includes the account or customer itself.
 - A circle already known stays counted if its return payment is reversed later.
 - The second calculator checks a sample and shares the definitions with the SQL.
+
+## Results on this computer (stage 5B, 2026-12-04; not Databricks)
+Stage 5B adds nine tables: payment signs (`transaction_indicator`), month-end profiles of accounts, customers, outside parties and businesses, values for the 12 laundering patterns (`typology_indicator`), numbers about past alerts and cases, and the sensitive customer facts in their own area (`gold_sensitive`). One build now fills all 18 Gold tables under a new number (D-107, D-112 to D-115).
+
+One Gold step on the 6,000-customer data, from the saved Silver, in the SQLite stand-in: SUCCEEDED.
+
+| What | Result |
+|---|---|
+| Gold rows | 1,576,016 in 18 tables |
+| Stage 5B rows | payment signs 128,609; account profiles 71,462; customer profiles 35,792; outside parties 18,095; businesses 3,636; pattern values 35,792; alert numbers 48; case numbers 40; sensitive 35,792; catalog now 434 |
+| Counted straight from the input files | all nine 5B totals: equal |
+| Stage 5A's tables | same row counts as before, and the same counts of rarer facts as the 5A run in Databricks |
+| Blocking checks | 404 run, 0 failed |
+| Second calculator | 128,772 rows in 16 tables compared, no differences |
+| Rebuild without the future | day 2026-05-31, 52,331 rows, no differences |
+| Building again | added nothing |
+| Silver | unchanged |
+| Month-end rows showing rarer pattern values | paid to luxury sellers 1,942; to money service businesses 1,740; to property firms 435; invoices priced above the normal range 88; owners in high-risk countries 42; crypto to a "mixing service" 34; **invoices paid beyond their value: 0** |
+
+The zero: no invoice in this data is paid more than its value (checked in the input files: highest share 100%), so only the made-up practice world exercises that value.
+
+**Real Spark on this computer** (made-up practice world only), 2026-12-04: the whole job practice passed: every hand-worked value, building again, rebuilding without the future (43 rows), the checks and the second calculator. It does not show Delta, permissions, speed or cost. It took about 60 minutes here, while other runs shared the computer; stage 5A's took 15 to 17.
+
+**All project tests:** 1,497 passed on this working copy (45 min 55 s, while other runs shared the computer), 53 of them new (one more test came with the two-hour limit); `ruff check .` clean.
+
+**Risk for a Databricks run:** the run limit was one hour (D-103); **the owner raised it to two hours before the run (D-116)**. Stage 5A's practice took 380 s there. How long 5B takes there is **not measured**; since its practice is several times larger, running out of one hour was a real risk. A change made after this Spark run (tables with no rows for a day are no longer rebuilt) shortens it by an amount not measured.
+
+**Found while building 5B, and fixed:**
+- A flaw in 5A: a payment recorded 2 or more days late could reach an earlier day (C-059, D-115). The data that ran in Databricks records at most one day late, so no effect is expected there.
+- One 5B value said "unknown" where the truth was zero; the second calculator caught it (C-060).
+- The practice database stood still again until 5B's working lists were indexed (C-061).
+- Two catalog labels claimed more than we know (proxy flag, overpaid invoices); corrected.
+
+**Limits of 5B:**
+- No sign yet from the made-up watch list: matching needs names, which Gold may not read (Phase 6).
+- Which accounts belong to a past case, and which payments sit behind a past alert, have no date of their own: they count from the case's opening and the alert's raising.
+- Invoices, shipments and crypto movements have no recorded date: they count from their own date. Facts with no history (party category, staff, revenue, wallet owner and category, country ratings) use today's value.
+- If an earlier payment is recorded after a later one, the later one keeps its "after a quiet spell" or "new place" mark (D-115).
+- The `gold_sensitive` area separates the sensitive facts; who may read it is not yet restricted (stage 5S).
+- How well any value separates planted cases: Not measured yet.
 
 ## Results in Databricks (stage 5A, 2026-12-04 UTC)
 The owner approved one run ("Approve the Gold 5A run."), on the code of commit `341826a`. Run `138648525454723`: **succeeded** on the first try.

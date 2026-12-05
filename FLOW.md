@@ -427,15 +427,15 @@ The value comparison (`values.run`, D-104) uses only the database's own function
 
 To rehearse on this computer: `python -m aml_platform.silver.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Bronze, Silver, check). It runs the SQL in SQLite; it is not Databricks.
 
-## 13. Building Gold, stage 5A (RAN in Databricks 2026-12-04 UTC: 1,246,520 rows in 9 tables)
+## 13. Building Gold (stage 5A RAN in Databricks 2026-12-04; stage 5B built and rehearsed on this computer: 1,576,016 rows in 18 tables; NOT run in Databricks)
 **Gold** is facts calculated from Silver for AML analysis. A **feature** is one such fact. The rule that matters most: a fact for day D uses only what the bank had **recorded** by the end of D (D-106). Gold holds facts and flags: no scores and no findings (Phase 6). Approved 2026-12-03; the plan is in docs/platform/PHASE5_GOLD_PLAN.md.
 
 ```
-step gold:   create gold and gold_test objects
+step gold2:  create gold, gold_sensitive and gold_test objects
              -> practice on a made-up world with hand-worked values, recalculated a second way too
                 (stop if anything differs)
              -> stop if the latest Silver build failed, held rows back, or left no record
-             -> build a new numbered version -> build again (must add nothing)
+             -> build a new numbered version of all 18 tables -> build again (must add nothing)
              -> checks -> second calculator on a sample -> rebuild one day without its future
              -> record (results, pipeline run, audit event); Silver must be unchanged
 ```
@@ -452,10 +452,15 @@ step gold:   create gold and gold_test objects
 | 2. Links | `network.views` → `network_edge_daily` | Payments, shared devices, shared addresses, ownership, wallet transfers |
 | 3. Totals | `features.account_window_views`, `customer_window_views` → `*_window` | 1, 7, 30 and 90 day totals for each day with recorded activity and each month end; `features.usable` is the time rule |
 | 4. Features | `features.*_features_views`, `*_behaviour_views` → `*_features_daily`, `*_behaviour_daily` | The approved columns, then ratios, peers, circles, devices, geography |
-| 5. Catalog | `load.fill_catalog` → `feature_catalog` | Meaning, window, sources, time rule and patterns of every column |
-| Check | `checks.run` | Activity equals Silver payment sides; totals recalculated straight from Silver; customers equal their accounts; every day has its rows; keys, rules, only listed columns, audit chain |
-| Second calculator | `reference.run` | Plain Python works out the same values from Silver for a sample, and every link |
-| Rebuild without the future | `checks.cut_off`, `proof_day` | Silver is cut after one day, activity rebuilt into `proof_activity`, that day's totals must be identical |
+| 5. Payment signs (5B) | `indicators.transaction_indicator_views` → `transaction_indicator` | One row per payment side that went through, as known the day it was recorded (D-113) |
+| 6. Profiles (5B) | `profiles.*_profile_views` → `account_profile`, `customer_profile`, `counterparty_profile`, `business_profile` | One row per subject and month end; an alert or case result only from its closing date (D-112) |
+| 7. Pattern values (5B) | `indicators.typology_indicator_views` → `typology_indicator` | One row per customer and month end, values for the 12 patterns, no verdict |
+| 8. Past alerts and cases (5B) | `analytics.*_analytics_views` → `alert_analytics`, `investigation_analytics` | Counts per month end and kind, as they stood then |
+| 9. Sensitive facts (5B) | `sensitive.customer_sensitive_views` → `gold_sensitive.customer_sensitive_profile` | The only reader of the sensitive KYC facts (D-114) |
+| 10. Catalog | `load.fill_catalog` → `feature_catalog` | Meaning, window, sources, time rule, sensitivity and patterns of every column |
+| Check | `checks.run` | Activity and payment signs equal Silver; totals and other parties' money recalculated straight from Silver; customers equal their accounts; every day and every month-end subject has its row; past alerts and cases add up; keys, rules, only listed columns, audit chain |
+| Second calculator | `job.recalculate`: `reference.run`, `reference_b.run` | Plain Python works out the same values from Silver for a sample, every link, and all alert and case numbers |
+| Rebuild without the future | `checks.cut_off`, `cut_view`, `proof_day` | Silver is cut after one day and results not yet known are blanked; activity is rebuilt into `proof_activity`; that day's totals and every 5B table must be identical |
 | Record | `job.record_run` | `pipeline_run`, `data_quality_result` and an audit event on their own chain `gold_build`, also after a failure |
 
 | Problem | What the code does |
@@ -463,13 +468,15 @@ step gold:   create gold and gold_test objects
 | The practice answer differs | `PRACTICE_FAILED`; the real build does not start |
 | Silver held rows back, failed, or left no record | `SILVER_INCOMPLETE`; no real data is written |
 | Fewer than 90 days of data before a day | The row says so (`window_complete`, `complete_30d`, `complete_90d`) |
+| A payment is recorded days late | Earlier days never see it; a later payment keeps what was known when it was recorded (D-115) |
+| An alert or case closes after the month end | It counts as open at that month end |
 | A fact has no history (address, residence, country rating) | Today's value, labelled in the catalog |
 | A payment is reversed | Counted until the day the reversal was recorded, not after |
 | A build stops part way | Running again finishes the same number, table by table |
 | A check, the second calculator or the rebuild disagrees | `CHECKS_FAILED`; the build stays, the run is recorded as failed |
 | Silver changes during the run | `CHECKS_FAILED` |
 
-**What Gold may read** is the fixed list `SILVER_READ`; never the answer key, the raw layers or the restricted names (D-108).
+**What Gold may read** is the fixed list `SILVER_READ` (22 tables); never the answer key, the raw layers, the restricted names or the watch list (D-108, D-112). The sensitive KYC facts are kept in `gold_sensitive`; who may read it is not yet restricted (stage 5S).
 
 To rehearse on this computer: `python -m aml_platform.gold.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Gold in SQLite; it is not Databricks). Add `--silver <earlier folder>` instead of `--data` to start from a saved Silver. To try the practice on real Spark: `local_data/spark_env/Scripts/python.exe -m aml_platform.gold.spark_local`.
 

@@ -1,12 +1,14 @@
 """The checks on a Gold build, written apart from the code that built it.
 
-BLOCK checks: Gold's activity equals Silver's payment sides, both ways; window totals recalculated a
-second way straight from Silver match; customer totals equal their accounts at month ends; every
-account day has its rows; keys are unique; required values and design rules hold; tables have
-exactly the listed columns (no extra column can appear unnoticed); and the audit chain is intact.
-The cut-off proof (cut_off) rebuilds one day from Silver with everything later removed: the values
-must be identical, or the build has used the future. The activity rebuilt for it is saved in
-proof_activity first, so it is worked out once.
+BLOCK checks: Gold's activity and payment signs equal Silver's payment sides, both ways; window
+totals and other parties' money recalculated a second way straight from Silver match; customer totals
+equal their accounts at month ends; every account day, and every subject of a profile at each month
+end, has its row; past alerts and cases add up to Silver's; keys are unique; required values and
+design rules hold; tables have exactly the listed columns (no extra column can appear unnoticed); and
+the audit chain is intact. The cut-off proof (cut_off) rebuilds one day from Silver with everything
+later removed, and with results not yet known blanked: the values must be identical, or the build has
+used the future. The activity rebuilt for it is saved in proof_activity first, so it is worked out
+once.
 """
 
 import uuid
@@ -15,15 +17,17 @@ from dataclasses import dataclass
 from aml_platform.bronze import audit as bronze_audit
 from aml_platform.bronze.checks import difference_query
 from aml_platform.gold import (
+    FORBIDDEN_COLUMNS,
     LINEAGE_NAMES,
+    LONGEST_WINDOW,
     OWNING_ROLES,
     SILVER_READ,
     STREAM,
     Places,
     activity,
-    features,
     load,
     schema,
+    tables,
 )
 from aml_platform.quality.checks import Result
 from aml_platform.quality.sql_rules import one_pass_query
@@ -58,21 +62,158 @@ def activity_matches_silver(run_sql, places: Places, build: int) -> list[Result]
     return [Result("gold.account_activity", "equals_silver_payment_sides", rows, min(wrong, rows))]
 
 
-def recalculated_totals(run_sql, places: Places, build: int) -> list[Result]:
-    """Output: account window rows whose 30-day totals differ when worked out again from Silver.
-
-    It reads Silver payments directly, finds reversals its own way and does not use account_activity.
-    """
+def _standing_payments(places: Places) -> str:
+    """Output: Silver payments that went through, each with the day it was first undone."""
     pay = places.silver_table("payment_transaction")
     # Spark refuses a sub-query inside a join condition that looks at both sides, so each payment is
     # given the day it was first undone before it is joined to the days.
-    payments = (
+    return (
         f"(SELECT o.*, u.`undone` FROM {pay} o LEFT JOIN (SELECT `reversal_of_transaction_id` AS `of`, "
         f"min(to_date(`posted_ts`)) AS `undone` FROM {pay} WHERE `reversal_of_transaction_id` IS NOT NULL "
         "AND `transaction_status` <> 'REJECTED' GROUP BY `reversal_of_transaction_id`) u "
         "ON u.`of` = o.`transaction_id` WHERE o.`transaction_status` <> 'REJECTED' "
         "AND o.`reversal_of_transaction_id` IS NULL AND o.`posted_ts` IS NOT NULL)"
     )
+
+
+MONTHS = "gold_check_months"
+
+
+def _month_ends(run_sql, places: Places) -> str:
+    """Defines the view of the data's month ends, worked out from Silver, the last one cut at its
+    end. Output: the view's name.
+    """
+    pay = places.silver_table("payment_transaction")
+    run_sql(
+        f"CREATE OR REPLACE TEMP VIEW {MONTHS} AS "
+        "SELECT DISTINCT least(last_day(to_date(p.`posted_ts`)), z.`last`) AS `day` "
+        f"FROM {pay} p CROSS JOIN (SELECT max(to_date(`posted_ts`)) AS `last` FROM {pay}) z "
+        "WHERE p.`posted_ts` IS NOT NULL"
+    )
+    return MONTHS
+
+
+def _differing(run_sql, table: str, rule: str, wanted: str, held: str, columns: list[str]) -> Result:
+    """Input: a query for the rows that should be there and one for the rows that are. Output: the
+    result: rows missing or invented.
+    """
+    found = run_sql(difference_query(wanted, held, columns))[0]
+    rows = _count(run_sql, f"SELECT count(*) AS n FROM ({wanted}) x")
+    wrong = max(int(found["missing"]), int(found["extra"]))
+    return Result(table, rule, max(rows, wrong), wrong)
+
+
+def payment_signs_match_silver(run_sql, places: Places, build: int) -> list[Result]:
+    """Output: payment sides missing from or invented in transaction_indicator."""
+    pay = places.silver_table("payment_transaction")
+    wanted = " UNION ALL ".join(
+        f"SELECT `transaction_id`, `{side}_account_id` AS `account_id`, '{way}' AS `direction`, `amount_usd` "
+        f"FROM {pay} WHERE `{side}_account_id` IS NOT NULL AND `posted_ts` IS NOT NULL "
+        "AND `transaction_status` <> 'REJECTED' AND `reversal_of_transaction_id` IS NULL"
+        for side, way in (("originator", "OUT"), ("beneficiary", "IN"))
+    )
+    columns = ["transaction_id", "account_id", "direction", "amount_usd"]
+    listed = ", ".join(f"`{c}`" for c in columns)
+    held = f"SELECT {listed} FROM {_of_build(places, 'transaction_indicator', build)} g"
+    return [_differing(run_sql, "gold.transaction_indicator", "equals_silver_payments", wanted, held, columns)]
+
+
+# profile table -> (its subject column, the Silver table, the condition that a subject exists on m.day)
+PROFILE_SUBJECTS = (
+    ("account_profile", "account_id", "account", "s.`opened_date` <= m.`day` AND (s.`closed_date` IS NULL OR s.`closed_date` >= m.`day`)"),
+    ("customer_profile", "customer_id", "customer", "s.`onboarding_date` <= m.`day`"),
+    ("counterparty_profile", "counterparty_id", "counterparty", "s.`first_seen_date` <= m.`day`"),
+    ("business_profile", "business_id", "business", "s.`incorporation_date` <= m.`day`"),
+)
+
+
+def profiles_complete(run_sql, places: Places, build: int) -> list[Result]:
+    """Output: month-end rows missing from or invented in each profile, the pattern values and the
+    sensitive table.
+    """
+    results, months = [], _month_ends(run_sql, places)
+    for table, key, source, exists in PROFILE_SUBJECTS:
+        wanted = (
+            f"SELECT s.`{key}`, m.`day` AS `as_of_date` FROM {places.silver_table(source)} s "
+            f"JOIN {months} m ON {exists}"
+        )
+        held = f"SELECT `{key}`, `as_of_date` FROM {_of_build(places, table, build)} g"
+        results.append(_differing(run_sql, f"gold.{table}", "every_subject_at_each_month_end", wanted, held, [key, "as_of_date"]))
+    columns = ["customer_id", "as_of_date"]
+    pairs = (
+        (
+            "typology_indicator",
+            (
+                f"SELECT w.`customer_id`, w.`as_of_date` FROM {_of_build(places, 'customer_window', build)} w "
+                f"JOIN {months} m ON m.`day` = w.`as_of_date`"
+            ),
+        ),
+        (
+            "customer_sensitive_profile",
+            f"SELECT `customer_id`, `as_of_date` FROM {_of_build(places, 'customer_profile', build)} w",
+        ),
+    )
+    for table, wanted in pairs:
+        held = f"SELECT `customer_id`, `as_of_date` FROM {_of_build(places, table, build)} g"
+        results.append(_differing(run_sql, f"gold.{table}", "every_subject_at_each_month_end", wanted, held, columns))
+    return results
+
+
+def party_money_recalculated(run_sql, places: Places, build: int) -> list[Result]:
+    """Output: other-party rows whose money received from our accounts differs when worked out again
+    straight from Silver.
+    """
+    table = _of_build(places, "counterparty_profile", build)
+    usable = (
+        "p.`originator_account_id` IS NOT NULL AND to_date(p.`posted_ts`) <= w.`as_of_date` "
+        f"AND p.`event_date` > date_add(w.`as_of_date`, -{LONGEST_WINDOW}) AND p.`event_date` <= w.`as_of_date` "
+        "AND (p.`undone` IS NULL OR p.`undone` > w.`as_of_date`)"
+    )
+    again = (
+        "SELECT w.`counterparty_id`, w.`as_of_date`, coalesce(sum(p.`amount_usd`), 0) AS `again` "
+        f"FROM {table} w LEFT JOIN {_standing_payments(places)} p "
+        f"ON p.`beneficiary_counterparty_id` = w.`counterparty_id` AND {usable} "
+        "GROUP BY w.`counterparty_id`, w.`as_of_date`"
+    )
+    wrong = _count(
+        run_sql,
+        f"SELECT count(*) AS n FROM {table} t LEFT JOIN ({again}) a ON a.`counterparty_id` = t.`counterparty_id` "
+        "AND a.`as_of_date` = t.`as_of_date` WHERE a.`counterparty_id` IS NULL "
+        "OR abs(CAST(t.`received_from_us_usd_90d` AS DOUBLE) - CAST(a.`again` AS DOUBLE)) > 0.005",
+    )
+    rows = _count(run_sql, f"SELECT count(*) AS n FROM {table} t")
+    return [Result("gold.counterparty_profile", "recalculated:received_from_us_usd_90d", rows, wrong)]
+
+
+def history_adds_up(run_sql, places: Places, build: int) -> list[Result]:
+    """Output: month ends whose alert or case counts do not add up to Silver's history."""
+    results = []
+    for table, column, source, started in (
+        ("alert_analytics", "raised_to_date", "alert_history", "raised_date"),
+        ("investigation_analytics", "opened_to_date", "investigation_case_history", "opened_date"),
+    ):
+        months = _month_ends(run_sql, places)
+        silver = (
+            f"SELECT m.`day`, count(*) AS `n` FROM {months} m JOIN {places.silver_table(source)} s "
+            f"ON s.`{started}` <= m.`day` GROUP BY m.`day`"
+        )
+        gold = f"SELECT `as_of_date` AS `day`, sum(`{column}`) AS `n` FROM {_of_build(places, table, build)} g GROUP BY `as_of_date`"
+        wrong = _count(
+            run_sql,
+            f"SELECT count(*) AS n FROM {months} m LEFT JOIN ({silver}) s ON s.`day` = m.`day` "
+            f"LEFT JOIN ({gold}) g ON g.`day` = m.`day` WHERE coalesce(s.`n`, 0) <> coalesce(g.`n`, 0)",
+        )
+        rows = _count(run_sql, f"SELECT count(*) AS n FROM {months} m")
+        results.append(Result(f"gold.{table}", "adds_up_to_silver_history", rows, wrong))
+    return results
+
+
+def recalculated_totals(run_sql, places: Places, build: int) -> list[Result]:
+    """Output: account window rows whose 30-day totals differ when worked out again from Silver.
+
+    It reads Silver payments directly, finds reversals its own way and does not use account_activity.
+    """
+    payments = _standing_payments(places)
     usable = (
         "to_date(p.`posted_ts`) <= w.`as_of_date` "
         "AND p.`event_date` > date_add(w.`as_of_date`, -30) AND p.`event_date` <= w.`as_of_date` "
@@ -196,7 +337,7 @@ class CutPlaces(Places):
         return "gold_cut_activity" if name == "account_activity" else Places.table(self, name)
 
 
-# For each Silver table, what is removed when everything after a day is removed.
+# For each Silver table with a date of its own, which rows existed by a day.
 CUTS = {
     "payment_transaction": "(`posted_ts` IS NOT NULL AND to_date(`posted_ts`) <= '{day}') OR (`posted_ts` IS NULL AND `event_date` <= '{day}')",
     "digital_session": "`session_date` <= '{day}'",
@@ -204,47 +345,83 @@ CUTS = {
     "account_holder": "`valid_from` <= '{day}'",
     "customer": "`onboarding_date` <= '{day}'",
     "kyc_profile": "`valid_from` <= '{day}'",
+    "business": "`incorporation_date` <= '{day}'",
     "business_ownership": "`valid_from` <= '{day}'",
+    "counterparty": "`first_seen_date` <= '{day}'",
     "crypto_event": "`event_date` <= '{day}'",
+    "alert_history": "`raised_date` <= '{day}'",
+    "investigation_case_history": "`opened_date` <= '{day}'",
+    "trade_invoice": "`issue_date` <= '{day}'",
+    "shipment": "`ship_date` IS NULL OR `ship_date` <= '{day}'",
+    "fx_rate": "`rate_date` <= '{day}'",
 }
+# What was not yet known by a day: table -> (the date from which it is known, the columns blanked).
+LATER = {
+    "account": ("closed_date", ("closed_date",)),
+    "account_holder": ("valid_to", ("valid_to",)),
+    "kyc_profile": ("valid_to", ("valid_to",)),
+    "business_ownership": ("valid_to", ("valid_to",)),
+    "shipment": ("arrival_date", ("arrival_date",)),
+    "alert_history": ("closed_date", ("closed_date", "outcome", "case_id")),
+    "investigation_case_history": ("closed_date", ("closed_date", "disposition")),
+}
+# The tables the proof rebuilds: the working totals, then every table of stage 5B.
+PROVEN = ("account_window", "customer_window", *(t.name for t in schema.stage_b_tables()))
+
+
+def cut_view(places: Places, name: str, day: str) -> str:
+    """Output: the query for a Silver table as it would have looked at the end of a day. Columns Gold
+    may never read are left out.
+    """
+    gate, blanked = LATER.get(name, (None, ()))
+    columns = [c for c, _, _ in tables.practice_silver(name)[0] if c not in FORBIDDEN_COLUMNS]
+    listed = ", ".join(
+        f"CASE WHEN `{gate}` <= '{day}' THEN `{c}` END AS `{c}`" if c in blanked else f"`{c}`" for c in columns
+    )
+    where = f" WHERE {CUTS[name].format(day=day)}" if name in CUTS else ""
+    return f"SELECT {listed} FROM {places.silver_table(name)}{where}"
 
 
 def cut_off(run_sql, places: Places, build: int, day: str) -> list[Result]:
-    """Rebuilds one day's account and customer totals from Silver cut off after that day.
+    """Rebuilds one day's rows from Silver as it looked at the end of that day.
 
-    Input: a day as yyyy-mm-dd, taken from the build itself. Output: the rows of each window table
+    Input: a day as yyyy-mm-dd, taken from the build itself. Output: the rows of each proven table
     that differ from the stored ones, for the subjects stored on that day. The only rows written are
     the rebuilt activity, added to proof_activity under a mark of their own.
     """
     for name in SILVER_READ:
-        where = f" WHERE {CUTS[name].format(day=day)}" if name in CUTS else ""
-        run_sql(f"CREATE OR REPLACE TEMP VIEW gold_cut_{name} AS SELECT * FROM {places.silver_table(name)}{where}")
-    cut = CutPlaces(places.catalog, places.silver, places.gold, places.records, places.audit)
+        run_sql(f"CREATE OR REPLACE TEMP VIEW gold_cut_{name} AS {cut_view(places, name, day)}")
+    cut = CutPlaces(places.catalog, places.silver, places.gold, places.records, places.audit, places.sensitive)
     proof, mark = schema.proof_table().name, f"PRF_{uuid.uuid4().hex[:16].upper()}"
     load.fill(run_sql, cut, proof, lambda where, _: activity.views(where), build, mark, bronze_audit.now())
     run_sql(
         f"CREATE OR REPLACE TEMP VIEW gold_cut_activity AS SELECT * FROM {places.table(proof)} "
         f"WHERE `_run_id` = '{mark}'"
     )
+    made = dict(load.STEPS)
     results = []
-    for table, make in (("account_window", features.account_window_views), ("customer_window", features.customer_window_views)):
-        steps, final = make(cut, build)
+    for table in PROVEN:
+        rule = f"same_without_the_future:{day}"
+        of_day = f"FROM {Places.table(places, table)} WHERE `_gold_build` = {int(build)} AND `as_of_date` = '{day}'"
+        if not _count(run_sql, f"SELECT count(*) AS n {of_day}"):
+            # Only stored rows are compared, so rebuilding a table with none would show nothing.
+            results.append(Result(f"gold.{table}", rule, 0, 0))
+            continue
+        steps, final = made[table](cut, build)
         for name, query in steps:
             run_sql(f"CREATE OR REPLACE TEMP VIEW {name} AS {query}")
         columns = [c.name for c in schema.table(table).columns]
         listed = ", ".join(f"`{c}`" for c in columns)
-        key = schema.table(table).key[0]
-        stored = f"SELECT {listed} FROM {Places.table(places, table)} WHERE `_gold_build` = {int(build)} AND `as_of_date` = '{day}'"
+        keys = [k for k in schema.table(table).key if k not in ("as_of_date", "feature_set_version")]
         again = ", ".join(f"r.`{c}`" for c in columns)
+        held = ", ".join(f"`{k}`" for k in keys)
+        same = " AND ".join(f"held.`{k}` = r.`{k}`" for k in keys)
         rebuilt = (
-            f"SELECT {again} FROM {final} r JOIN (SELECT `{key}` AS `k` FROM {Places.table(places, table)} "
-            f"WHERE `_gold_build` = {int(build)} AND `as_of_date` = '{day}') held ON held.`k` = r.`{key}` "
+            f"SELECT {again} FROM {final} r JOIN (SELECT {held} {of_day}) held ON {same} "
             f"WHERE r.`as_of_date` = '{day}'"
         )
-        found = run_sql(difference_query(stored, rebuilt, columns))[0]
-        rows = _count(run_sql, f"SELECT count(*) AS n FROM ({stored}) s")
-        wrong = max(int(found["missing"]), int(found["extra"]))
-        results.append(Result(f"gold.{table}", f"same_without_the_future:{day}", max(rows, wrong), wrong))
+        stored = f"SELECT {listed} {of_day}"
+        results.append(_differing(run_sql, f"gold.{table}", rule, stored, rebuilt, columns))
     return results
 
 
@@ -264,6 +441,10 @@ def run(run_sql, places: Places, build: int) -> list[Result]:
     results += recalculated_totals(run_sql, places, build)
     results += customers_equal_accounts(run_sql, places, build)
     results += rows_complete(run_sql, places, build)
+    results += payment_signs_match_silver(run_sql, places, build)
+    results += profiles_complete(run_sql, places, build)
+    results += party_money_recalculated(run_sql, places, build)
+    results += history_adds_up(run_sql, places, build)
     for table in schema.tables():
         results += table_rules(run_sql, places, build, table)
     events, broken = bronze_audit.verify(run_sql, places, STREAM)

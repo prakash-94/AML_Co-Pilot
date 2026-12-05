@@ -1564,7 +1564,88 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: Claude.
 - Evidence: `aml_platform/gold/job.py` (`held_back`)
 
+## D-112 - Stage 5B profiles: one row per subject and month end; a result counts only once known
+- Date: 2026-12-04
+- Status: Accepted in outline (the approved plan, version 3); the column details are Claude's. The owner asked to start 5B ("Accept Gold 5A, commit and push, then start 5B.")
+- Options considered:
+1. A profile row for every day - bad: about 30 times the rows, mostly unchanged
+2. A row at each month end, for every account open then, customer joined, outside party seen and company formed - chosen
+3. Use a past alert's or case's outcome as soon as it is stored - bad: at an earlier month end nobody knew it yet
+4. Raised or opened from its own date; outcome only from its closing date - chosen
+5. Read the made-up watch list for sanctions signs - not chosen now: matching needs names, which Gold may not read; it belongs to screening in Phase 6
+- Decision: options 2 and 4. Silver tables Gold may read grew from 14 to 22 (alerts, cases, trade, goods and exchange rates).
+- Trade-off we accept: Facts Silver keeps no history of (a party's category, a company's staff and revenue, country ratings, wallet categories) use today's value and are labelled so. Invoices, shipments and crypto movements have no recorded date, so they count from their own date, also labelled. No sanctions-list sign yet.
+- Who decided: Claude, within the owner's approved plan.
+- Evidence: `aml_platform/gold/profiles.py`, the practice traps in `practice.py`
+
+## D-113 - Pattern values and history numbers are values only, in wide tables
+- Date: 2026-12-04
+- Status: Accepted in outline (approved plan)
+- Options considered: one row per value (bad: about a million rows, my estimate); one row per customer and month end with a column per value (chosen). For history: copying every past alert with its outcome (bad: outcome would be knowledge from later); counts per month end and kind (chosen).
+- Decision: `transaction_indicator` (one row per payment side that went through, as known the day it was recorded), `typology_indicator` (12 patterns), `alert_analytics` and `investigation_analytics`. No column is a score or a verdict.
+- Trade-off we accept: The history is a made-up older system's; its numbers say nothing about this platform's quality. How well any value separates planted cases: Not measured yet.
+- Who decided: Claude, within the approved plan.
+- Evidence: `indicators.py`, `analytics.py`
+
+## D-114 - Sensitive customer facts live in their own area, read by one file
+- Date: 2026-12-04
+- Status: Accepted (approved plan: "Only in a separate `gold_sensitive` area")
+- Decision: Public-office flag, occupation, declared income and source of funds are read only by `sensitive.py` and written only to `gold_sensitive.customer_sensitive_profile`. Source of funds was added to the three facts the plan named. Ratios that use income live there too. A test fails if another building file names these facts.
+- Trade-off we accept: This is separation, not protection: who may read the area in Databricks is not yet restricted (stage 5S, needs its own approval). The checks and the second calculator also read these facts.
+- Who decided: Claude, within the approved plan.
+- Evidence: `aml_platform/gold/sensitive.py`, security tests
+
+## D-115 - "Quiet spell" and "new cash place" are judged by what was known when the payment was recorded
+- Date: 2026-12-04
+- Status: Accepted (found by Claude while building 5B; the owner said "continue" to the proposed fix)
+- The problem: Both looked at all earlier days, also ones the bank recorded later (C-059).
+- Options considered:
+1. Work them out again for every day they are read - more exact, but every window total would need its own look-back
+2. Fix each at the moment its payment is recorded, like "hours since money came in" and "first dealing" already are - chosen
+- Decision: Option 2, for `quiet_days_before` and `location_idle_days`. The second calculator uses the same rule, also for "new parties".
+- Trade-off we accept: If an earlier payment is recorded afterwards, the later one keeps its "after a quiet spell" or "new place" mark, though the bank then knows better. It never uses the future.
+- Who decided: Claude; the owner approved continuing with the fix.
+- Evidence: `activity.py` (`used_days`, `quiet_spells`, `place_uses`), two late-payment tests
+
+## D-116 - A Gold run may take two hours
+- Date: 2026-12-05
+- Status: Accepted (the owner: "Raise the limit to 2 hours, commit and push 5B, then run it in Databricks.")
+- The problem: Stage 5B builds all 18 tables and its practice is several times larger than 5A's. On real Spark on this computer it took about 60 minutes (5A: 15 to 17). Databricks time for it: Not measured.
+- Options considered:
+1. Keep the one-hour limit (D-103) - risk: a run stopped by the limit is a failed run, and two failed runs lock the launcher
+2. Two hours, watched for two and a quarter - chosen
+3. Make the practice smaller - not chosen: it would prove less
+- Decision: Option 2, for the Gold launcher only.
+- Trade-off we accept: A run that hangs can use up to two hours of the free daily quota, shared with other work.
+- Who decided: the owner, on Claude's recommendation.
+- Evidence: `aml_platform/gold/launch.py`, `tests/test_platform_gold.py`
+
 ## Challenge log
+
+### C-061 - The practice database stood still again, on the 5B steps
+- Date: 2026-12-04
+- Symptom: The full-size practice printed nothing new for about 19 minutes. Small data had passed in seconds.
+- Cause: As C-058: the new working lists of 5B were not told to be computed once and indexed. A related slow check re-worked the month ends for every row (80 seconds even on small data).
+- Fix: All of 5B's working lists are kept and indexed in the stand-in; the check defines the month ends once. The whole step then took under 8 minutes. The rebuild-without-the-future proof also no longer rebuilds a table that stored no row for that day.
+- Lesson: Writing the warning down (C-058) was not enough. A test-size run that is quick says nothing about full size.
+- Related: C-058, D-109
+
+### C-059 - Gold 5A could use a payment before the bank had recorded it
+- Date: 2026-12-04
+- Symptom: Found while writing the second calculator for 5B. On a made-up case, a cash deposit recorded four days late changed an earlier day's "new cash places" from 2 to 1. The rebuild-without-the-future proof caught it (1 row each in the account and customer totals).
+- Cause: Two look-backs ignored the day of recording. The practice world only had a payment recorded one day late, which cannot trigger it.
+- Fix: D-115, and the four-day-late case is now part of the practice world.
+- Effect on what ran in Databricks: none expected. The flaw needs a payment recorded 2 or more days late; in the input data every payment that went through was recorded the same day or one day later (measured: 113,434 and 5,949).
+- Lesson: A time trap in test data must be as bad as real data could be, not as bad as today's data is.
+- Related: D-106, D-115
+
+### C-060 - "Unknown" where the truth was zero
+- Date: 2026-12-04
+- Symptom: The second calculator disagreed on 93 of 651 sampled pattern rows: the paid-for-property-and-luxury ratio was empty in Gold and 0 in Python.
+- Cause: A customer with no payments in the window had no totals row, and the SQL added two empties.
+- Fix: No payments means nothing paid: zero.
+- Lesson: The second calculator earns its cost; the hand-worked world had no such customer.
+- Related: D-109
 
 ### C-057 - Real Spark refused a check the practice database accepted
 - Date: 2026-12-04

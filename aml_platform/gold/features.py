@@ -36,7 +36,7 @@ def _in_window() -> str:
     return f"{windows.within(LONGEST_WINDOW)} AND a.`event_date` <= k.`as_of_date` AND {usable()}"
 
 
-def _valid(alias: str, day: str) -> str:
+def valid(alias: str, day: str) -> str:
     """Output: the condition that a dated version (alias) was in force on a day."""
     return f"{alias}.`valid_from` <= {day} AND ({alias}.`valid_to` IS NULL OR {alias}.`valid_to` > {day})"
 
@@ -64,7 +64,7 @@ def shared_views(places: Places, build: int) -> list[tuple[str, str]]:
             ("SELECT k.`account_id`, k.`as_of_date`, max(c.`customer_type`) AS `customer_type`, "
             "max(h.`customer_id`) AS `customer_id` FROM gold_account_days k "
             f"LEFT JOIN {places.silver_table('account_holder')} h ON h.`account_id` = k.`account_id` "
-            f"AND h.`holder_role` = 'PRIMARY' AND {_valid('h', 'k.`as_of_date`')} "
+            f"AND h.`holder_role` = 'PRIMARY' AND {valid('h', 'k.`as_of_date`')} "
             f"LEFT JOIN {places.silver_table('customer')} c ON c.`customer_id` = h.`customer_id` "
             "GROUP BY k.`account_id`, k.`as_of_date`"),
         ),
@@ -127,11 +127,11 @@ def customer_window_views(places: Places, build: int) -> tuple[list[tuple[str, s
     holders = places.silver_table("account_holder")
     owner_days = (
         f"SELECT DISTINCT h.`customer_id`, k.`as_of_date` FROM gold_account_days k JOIN {holders} h "
-        f"ON h.`account_id` = k.`account_id` AND h.`holder_role` IN ({ROLES}) AND {_valid('h', 'k.`as_of_date`')}"
+        f"ON h.`account_id` = k.`account_id` AND h.`holder_role` IN ({ROLES}) AND {valid('h', 'k.`as_of_date`')}"
     )
     owned = (
         f"SELECT DISTINCT d.`customer_id`, d.`as_of_date`, h.`account_id` FROM gold_owner_days d JOIN {holders} h "
-        f"ON h.`customer_id` = d.`customer_id` AND h.`holder_role` IN ({ROLES}) AND {_valid('h', 'd.`as_of_date`')}"
+        f"ON h.`customer_id` = d.`customer_id` AND h.`holder_role` IN ({ROLES}) AND {valid('h', 'd.`as_of_date`')}"
     )
     rows = (
         "FROM gold_owner_days k "
@@ -176,7 +176,7 @@ def account_features_views(places: Places, build: int) -> tuple[list[tuple[str, 
     expected = (
         "SELECT pr.`account_id`, pr.`as_of_date`, max(k.`expected_monthly_volume_usd`) AS `expected` "
         f"FROM gold_primary pr LEFT JOIN {kyc} k ON k.`customer_id` = pr.`customer_id` "
-        f"AND {_valid('k', 'pr.`as_of_date`')} GROUP BY pr.`account_id`, pr.`as_of_date`"
+        f"AND {valid('k', 'pr.`as_of_date`')} GROUP BY pr.`account_id`, pr.`as_of_date`"
     )
     final = (
         f"SELECT t.`account_id`, t.`as_of_date`, '{FEATURE_SET_VERSION}' AS `feature_set_version`, "
