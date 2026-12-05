@@ -427,7 +427,7 @@ The value comparison (`values.run`, D-104) uses only the database's own function
 
 To rehearse on this computer: `python -m aml_platform.silver.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Bronze, Silver, check). It runs the SQL in SQLite; it is not Databricks.
 
-## 13. Building Gold (stage 5A RAN in Databricks 2026-12-04; stage 5B built and rehearsed on this computer: 1,576,016 rows in 18 tables; first Databricks run failed in practice, C-062; not yet run successfully)
+## 13. Building Gold (stage 5A RAN in Databricks 2026-12-04; stage 5B built and rehearsed on this computer: 1,576,016 rows in 18 tables; second Databricks run built all 18 tables but one proof differed, C-063; no run has passed yet)
 **Gold** is facts calculated from Silver for AML analysis. A **feature** is one such fact. The rule that matters most: a fact for day D uses only what the bank had **recorded** by the end of D (D-106). Gold holds facts and flags: no scores and no findings (Phase 6). Approved 2026-12-03; the plan is in docs/platform/PHASE5_GOLD_PLAN.md.
 
 ```

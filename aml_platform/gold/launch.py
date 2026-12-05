@@ -28,15 +28,24 @@ FOLDER = "aml_platform_gold"  # in the user's workspace, used only by these runs
 # watching never ends first (D-116).
 TIMEOUT_SECONDS = 7200
 POLLS = 270  # looks, 30 seconds apart
+# Two failed runs of stage 5B (C-062, C-063) that the owner looked at before allowing ONE more run.
+# Their records stay as they are; any further run that does not succeed locks the launcher again.
+OWNER_REVIEWED = (391583498844524, 655013500997512)
 
 
 def check_allowed(runs: list[dict], step: str, silver_runs: list[dict]) -> None:
-    """Raises LaunchError when the limits or the order forbid starting this step now."""
+    """Raises LaunchError when the limits or the order forbid starting this step now.
+
+    Runs the owner reviewed no longer block, but after them a single run that does not succeed is
+    the limit (D-119).
+    """
+    fresh = [r for r in runs if r.get("run_id") not in OWNER_REVIEWED]
+    limit = shared.MAX_FAILED_RUNS if len(fresh) == len(runs) else 1
     for outcome, reason in shared.BLOCKING.items():
-        if any(r["outcome"] == outcome for r in runs):
+        if any(r["outcome"] == outcome for r in fresh):
             raise shared.LaunchError(reason)
-    failures = sum(r["outcome"] != "succeeded" for r in runs)
-    if failures >= shared.MAX_FAILED_RUNS:
+    failures = sum(r["outcome"] != "succeeded" for r in fresh)
+    if failures >= limit:
         raise shared.LaunchError(f"{failures} runs have failed, which is the limit. Ask the owner.")
     if any(r["step"] == step and r["outcome"] == "succeeded" for r in runs):
         raise shared.LaunchError(f"the '{step}' step already succeeded. Nothing to do.")

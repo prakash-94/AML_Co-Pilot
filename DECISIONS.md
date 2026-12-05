@@ -1622,7 +1622,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-117 - Each version of the practice world gets its own practice area
 - Date: 2026-12-05
-- Status: Built and tested on this computer; waiting for the owner's approval to save and run
+- Status: Accepted; saved in commit `5ebc9d5` and used by run `655013500997512`
 - The problem: The practice area is kept after a run, and a filled table is not written again (C-062).
 - Options considered:
 1. Empty or drop the old practice tables first - not chosen: nothing may be deleted without the owner's approval
@@ -1633,7 +1633,39 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: Claude.
 - Evidence: `aml_platform/gold/practice.py` (`area`, `places`, `insert_rows`), three tests
 
+## D-118 - Gold adds up exactly before it divides
+- Date: 2026-12-05
+- Status: Accepted (the owner: "Commit the rounding fix, unlock one run, and run it.")
+- The problem: A sum or average of approximate numbers (DOUBLE) depends on the order of adding, and Spark fixes no order (C-063).
+- Options considered:
+1. Let the rebuild-without-the-future proof allow tiny differences - not chosen: an exact proof is worth keeping, and a stored value should not change between two builds of the same data
+2. Add up as exact decimals and divide afterwards - chosen
+- Decision: Option 2 for the earlier-payments average, the peer average, shipped quantities, invoice payments and values, and the shipped share. A test refuses any average or sum of DOUBLEs in a Gold statement.
+- Trade-off we accept: The shipped share is rounded to 12 decimal places before averaging. Peer ratios may differ from stage 5A's stored values in their last digit.
+- Who decided: Claude.
+- Evidence: `features.py`, `indicators.py`, `profiles.py`, `tests/test_platform_gold.py`
+
+## D-119 - One more Gold run is allowed past the two failed ones
+- Date: 2026-12-05
+- Status: Accepted (the owner: "Commit the rounding fix, unlock one run, and run it.")
+- Options considered:
+1. Delete or edit the failed runs in the record - bad: the record must stay true
+2. Raise the failure limit - bad: the failed check blocks on its own, and a raised limit would stay raised
+3. Name the two reviewed runs in the Gold launcher; after them one run that does not succeed is the limit - chosen
+- Decision: Option 3.
+- Trade-off we accept: If this run fails or its end is doubtful, no further run starts without a new decision.
+- Who decided: the owner; details by Claude.
+- Evidence: `aml_platform/gold/launch.py` (`OWNER_REVIEWED`, `check_allowed`), tests
+
 ## Challenge log
+
+### C-063 - The same data gave a value differing in its 17th digit
+- Date: 2026-12-05
+- Symptom: Run 655013500997512 built all of Gold and passed its 404 checks and the second calculator, but rebuilding 31 May without its future gave other values in 2 of 696 payment signs. The run is recorded as failed checks. The same rebuild had passed on this computer.
+- Cause: One column divides by an average of DOUBLEs. Spark adds in no fixed order. The two rows themselves could not be looked at (nothing saves them), so the cause is shown, not read off them: 469 of the 696 rows have a ratio whose last digit depends on the order of adding, and real Spark on this computer gave 3 different answers for one row's 19 amounts as built, and 1 answer when added exactly first.
+- Fix: D-118.
+- Lesson: The practice database on this computer adds in a fixed order, so it cannot show this. The practice world is too small to show it either.
+- Related: D-109, D-118
 
 ### C-062 - The first Databricks run of 5B failed: the practice world was half old
 - Date: 2026-12-05

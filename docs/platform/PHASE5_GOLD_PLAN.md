@@ -139,6 +139,24 @@ The zero: no invoice in this data is paid more than its value (checked in the in
 ## First Databricks run of stage 5B (2026-12-05 UTC): failed
 The owner approved one run ("Raise the limit to 2 hours, commit and push 5B, then run it in Databricks."), on commit `b61c6f5`. Run `391583498844524` **failed** in the practice step after 255 s starting up and 987 s running: the practice area still held 5A's made-up rows (C-062). The real build had not started; nothing was removed and 5A's tables are unchanged. The fix (D-117) is built and tested on this computer, including the whole job on top of a finished 5A job. **It has not run in Databricks.** One more failed run locks the launcher.
 
+## Second Databricks run of stage 5B (2026-12-05 UTC): built, one proof differed
+The owner approved it ("Commit the fix, run it in Databricks, and push if all tests pass."), on commit `5ebc9d5`. Run `655013500997512`: 175 s starting up, 1,733 s running (about 32 minutes in all; practice 906 s, practice objects 208 s, build 224 s, checks 66 s, second calculator 69 s, rebuild without the future 178 s). **Outcome: checks failed.**
+
+| What | Result |
+|---|---|
+| Practice on the made-up world (fresh area `gold_test_a5168d82`) | passed |
+| Silver rows held back | 0 |
+| Gold rows | build 2: 1,576,016 in 18 tables, every table equal to the rehearsal |
+| Blocking checks | 404 run, 0 failed |
+| Second calculator | 128,772 rows compared, no differences |
+| Rebuild without the future, 31 May | 52,331 rows; **2 of 696 payment signs differed** |
+| Building again | added nothing |
+| Silver | unchanged |
+
+Cause and fix: C-063, D-118 (rounding noise in one average; the fix is built and tested on this computer only). Build 2 stays in Databricks and is marked failed in `monitoring.pipeline_run`; nothing should read it as good. Two failed runs have now **locked the launcher**: another run needs the owner's decision. A read-only look before and after: one new schema (the fresh practice area), rows added in `gold`, `gold_sensitive`, monitoring and audit; no table removed; other catalogs, the old app, jobs, input files, answer key, Bronze, Silver and the restricted area unchanged.
+
+**After that run:** commit `5ebc9d5` was pushed to `production-hardening` after all 1,501 tests passed on a clean copy of it (48 min 48 s). With the rounding fix (not yet committed), the full-size practice on this computer passed: 1,576,016 rows, 404 checks, 128,772 rows by the second calculator and 52,331 rebuilt rows, no differences; 159 Gold tests passed. The practice database adds in a fixed order, so these cannot show the rounding effect itself; only the test that forbids sums of approximate numbers and the real-Spark trial do.
+
 ## Results in Databricks (stage 5A, 2026-12-04 UTC)
 The owner approved one run ("Approve the Gold 5A run."), on the code of commit `341826a`. Run `138648525454723`: **succeeded** on the first try.
 

@@ -30,6 +30,8 @@ from aml_platform.gold.spec import (
 )
 
 MONEY = windows.MONEY
+# A fraction is turned into this before adding up, so the sum is the same in any order (D-118).
+EXACT = "DECIMAL(28,12)"
 ROLES = ", ".join(f"'{r}'" for r in OWNING_ROLES)
 VERSION = f"'{FEATURE_SET_VERSION}'"
 
@@ -552,7 +554,7 @@ def business_profile_views(places: Places, build: int) -> tuple[list[tuple[str, 
         "business_id",
         f"{windows.count_if(seller, 'i.`invoice_id`')} AS `sold`, "
         f"{windows.count_if(buyer, 'i.`invoice_id`')} AS `bought`, "
-        "sum(i.`total_usd`) AS `total`",
+        f"sum(CAST(i.`total_usd` AS {EXACT})) AS `total`",
         "FROM gold_bz_subjects k JOIN gold_invoice_party i ON i.`business_id` = k.`business_id` "
         f"AND i.`issue_date` > date_add(k.`as_of_date`, -{LONGEST_WINDOW}) AND i.`issue_date` <= k.`as_of_date`",
     )

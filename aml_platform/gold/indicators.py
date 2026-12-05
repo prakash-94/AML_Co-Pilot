@@ -20,7 +20,17 @@ from aml_platform.gold import (
     profiles,
     windows,
 )
-from aml_platform.gold.profiles import MONEY, ROLES, VERSION, money, number, of_build, on, ratio
+from aml_platform.gold.profiles import (
+    EXACT,
+    MONEY,
+    ROLES,
+    VERSION,
+    money,
+    number,
+    of_build,
+    on,
+    ratio,
+)
 from aml_platform.gold.spec import (
     BY_ITS_DATE,
     CASH,
@@ -99,7 +109,9 @@ def transaction_indicator_views(places: Places, build: int) -> tuple[list[tuple[
         "AND NOT `is_reversal`"
     )
     earlier = _per_side(
-        "count(e.`transaction_id`) AS `payments`, avg(CAST(e.`amount_usd` AS DOUBLE)) AS `average`",
+        # exact sum first: an average of DOUBLEs depends on the order of adding (D-118)
+        "count(e.`transaction_id`) AS `payments`, "
+        "CAST(sum(e.`amount_usd`) AS DOUBLE) / count(e.`transaction_id`) AS `average`",
         "FROM gold_ti_base t JOIN gold_act e ON e.`account_id` = t.`account_id` "
         f"AND e.`event_date` > date_add(t.`event_date`, -{LONGEST_WINDOW}) AND e.`event_ts` < t.`event_ts` "
         "AND e.`recorded_date` <= t.`recorded_date` AND e.`transaction_status` <> 'REJECTED' "
@@ -260,7 +272,7 @@ def _trade(places: Places) -> list[tuple[str, str]]:
     """Output: what a customer's company invoiced, and invoices paid beyond their value."""
     months = "(SELECT `month_end` AS `as_of_date` FROM gold_month_ends) k"
     shipped = (
-        "SELECT k.`as_of_date`, h.`invoice_id`, sum(CAST(h.`shipped_quantity` AS DOUBLE)) AS `quantity` "
+        "SELECT k.`as_of_date`, h.`invoice_id`, CAST(sum(h.`shipped_quantity`) AS DOUBLE) AS `quantity` "
         f"FROM {months} JOIN {places.silver_table('shipment')} h ON h.`ship_date` <= k.`as_of_date` "
         "AND h.`shipment_status` <> 'CANCELLED' GROUP BY k.`as_of_date`, h.`invoice_id`"
     )
@@ -270,7 +282,7 @@ def _trade(places: Places) -> list[tuple[str, str]]:
         f"{windows.distinct_if('i.`unit_usd` > m.`reference_price_high_usd`', 'i.`invoice_id`')} AS `above`, "
         f"{windows.distinct_if('i.`unit_usd` < m.`reference_price_low_usd`', 'i.`invoice_id`')} AS `below`, "
         f"max({ratio('i.`unit_usd`', 'm.`reference_unit_price_usd`')}) AS `highest`, "
-        f"avg({ratio('coalesce(g.`quantity`, 0)', 'i.`quantity`')}) AS `shipped`",
+        f"CAST(avg(CAST({ratio('coalesce(g.`quantity`, 0)', 'i.`quantity`')} AS {EXACT})) AS DOUBLE) AS `shipped`",
         f"FROM gold_ty_subjects k JOIN {places.silver_table('customer')} c ON c.`customer_id` = k.`customer_id` "
         f"JOIN gold_invoice_party i ON i.`business_id` = c.`business_id` AND {_recent('i.`issue_date`')} "
         f"JOIN {places.silver_table('commodity')} m ON m.`hs_code` = i.`hs_code` "
@@ -283,7 +295,7 @@ def _trade(places: Places) -> list[tuple[str, str]]:
     )
     # Each payment once: a payment between two of our accounts has two rows, one on each side.
     paid = (
-        "SELECT k.`as_of_date`, a.`invoice_id`, sum(CAST(a.`amount_usd` AS DOUBLE)) AS `total` "
+        "SELECT k.`as_of_date`, a.`invoice_id`, CAST(sum(a.`amount_usd`) AS DOUBLE) AS `total` "
         f"FROM {months} JOIN gold_invoice_act a ON {features.usable()} "
         "AND (a.`direction` = 'OUT' OR a.`other_account_id` IS NULL) GROUP BY k.`as_of_date`, a.`invoice_id`"
     )

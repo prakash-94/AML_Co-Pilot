@@ -210,7 +210,9 @@ def _peers(subject: str) -> list[tuple[str, str]]:
     return [
         (
             "gold_peer_months",
-            ("SELECT t.`as_of_date` AS `month_end`, t.`customer_type`, avg(CAST(t.`out_usd_30d` AS DOUBLE)) AS `peer_out` "
+            ("SELECT t.`as_of_date` AS `month_end`, t.`customer_type`, "
+            # exact sum first: an average of DOUBLEs depends on the order of adding (D-118)
+            "CAST(sum(t.`out_usd_30d`) AS DOUBLE) / count(t.`out_usd_30d`) AS `peer_out` "
             "FROM gold_totals t JOIN gold_month_ends m ON m.`month_end` = t.`as_of_date` "
             "GROUP BY t.`as_of_date`, t.`customer_type`"),
         ),

@@ -92,7 +92,8 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P5-G | Run Gold 5A once in Databricks? | **Approved and run 2026-12-04:** "Approve the Gold 5A run." Succeeded (run 138648525454723) |
 | P5-H | Accept stage 5A, save the run record, and start 5B? | **Decided 2026-12-04:** "Accept Gold 5A, commit and push, then start 5B." Commit and push to `production-hardening` only. 5B is built on this computer; its Databricks run is not yet approved |
 | P5-I | Save stage 5B to GitHub, and run it once in Databricks (step `gold2`)? | **Decided 2026-12-05:** "Raise the limit to 2 hours, commit and push 5B, then run it in Databricks." Push to `production-hardening` only (D-116). Pushed `b61c6f5`; the run `391583498844524` failed (C-062) |
-| P5-J | Save the fix (D-117) and run 5B once more in Databricks? | **Waiting for the owner** |
+| P5-J | Save the fix (D-117) and run 5B once more in Databricks? | **Decided 2026-12-05:** "Commit the fix, run it in Databricks, and push if all tests pass." Run `655013500997512`: built, 404 checks passed, one proof differed (C-063) |
+| P5-K | Save the rounding fix (D-118), unlock the launcher and run once more? | **Decided 2026-12-05:** "Commit the rounding fix, unlock one run, and run it." One run only (D-119) |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
 | P2-T | Commit this work on this computer (no push)? | **Done:** committed locally |

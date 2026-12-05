@@ -613,6 +613,37 @@ def test_stage_b_values_say_how_they_depend_on_time(table, column, timing):
     assert next(c for c in schema.table(table).columns if c.name == column).timing == timing
 
 
+def _added_up(query: str) -> list[str]:
+    """Output: what each avg( and sum( in a statement adds up."""
+    found = []
+    for start in re.finditer(r"\b(?:avg|sum)\(", query):
+        depth, at = 1, start.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(query[at], 0)
+            at += 1
+        found.append(query[start.end() : at - 1])
+    return found
+
+
+def test_no_gold_calculation_adds_up_approximate_numbers():
+    """Spark adds in no fixed order, so a sum of DOUBLEs can differ in its last digit from one run to
+    the next, and the rebuild without the future then finds a difference (C-063).
+    """
+    checked = 0
+    for table, make in load.STEPS:
+        for name, query in make(GOLD, 1)[0]:
+            for argument in _added_up(query):
+                checked += 1
+                if "AS DOUBLE" in argument:
+                    assert re.fullmatch(r"CAST\(.*AS DECIMAL\(\d+,\d+\)\)", argument, re.DOTALL), (table, name, argument)
+    assert checked > 50
+
+
+def test_the_check_on_adding_up_sees_an_approximate_average():
+    assert _added_up("SELECT avg(CAST(x AS DOUBLE)) FROM t") == ["CAST(x AS DOUBLE)"]
+    assert _added_up("sum(CASE WHEN (a) THEN b END) + 1") == ["CASE WHEN (a) THEN b END"]
+
+
 # ── numbered builds ──
 def test_building_the_same_silver_again_adds_nothing(copy):
     spark, run_sql, build = copy
@@ -1112,6 +1143,41 @@ def test_gold_does_not_start_until_silver_passed_its_value_check(tmp_path, outco
 
 def test_the_stage_a_run_does_not_block_the_new_step():
     launch.check_allowed([{"step": "gold", "outcome": "succeeded"}], "gold2", [{"step": "verify", "outcome": "succeeded"}])
+
+
+def reviewed_record() -> list[dict]:
+    """Output: the record as it stood when the owner allowed one more run."""
+    first, second = launch.OWNER_REVIEWED
+    return [
+        {"step": "gold", "outcome": "succeeded", "run_id": 1},
+        {"step": "gold2", "outcome": "failed", "run_id": first},
+        {"step": "gold2", "outcome": "checks_failed", "run_id": second},
+    ]
+
+
+SILVER_OK = [{"step": "verify", "outcome": "succeeded"}]
+
+
+def test_the_owner_let_one_more_run_past_the_two_reviewed_ones():
+    launch.check_allowed(reviewed_record(), "gold2", SILVER_OK)
+
+
+@pytest.mark.parametrize("outcome", ["failed", "unverified", "checks_failed", "quota", "unknown", "submitted"])
+def test_any_further_run_that_does_not_succeed_locks_the_launcher_again(outcome):
+    record = [*reviewed_record(), {"step": "gold2", "outcome": outcome, "run_id": 7}]
+    with pytest.raises(shared.LaunchError):
+        launch.check_allowed(record, "gold2", SILVER_OK)
+
+
+def test_a_failed_check_in_a_run_nobody_reviewed_still_blocks():
+    with pytest.raises(shared.LaunchError, match="checks did not pass"):
+        launch.check_allowed([{"step": "gold2", "outcome": "checks_failed", "run_id": 7}], "gold2", SILVER_OK)
+
+
+def test_a_successful_run_after_the_review_is_not_repeated():
+    record = [*reviewed_record(), {"step": "gold2", "outcome": "succeeded", "run_id": 7}]
+    with pytest.raises(shared.LaunchError, match="already succeeded"):
+        launch.check_allowed(record, "gold2", SILVER_OK)
 
 
 def test_two_failed_runs_stop_any_further_one(tmp_path):
