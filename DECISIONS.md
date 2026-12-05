@@ -1620,7 +1620,30 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner, on Claude's recommendation.
 - Evidence: `aml_platform/gold/launch.py`, `tests/test_platform_gold.py`
 
+## D-117 - Each version of the practice world gets its own practice area
+- Date: 2026-12-05
+- Status: Built and tested on this computer; waiting for the owner's approval to save and run
+- The problem: The practice area is kept after a run, and a filled table is not written again (C-062).
+- Options considered:
+1. Empty or drop the old practice tables first - not chosen: nothing may be deleted without the owner's approval
+2. Add only the missing practice rows - bad: rows that changed would keep their old values
+3. Name the area after a fingerprint of the made-up rows and of every table's shape - chosen
+- Decision: Option 3 (`gold_test_<8 characters>`). A filled table with another number of rows is refused.
+- Trade-off we accept: Old practice areas pile up until the owner approves removing them.
+- Who decided: Claude.
+- Evidence: `aml_platform/gold/practice.py` (`area`, `places`, `insert_rows`), three tests
+
 ## Challenge log
+
+### C-062 - The first Databricks run of 5B failed: the practice world was half old
+- Date: 2026-12-05
+- Symptom: Run 391583498844524 failed after about 16 minutes of running with `KeyError: 'R01'`, a made-up payment of the practice world.
+- Cause: The practice area still held stage 5A's made-up rows. The practice writes only into empty tables, so the payments added for 5B were never written, while the new tables that refer to them were.
+- Reproduced: building 5A's practice with the 5A code and then running 5B's practice on it gave the same error on this computer.
+- Fix: D-117. Also rehearsed on this computer: the whole 5B job on top of a finished 5A job succeeds, and 5A's build stays unchanged.
+- What it changed in Databricks (read-only look before and after): nothing removed; the real 5A tables, Silver and Bronze unchanged; 8 new empty tables in `gold`, the new empty `gold_sensitive`, and new tables and rows in the practice area. The real build had not started.
+- Lesson: Every local test started from an empty place. A run in Databricks starts from what earlier runs left; rehearse that.
+- Related: D-109, D-117
 
 ### C-061 - The practice database stood still again, on the 5B steps
 - Date: 2026-12-04

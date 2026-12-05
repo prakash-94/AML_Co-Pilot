@@ -136,6 +136,9 @@ The zero: no invoice in this data is paid more than its value (checked in the in
 - The `gold_sensitive` area separates the sensitive facts; who may read it is not yet restricted (stage 5S).
 - How well any value separates planted cases: Not measured yet.
 
+## First Databricks run of stage 5B (2026-12-05 UTC): failed
+The owner approved one run ("Raise the limit to 2 hours, commit and push 5B, then run it in Databricks."), on commit `b61c6f5`. Run `391583498844524` **failed** in the practice step after 255 s starting up and 987 s running: the practice area still held 5A's made-up rows (C-062). The real build had not started; nothing was removed and 5A's tables are unchanged. The fix (D-117) is built and tested on this computer, including the whole job on top of a finished 5A job. **It has not run in Databricks.** One more failed run locks the launcher.
+
 ## Results in Databricks (stage 5A, 2026-12-04 UTC)
 The owner approved one run ("Approve the Gold 5A run."), on the code of commit `341826a`. Run `138648525454723`: **succeeded** on the first try.
 

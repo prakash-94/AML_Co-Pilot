@@ -699,6 +699,49 @@ def test_a_practice_stopped_while_writing_its_rows_is_not_written_twice(tmp_path
     assert verdict["ok"] is True, verdict
 
 
+def an_earlier_world(real):
+    """Output: the practice rows as an earlier stage had them: without the later payments."""
+    found = real()
+    found["payment_transaction"] = [r for r in found["payment_transaction"] if not r["transaction_id"].startswith(("Q", "R"))]
+    return found
+
+
+def test_a_changed_practice_world_gets_a_fresh_area(tmp_path, monkeypatch):
+    real = practice.rows
+    spark = GoldSpark(tmp_path)
+    run_sql = runner(spark)
+    monkeypatch.setattr(practice, "rows", lambda: an_earlier_world(real))
+    earlier = practice.places(CATALOG)
+    tables.provision(run_sql, earlier, practice.SILVER)
+    practice.self_test(spark, run_sql, earlier, "GLD_OLD", NOW)
+    monkeypatch.setattr(practice, "rows", real)
+    today = practice.places(CATALOG)
+    assert today.gold != earlier.gold and today.gold.startswith("gold_test_")
+    tables.provision(run_sql, today, practice.SILVER)
+    verdict = job.try_practice(spark, run_sql, today)
+    assert verdict["ok"] is True, verdict
+
+
+def test_an_area_filled_with_another_world_is_refused(tmp_path, monkeypatch):
+    real = practice.rows
+    spark = GoldSpark(tmp_path)
+    run_sql = runner(spark)
+    tables.provision(run_sql, PRACTICE, practice.SILVER)
+    monkeypatch.setattr(practice, "rows", lambda: an_earlier_world(real))
+    practice.insert_rows(spark, run_sql, PRACTICE)
+    monkeypatch.setattr(practice, "rows", real)
+    with pytest.raises(RuntimeError, match="payment_transaction holds"):
+        practice.insert_rows(spark, run_sql, PRACTICE)
+
+
+def test_the_practice_area_name_follows_the_rows_and_the_table_shapes(monkeypatch):
+    first = practice.area()
+    assert practice.area() == first and re.fullmatch(r"gold_test_[0-9a-f]{8}", first)
+    real = schema.description
+    monkeypatch.setattr(schema, "description", lambda name: (*real(name)[:1], ["x > 0"], False))
+    assert practice.area() != first
+
+
 def test_a_cash_place_counts_as_new_only_when_never_used_or_idle_for_long(copy):
     spark, run_sql, build = copy
     columns = tables.practice_silver("payment_transaction")[0]
@@ -793,6 +836,10 @@ def test_the_job_builds_proves_and_records(job_run):
     spark, summary, _ = job_run
     assert summary["status"] == "SUCCEEDED", summary
     assert summary["practice"]["ok"] is True and summary["silver_rows_held_back"] == 0
+    area = practice.area()
+    assert summary["practice_area"] == area
+    assert any(s.startswith(f"INSERT INTO {CATALOG}.{area}.") for s in spark.statements)
+    assert not any(s.startswith(f"INSERT INTO {CATALOG}.gold_test.") for s in spark.statements)
     assert summary["checks"]["failed"] == [] and summary["second_calculator"]["failed"] == []
     assert summary["cut_off"]["failed"] == [] and summary["cut_off"]["rows"] > 0
     assert summary["build_again"] == {"kind": "done", "filled": [], "same_rows": True}
@@ -818,7 +865,7 @@ def test_the_job_never_reads_the_answer_key_the_raw_layer_or_personal_data(job_r
     asked = [s for s in job_run[0].statements if s.startswith(("SELECT ", "INSERT ", "CREATE OR REPLACE TEMP VIEW "))]
     assert len(asked) > 100
     allowed = {f"{CATALOG}.{schema_name}.{t}" for schema_name in ("silver", "gold_test") for t in SILVER_READ}
-    writes_sensitive = re.compile(rf"INSERT INTO {CATALOG}\.(gold_sensitive\.customer_sensitive_profile|gold_test\.)")
+    writes_sensitive = re.compile(rf"INSERT INTO {CATALOG}\.(gold_sensitive\.customer_sensitive_profile|gold_test\w*\.)")
     for statement in asked:
         if any(f"`{column}`" in statement for column in SENSITIVE_COLUMNS):
             if statement.startswith("INSERT "):
@@ -829,7 +876,7 @@ def test_the_job_never_reads_the_answer_key_the_raw_layer_or_personal_data(job_r
     for statement in asked:
         assert not re.search(r"\.(eval|bronze|silver_restricted|silver_test)\.", statement), statement[:120]
         for column in FORBIDDEN_COLUMNS:
-            if not statement.startswith(f"INSERT INTO {CATALOG}.gold_test."):
+            if not re.match(rf"INSERT INTO {CATALOG}\.gold_test\w*\.", statement):
                 assert f"`{column}`" not in statement, (column, statement[:120])
         for found in re.findall(rf"{CATALOG}\.silver\.\w+", statement):
             assert found in allowed, found

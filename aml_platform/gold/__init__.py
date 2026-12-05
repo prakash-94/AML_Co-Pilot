@@ -156,7 +156,8 @@ class Places:
         return tuple(dict.fromkeys((self.gold, self.sensitive, self.records, self.audit)))
 
     @staticmethod
-    def practice(catalog: str) -> "Places":
-        """Output: the places of the practice area (made-up rows only)."""
-        name = "gold_test"
+    def practice(catalog: str, name: str = "gold_test") -> "Places":
+        """Output: the places of a practice area (made-up rows only). A run uses the area
+        practice.places names (D-117).
+        """
         return Places(catalog, name, name, name, name, name)

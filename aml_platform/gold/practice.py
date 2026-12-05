@@ -8,9 +8,12 @@ sells, crypto wallets and past alerts. Gold must give exactly the hand-worked va
 build does not start (D-109).
 """
 
+import hashlib
+import json
+
 from aml_platform.bronze import audit
 from aml_platform.bronze import tables as bronze_tables
-from aml_platform.gold import Places, checks, load, tables
+from aml_platform.gold import Places, checks, load, schema, tables
 
 # The made-up Silver tables the practice needs.
 SILVER = (
@@ -337,10 +340,37 @@ SUBJECTS = {
 }
 
 
+def area() -> str:
+    """Output: the name of the practice area for today's made-up world and table shapes.
+
+    A practice area is kept after its run, and a filled table is not written again. A name that
+    changes with the made-up rows or the shape of any table means that a changed world always starts
+    in an empty area, and nothing old is removed (D-117).
+    """
+    inputs = [tables.practice_silver(name) for name in SILVER]
+    outputs = [schema.description(t.name) for t in schema.tables()]
+    content = json.dumps([rows(), inputs, outputs], sort_keys=True, default=str)
+    return f"gold_test_{hashlib.sha256(content.encode()).hexdigest()[:8]}"
+
+
+def places(catalog: str) -> Places:
+    """Output: where today's practice runs."""
+    return Places.practice(catalog, area())
+
+
 def insert_rows(spark, run_sql, places: Places) -> None:
-    """Writes the made-up Silver rows into the practice tables that are still empty."""
+    """Writes the made-up Silver rows into the practice tables that are still empty.
+
+    Raises RuntimeError when a filled table holds another number of rows than today's world: it was
+    made from a different one, and hand-worked values would mean nothing there.
+    """
     for name, found in rows().items():
-        if int(run_sql(f"SELECT count(*) AS n FROM {places.silver_table(name)}")[0]["n"]):
+        held = int(run_sql(f"SELECT count(*) AS n FROM {places.silver_table(name)}")[0]["n"])
+        if held and held != len(found):
+            raise RuntimeError(
+                f"{places.silver_table(name)} holds {held} rows, not the {len(found)} of today's practice world"
+            )
+        if held:
             continue  # written by an earlier, stopped attempt
         columns = tables.practice_silver(name)[0]
         built = [

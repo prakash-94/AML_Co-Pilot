@@ -197,8 +197,9 @@ def run_step(spark, args: argparse.Namespace) -> dict:
     """Runs the step. Output: the summary. Raises when it cannot be completed safely."""
     started, run_sql, watch = time.perf_counter(), cloud_job.sql_runner(spark), cloud_job.Stopwatch()
     catalog = DATASETS[DATASET]["catalog"]
-    places, test_places = Places(catalog), Places.practice(catalog)
+    places, test_places = Places(catalog), practice.places(catalog)
     summary = {"step": args.step, "python": sys.version.split()[0], "spark": getattr(spark, "version", "?")}
+    summary["practice_area"] = test_places.gold
     spark.conf.set("spark.sql.session.timeZone", TIME_ZONE)
     objects.ensure_catalog(run_sql, catalog, create=False)
     summary["objects"] = watch.time("create_objects", lambda: tables.provision(run_sql, places))

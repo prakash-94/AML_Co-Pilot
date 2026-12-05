@@ -157,12 +157,12 @@ def practice() -> dict:
     the job's two other questions. Output: the verdict the job would give.
     """
     from aml_platform.cloud import job as cloud_job
-    from aml_platform.gold import Places, job, tables
+    from aml_platform.gold import job, tables
     from aml_platform.gold import practice as world
 
     spark = SparkTables(session())
     run_sql = cloud_job.sql_runner(spark)
-    places = Places.practice(DATASETS["normal"]["catalog"])
+    places = world.places(DATASETS["normal"]["catalog"])
     tables.provision(run_sql, places, world.SILVER)
     found = job.try_practice(spark, run_sql, places)
     # Here only to see that Spark accepts them; the practice has no Silver run to read.
