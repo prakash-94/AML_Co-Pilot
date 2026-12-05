@@ -1657,6 +1657,19 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner; details by Claude.
 - Evidence: `aml_platform/gold/launch.py` (`OWNER_REVIEWED`, `check_allowed`), tests
 
+## D-120 - No permission is changed now; every new account gets only what it needs
+- Date: 2026-12-05
+- Status: Accepted (the owner: "Accept the access recommendation, save it, and write the Gold explanation.")
+- The problem: Stage 5S looked at who can reach the platform: only the owner, who cannot be shut out of their own objects (docs/platform/PHASE5_ACCESS_REVIEW.md).
+- Options considered:
+1. Create groups and grants now - not chosen: there is nobody to restrict and no limited account to test a refusal with
+2. Turn off automatic table statistics for the sensitive and restricted areas - not chosen while all data is made up
+3. Change nothing now, and set the rule for every future account - chosen
+- Decision: A new account or service (the detection job, AI helpers) gets only what it needs from `gold`; nothing from `gold_sensitive`, `silver_restricted`, `bronze`, `landing` or `eval`; never `silver.kyc_profile` itself, only a view without the four sensitive columns; AI helpers read views, never base tables. Each grant needs the owner's approval and a test that a forbidden read is really refused.
+- Trade-off we accept: Separation is not yet enforced by permissions; table statistics keep lowest and highest values of income, the public-office flag and birth date. Whether this edition refuses a limited account: not tested.
+- Who decided: the owner, on Claude's recommendation.
+- Evidence: docs/platform/PHASE5_ACCESS_REVIEW.md
+
 ## Challenge log
 
 ### C-063 - The same data gave a value differing in its 17th digit

@@ -74,6 +74,7 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Never trust a model's output on its own: code must check it, and a person reviews every draft (D-002).
 - Never store or return raw transaction rows in a result; `InvestigationResult` has no field for them (`service/models.py`).
 - Never file or send anything to a regulator; an approval only means "approved as a draft for manual filing".
+- A new account or service on the new platform gets only what it needs from `gold`: nothing from `gold_sensitive`, `silver_restricted`, `bronze`, `landing` or `eval`, and never `silver.kyc_profile` itself. Each grant needs the owner's approval and a test that a forbidden read is refused (D-120).
 - Validate every account id with `validate_account_id` before it reaches SQL or SOQL (`ids.py`).
 - Edit the existing app's code only in `aml_copilot/` and the new platform's code only in `aml_platform/` (D-056). `databricks/app/aml_copilot/` is a build copy, ignored by git (`scripts/build_app.py`).
 - In the new platform, nothing that detection reads may name or point to the answer key (D-045); this includes monitoring results and row counts (D-070). Never make generated payments depend on whether they are planted, except through the behaviour of the pattern itself (D-061).
