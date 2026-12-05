@@ -1,6 +1,6 @@
 # Phase 5 plan: the Gold layer, with alternatives checked and security
 
-**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. **Stage 5B is built and rehearsed on this computer (results below). It has not run in Databricks.** Phase 6 is not authorized.**
+**Status: approved by the owner on 2026-12-03, after two rounds of asking for a better plan. Stage 5A is built, and ran in Databricks on 2026-12-04 (results below); **the owner accepted it the same day** and asked to start 5B. **Stage 5B ran in Databricks and passed on 2026-12-05, on the third run (results below); the owner accepted it the same day.** Phase 6 is not authorized.**
 
 ## Context
 You approved Phase 5: business-ready Gold data for AML analysis, no future leakage, answer key isolated, aggregations validated, documented, then wait for Phase 6. You asked me to double-check against alternatives and include security.
@@ -156,6 +156,23 @@ The owner approved it ("Commit the fix, run it in Databricks, and push if all te
 Cause and fix: C-063, D-118 (rounding noise in one average; the fix is built and tested on this computer only). Build 2 stays in Databricks and is marked failed in `monitoring.pipeline_run`; nothing should read it as good. Two failed runs have now **locked the launcher**: another run needs the owner's decision. A read-only look before and after: one new schema (the fresh practice area), rows added in `gold`, `gold_sensitive`, monitoring and audit; no table removed; other catalogs, the old app, jobs, input files, answer key, Bronze, Silver and the restricted area unchanged.
 
 **After that run:** commit `5ebc9d5` was pushed to `production-hardening` after all 1,501 tests passed on a clean copy of it (48 min 48 s). With the rounding fix (not yet committed), the full-size practice on this computer passed: 1,576,016 rows, 404 checks, 128,772 rows by the second calculator and 52,331 rebuilt rows, no differences; 159 Gold tests passed. The practice database adds in a fixed order, so these cannot show the rounding effect itself; only the test that forbids sums of approximate numbers and the real-Spark trial do.
+
+## Third Databricks run of stage 5B (2026-12-05 UTC): passed
+The owner approved it ("Commit the rounding fix, unlock one run, and run it."), on commit `ef4f63f` (pushed after 1,512 tests passed on a clean copy, 20 min 38 s). Run `668947616884496`: **succeeded**. 225 s starting up, 1,584 s running (about 30 minutes in all; practice 917 s, build 226 s, rebuild without the future 182 s, checks 72 s, second calculator 71 s).
+
+| What | Result |
+|---|---|
+| Practice on the made-up world | passed |
+| Silver rows held back | 0 |
+| Gold rows | build 3: 1,576,016 in 18 tables, every table equal to the rehearsal |
+| Blocking checks | 404 run, 0 failed |
+| Second calculator | 128,772 rows compared, no differences |
+| Rebuild without the future | day 2026-05-31, 52,331 rows, no differences |
+| Building again | added nothing |
+| Rows showing rarer facts and pattern values | equal to the rehearsal; stage 5A's counts unchanged |
+| Silver | unchanged |
+
+A read-only look before and after: rows added in `gold`, `gold_sensitive`, the practice area, monitoring and audit; no new or removed table; other catalogs, the old app's tables, jobs, input files, answer key, Bronze, Silver, the restricted area and secret scope names unchanged. **Build 3 is the one to use**: build 1 is stage 5A's, and build 2 is marked failed (C-063). How much of the daily free quota the runs used: not measured.
 
 ## Results in Databricks (stage 5A, 2026-12-04 UTC)
 The owner approved one run ("Approve the Gold 5A run."), on the code of commit `341826a`. Run `138648525454723`: **succeeded** on the first try.

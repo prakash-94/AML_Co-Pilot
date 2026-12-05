@@ -1486,7 +1486,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-105 - Gold holds facts and flags; its extra tables are defined in Gold code
 - Date: 2026-12-03
-- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built, run in Databricks and accepted by the owner on 2026-12-04; stage 5B approved to start (docs/platform/PHASE5_GOLD_PLAN.md).
+- Status: Accepted (the owner: "I approve Phase 5.", "Facts and flags", "Yes, in Gold code", "Active days + month ends", then approved plan version 3). Stage 5A built, run in Databricks and accepted by the owner on 2026-12-04; stage 5B run in Databricks and accepted by the owner on 2026-12-05 (docs/platform/PHASE5_GOLD_PLAN.md).
 - Options considered:
 1. A 0 to 100 risk score in Gold - not chosen: scoring is Phase 6
 2. Facts and flags only - chosen
@@ -1663,7 +1663,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Date: 2026-12-05
 - Symptom: Run 655013500997512 built all of Gold and passed its 404 checks and the second calculator, but rebuilding 31 May without its future gave other values in 2 of 696 payment signs. The run is recorded as failed checks. The same rebuild had passed on this computer.
 - Cause: One column divides by an average of DOUBLEs. Spark adds in no fixed order. The two rows themselves could not be looked at (nothing saves them), so the cause is shown, not read off them: 469 of the 696 rows have a ratio whose last digit depends on the order of adding, and real Spark on this computer gave 3 different answers for one row's 19 amounts as built, and 1 answer when added exactly first.
-- Fix: D-118.
+- Fix: D-118. The next run's rebuild showed no differences (run `668947616884496`).
 - Lesson: The practice database on this computer adds in a fixed order, so it cannot show this. The practice world is too small to show it either.
 - Related: D-109, D-118
 

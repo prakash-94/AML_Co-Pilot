@@ -203,7 +203,7 @@ flowchart LR
 
 A row is never dropped silently: it is in a Silver table or in the quarantine with a rule and a reason. A row waiting for a parent is looked at again on the next run. The practice runs first: if it does not report exactly the planted faults, the real build does not start (D-100). The build and checks never read the answer key.
 
-### 2e. Gold (Phase 5): stage 5A ran in Databricks on 2026-12-04 and is accepted; stage 5B built on this computer, not run in Databricks
+### 2e. Gold (Phase 5): stage 5A ran in Databricks on 2026-12-04 and is accepted; stage 5B ran there, passed and was accepted on 2026-12-05
 
 ```mermaid
 flowchart LR
@@ -211,14 +211,14 @@ flowchart LR
     RULE["time rule: only what was recorded by the end of the day"] --> BA
     BA --> G[("gold: facts per account and customer")]
     G --> BB["5B: payment signs, month-end profiles, 12 pattern values, past alert and case numbers"]
-    BB -.-> G2[("gold: the 5B tables")]
-    BB -.-> GS[("gold_sensitive: public-office flag, occupation, income, source of funds")]
+    BB --> G2[("gold: the 5B tables")]
+    BB --> GS[("gold_sensitive: public-office flag, occupation, income, source of funds")]
     PRAC["hand-calculated practice cases"] --> BA
     PROOF["second calculator and rebuild-without-the-future proof"] --> G
     G -.->|"later, needs approval"| DET["Phase 6: detection and scores"]
 ```
 
-Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S). Dashed arrows: planned or not yet run in Databricks.
+Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S). Dashed arrows: planned, not built.
 
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |
