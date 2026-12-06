@@ -140,5 +140,17 @@ These times are for one computer, facts held in memory, no network, no saving to
 
 **Known limits:** the same author made the data and the rules (D-126); the data still holds clues named in Phase 2 (customers in planted stories, laundering or innocent look-alike, have more payments on average, 16.5 against 9.1; companies are over-represented; nothing is planted in the first 90 days; docs/platform/PHASE2_VALIDATION_REPORT.md; the question of reducing them, DECISION_LOG P2-B, is still open); old findings do not fade from a score; running totals, a memory bound and a bound on the device search are needed before real use.
 
-**Scores against the answer key:** Not measured yet.
+**Scores against the answer key** (first valid scoring, 2026-12-06, on the saved code `530aec8`; the first attempt was invalid, C-068). The data holds 3 laundering stories for each of the three patterns, so each pattern's recall rests on 3 stories. Customers: right / false alarms / missed.
+| Pattern | Stories found | Customers | Precision | Recall | F1 | False-positive rate | Innocent look-alikes flagged |
+|---|---|---|---|---|---|---|---|
+| Structuring | 3 of 3 | 3 / 28 / 0 | 0.097 | 1.000 | 0.176 | 0.005 | 9 of 15 |
+| Layering | 3 of 3 | 9 / 334 / 0 | 0.026 | 1.000 | 0.051 | 0.056 | 5 of 39 |
+| Money mule | 3 of 3 | 7 / 910 / 2 | 0.008 | 0.778 | 0.015 | 0.152 | 9 of 47 |
+| All three together | 9 of 9 | 19 / 989 / 2 | 0.019 | 0.905 | 0.037 | 0.165 | 29 of 101 |
+
+The development half (6 stories) and the held-back half (3 stories) are in `evaluation.json` of the run folder; they differ by at most one story and say nothing reliable on their own.
+
+Fast path, payments stopped before going: **25 of 72** payments of laundering stories (35%); **990 of 118,387** other payments (0.8%).
+
+**What this means, plainly:** every planted story was seen, but the rules also flag about 1 in 6 customers (989 false alarms against 21 laundering customers), mostly by the money mule rule (910). A bank could not work that many. Structuring and layering also flag many of the innocent look-alikes, which are built to look like the pattern. These scores are on made-up data written by the same author as the rules, with the clues named under "Known limits", so they say nothing about a real bank. No limit was changed after the scores were seen.
 

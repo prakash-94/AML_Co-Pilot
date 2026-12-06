@@ -99,6 +99,7 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P6-A | Phase 6: model learning source, name screening, who scores, which data? | **Decided 2026-12-05** (D-121 to D-123): past case results; one screening step may read names; a separate program Claude runs; existing data |
 | P6-B | Approve the Phase 6 plan (docs/platform/PHASE6_DETECTION_PLAN.md)? | **Decided 2026-12-06:** "Approve the Phase 6 plan with both recommendations, start 6A" |
 | P6-C | Real-time requirement (stop within milliseconds, work with real data): what may be blocked automatically, and is the fast path built in Phase 6? | **Decided 2026-12-06:** both recommendations (D-124, D-125) |
+| P6-D | Stage 6A reviewed: keep the rules as scored, or loosen or tighten them before stage 6B? | **Waiting for the owner.** Recommendation: do not tune on 3 stories; see the plan, "What this means" |
 | P5-N | Accept Phase 5 as complete, and save the explanation and the review? | **Decided 2026-12-05:** "Accept Phase 5, commit and push." Push to `production-hardening` only. Phase 6 needs its own approval and a plan first |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |
