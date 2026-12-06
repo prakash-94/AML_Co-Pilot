@@ -482,6 +482,57 @@ step gold2:  create gold, gold_sensitive and gold_test objects
 
 To rehearse on this computer: `python -m aml_platform.gold.local --data <dataset folder> --out <new folder>` (Bronze, Silver, Gold in SQLite; it is not Databricks). Add `--silver <earlier folder>` instead of `--data` to start from a saved Silver. To try the practice on real Spark: `local_data/spark_env/Scripts/python.exe -m aml_platform.gold.spark_local`.
 
+## 14. Detection (Phase 6, stage 6A: built, runs on this computer only)
+**Detection** is fixed program code that looks at **every** customer and records a **finding**: "this looks like this pattern, because of these facts, in these payments". A **rule** is a list of conditions, each worth points. 6A covers three patterns: structuring, layering and money mules. Plan: docs/platform/PHASE6_DETECTION_PLAN.md.
+
+**How it differs from the investigation agents** (sections 1 to 6):
+| | Detection engine | Investigation agents |
+|---|---|---|
+| Question | Which customers and payments look suspicious? | What can be said about this one flagged account? |
+| Looks at | Everyone | One account |
+| Uses an AI language model | No (D-126) | Yes |
+| Same input, same answer | Yes | Not guaranteed |
+| Produces | Findings, evidence, scores, an allow or hold answer for a payment | A checked draft report for a person |
+
+```
+slow path (all of Gold):  rules/ + batch.detect -> findings.findings -> batch.evidence
+                          -> typology_result, typology_evidence, risk_score -> pipeline run + audit
+fast path (one payment):  stream.engine.Engine.decide -> state.Book (facts in memory) -> same rules/
+                          -> ALLOW / HOLD / BLOCK, with reasons and the time taken
+proof the two agree:      stream.replay.Parity compares memory with Gold at the end of every day
+scoring (separate):       evaluation/program.py  <- the only reader of the answer key
+```
+
+| Step | Where | What and why |
+|---|---|---|
+| Rules | `rules/structuring.py`, `rules/layering.py`, `rules/money_mule.py` | One declaration each; every condition says where its limit comes from (D-126) |
+| Facts | `batch.account_days`, `batch.customer_days` | Gold's row for a day, so nothing later is used |
+| Judge | `batch.judge`, `rules.evaluate` | A missing fact means "could not judge" and is counted, never "clear" (D-006) |
+| Findings | `findings.episodes`, `findings.finding` | Days up to 30 apart are one finding; it keeps the day it was first seen |
+| Payments behind it | `batch.evidence` | Inside the window, known by its end, not reversed by then, of the kind the rule looks for |
+| Scores | `batch.score_rows`, `findings.combined` | Strongest pattern in full, 10 points for each further one, at most 100; 70 or more is HIGH; reasons are stored |
+| Save | `batch.run`, `record.append` | Same code on the same Gold build adds nothing; a half-finished run is completed without doubles (D-127) |
+| Fast decision | `Engine.decide` | BLOCK only a confirmed watch-list match; HOLD a payment that is evidence of a HIGH rule, or when facts are missing; else ALLOW (D-124, D-128) |
+| Replay | `replay.replay` | Feeds recorded payments in the order the bank recorded them, times each decision |
+| Score | `evaluation/program.py`, `evaluation/metrics.py` | Refuses unless the deciding code is committed, pushed and is the code that made the findings; prints totals only (D-123) |
+
+| Problem | What happens |
+|---|---|
+| A fact cannot be worked out | The slow path counts the day as not judged; the fast path holds the payment |
+| The search for loops gets too large | Loop facts are left out; rules needing them cannot be judged |
+| Data covers less than the rule's window | The finding is marked incomplete, with the reason |
+| A subject has no finding | It has no score row. That is not a statement that it is clean |
+| The memory and Gold differ | The local run ends with an error code and lists examples |
+| Someone changes a limit after seeing scores | The version changes; scoring needs a new commit and push, so history shows it |
+
+**Run on the 6,000-customer data (this computer):** 1,504 findings on 957 customers; 119,383 payment decisions, 1,015 held, middle time 0.31 ms, slowest 412 ms (Python's memory clean-up); 2,007,688 facts compared between the two paths, none different. Scores against the answer key: Not measured yet.
+
+**Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
+
+**Not built:** the other patterns and name screening (6B), anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). No real payment system is connected.
+
+To run: `python -m aml_platform.detection.local --silver <saved Silver folder> --gold <Gold folder> --out <new folder>`. To score afterwards: `python -m aml_platform.detection.evaluation.program --run <that folder> --data <dataset folder>`.
+
 ## Corrections made on 2026-11-23 (FLOW.md checked against the code)
 Every backticked file and function name was checked to exist, and each step's call order was read in the code. All names exist. These statements were wrong or incomplete and are now fixed:
 1. Section 5 (and Step 1) said a network-expansion limit "marks the evidence incomplete". It does not: only a warning is added; the `complete` flag inside `Expansion` is never read (`ingestion/pipeline.py` uses only `net.warnings`). Also added to Section 7. DECISIONS.md D-004 had the same wrong wording and was corrected on 2026-11-23.

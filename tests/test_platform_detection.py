@@ -1,0 +1,831 @@
+"""The detection engine, stage 6A: rules, findings and scores, the fast path, and the scoring program.
+
+Gold is built in the stand-in from made-up rows. Nothing here uses a network, a real answer key or
+Databricks.
+"""
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import replace
+from datetime import date, timedelta
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from aml_platform.bronze import audit as bronze_audit
+from aml_platform.cloud import DATASETS
+from aml_platform.cloud import job as cloud_job
+from aml_platform.cloud import launch as shared
+from aml_platform.detection import (
+    GOLD_READ,
+    HOLD_SCORE,
+    SILVER_READ,
+    STREAM,
+    batch,
+    local,
+    record,
+    tier,
+)
+from aml_platform.detection.evaluation import metrics, program
+from aml_platform.detection.findings import Day, combined, episodes, findings
+from aml_platform.detection.rules import (
+    ALL_RULES,
+    EVIDENCE,
+    MissingFact,
+    derive,
+    evaluate,
+    layering,
+    money_mule,
+    structuring,
+)
+from aml_platform.detection.stream import engine as engine_module
+from aml_platform.detection.stream import replay, state
+from aml_platform.detection.stream.engine import ALLOW, BLOCK, HOLD, Engine
+from aml_platform.detection.stream.state import Book, Payment
+from aml_platform.gold import Places, load, practice, tables
+from aml_platform.gold import local as gold_local
+
+CATALOG = DATASETS["normal"]["catalog"]
+PLACES = Places.practice(CATALOG)
+NOW = "2026-12-06T10:00:00Z"
+D = date(2026, 5, 20)
+
+
+def facts(**given):
+    """Output: account facts of a quiet account, with what is given."""
+    plain = {name: 0 for name in batch.ACCOUNT_FACTS}
+    plain.update({"cash_conductors_30d": None, "account_age_days": 900, "shared_device_customers_30d": 0})
+    return derive({**plain, **given})
+
+
+# ── rules ──
+def test_structuring_needs_three_deposits_just_under_the_limit():
+    assert evaluate(structuring.ACCOUNT, facts(near_cash_count_90d=2, cash_places_30d=3)) is None
+    found = evaluate(structuring.ACCOUNT, facts(near_cash_count_90d=3))
+    assert found.score == 40 and [code for code, _, _ in found.reasons] == ["near_limit_deposits"]
+    spread = evaluate(structuring.ACCOUNT, facts(near_cash_count_90d=3, cash_places_30d=2, cash_conductors_30d=2))
+    assert spread.score == HOLD_SCORE and sum(p for _, _, p in spread.reasons) == spread.score
+    everything = facts(near_cash_count_90d=9, cash_places_30d=4, cash_conductors_30d=4, out_usd_30d=10, rapid_out_usd_30d=9)
+    assert evaluate(structuring.ACCOUNT, everything).score == 100
+
+
+def test_structuring_across_a_customers_accounts_needs_more_than_one_account():
+    held = {"near_cash_count_90d": 3, "cash_places_30d": 1, "cash_conductors_30d": None}
+    assert evaluate(structuring.CUSTOMER, {**held, "active_account_count": 1}) is None
+    assert evaluate(structuring.CUSTOMER, {**held, "active_account_count": 2}).score == 45
+
+
+def test_layering_needs_much_money_passed_on_quickly():
+    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=9_999, out_usd_30d=10_000)) is None
+    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=12_000, out_usd_30d=40_000)) is None
+    found = evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=12_000, out_usd_30d=12_000, circles_2step_30d=1, cross_border_out_usd_30d=8_000))
+    assert found.score == 85 and found.indicators["circles_30d"] == 1
+
+
+def test_a_money_mule_needs_several_payers_and_quick_forwarding():
+    base = {"senders_30d": 3, "rapid_out_usd_30d": 3_000, "out_usd_30d": 3_500, "in_usd_30d": 4_000}
+    assert evaluate(money_mule.ACCOUNT, facts(**{**base, "senders_30d": 2})) is None
+    assert evaluate(money_mule.ACCOUNT, facts(**base)).score == 40
+    young = evaluate(money_mule.ACCOUNT, facts(**base, account_age_days=30, shared_device_customers_30d=2))
+    assert young.score == 85
+
+
+def test_a_missing_fact_is_never_the_same_as_a_quiet_one():
+    held = facts(near_cash_count_90d=4)
+    del held["cash_places_30d"]
+    with pytest.raises(MissingFact):
+        evaluate(structuring.ACCOUNT, held)
+
+
+def test_a_share_of_nothing_is_empty_and_meets_no_condition():
+    held = facts(out_usd_30d=0, rapid_out_usd_30d=0)
+    assert held["rapid_out_share_30d"] is None and evaluate(layering.ACCOUNT, held) is None
+    assert "rapid_out_share_30d" not in derive({"out_usd_30d": 1})
+
+
+def test_every_rule_reads_only_facts_that_both_paths_work_out():
+    account = set(facts())
+    customer = set(batch.CUSTOMER_FACTS)
+    for rule in ALL_RULES:
+        assert set(rule.facts) <= (account if rule.subject == "ACCOUNT" else customer), rule.rule_id
+        assert rule.evidence in EVIDENCE and all(c.source and c.points > 0 for c in rule.conditions)
+        assert rule.required and rule.rule_id and rule.window_days in (30, 90)
+    assert len({r.rule_id for r in ALL_RULES}) == len(ALL_RULES)
+
+
+@pytest.mark.parametrize("score, level", [(0, "LOW"), (39, "LOW"), (40, "MEDIUM"), (69, "MEDIUM"), (70, "HIGH"), (100, "HIGH")])
+def test_score_tiers(score, level):
+    assert tier(score) == level
+
+
+def test_evidence_filters_pick_the_payments_their_rule_looks_for():
+    sign = {"is_near_threshold_cash": False, "is_rapid_out": False, "direction": "IN", "is_cash": False}
+    assert EVIDENCE["collected_and_passed_on"](sign) and not EVIDENCE["near_limit_cash"](sign)
+    assert not EVIDENCE["collected_and_passed_on"]({**sign, "is_cash": True})
+    assert EVIDENCE["passed_on_quickly"]({**sign, "is_rapid_out": True, "direction": "OUT"})
+
+
+# ── findings and scores ──
+def held_on(day, score_facts, rule=structuring.ACCOUNT, complete=True):
+    """Output: a rule that held on a day."""
+    return Day(day, evaluate(rule, score_facts), "C1", "A1", complete)
+
+
+def test_days_close_together_are_one_finding_and_distant_ones_two():
+    weak, strong = facts(near_cash_count_90d=3), facts(near_cash_count_90d=5)
+    days = [held_on(D + timedelta(days=41), weak), held_on(D, weak), held_on(D + timedelta(days=10), strong)]
+    assert [len(group) for group in episodes(days)] == [2, 1]
+    first, second = findings({("STR-A1", "A1"): days})
+    assert (first.detected_on, first.window_end, first.window_start) == (D, D + timedelta(days=10), D - timedelta(days=89))
+    assert first.score == 50 and first.first_score == 40 and second.detected_on == D + timedelta(days=41)
+
+
+def test_a_finding_explains_itself_and_keeps_whether_its_data_was_complete():
+    one = findings({("STR-A1", "A1"): [held_on(D, facts(near_cash_count_90d=3), complete=False)]})[0]
+    assert "+40" in one.explanation and one.complete is False and one.customer_id == "C1"
+
+
+def test_a_combined_score_counts_the_strongest_and_a_little_for_each_further_pattern():
+    str_one = findings({("STR-A1", "A1"): [held_on(D, facts(near_cash_count_90d=3))]})
+    layered = facts(rapid_out_usd_30d=20_000, out_usd_30d=20_000, circles_3step_30d=1)
+    both = str_one + findings({("LAY-A1", "A1"): [held_on(D, layered, layering.ACCOUNT)]})
+    score, level, reasons = combined(both)
+    assert score == 65 + 10 and level == "HIGH" and sum(r["points"] for r in reasons) == score
+    assert combined([replace(str_one[0], window_end=D + timedelta(days=n)) for n in range(3)])[0] == 40
+
+
+def test_ids_are_the_same_for_the_same_thing():
+    assert record.identifier("FND", "a", 1) == record.identifier("FND", "a", 1) != record.identifier("FND", "a", 2)
+
+
+def test_the_detection_tables_keep_the_designed_columns_and_add_their_own():
+    from aml_platform import model
+
+    for name in record.TABLES:
+        held = {c[0]: c[1] for c in record.description(name)[0]}
+        assert all(held[c["name"]] == c["type"] for c in model.tables()[f"gold.{name}"]["columns"])
+    assert {"customer_id", "account_id", "detected_on", "method"} <= {c[0] for c in record.description("typology_result")[0]}
+
+
+# ── the fast path's memory ──
+class Who:
+    """Made-up holders: A1 and A2 belong to C1, B1 to C2; all opened long ago except N1."""
+
+    def __init__(self):
+        """Sets the holdings."""
+        self.opened = {"A1": date(2020, 1, 1), "A2": date(2020, 1, 1), "B1": date(2020, 1, 1), "N1": date(2026, 5, 1)}
+        self.mine = {"A1": "C1", "A2": "C1", "B1": "C2", "N1": "C3"}
+
+    def primary(self, account, day):
+        """Output: the holder."""
+        return self.mine.get(account)
+
+    def owners(self, account, day):
+        """Output: the holder as a list."""
+        return [self.mine[account]] if account in self.mine else []
+
+    def owned(self, customer, day):
+        """Output: the customer's accounts."""
+        return sorted(a for a, c in self.mine.items() if c == customer)
+
+
+NUMBER = iter(range(1, 100_000))
+
+
+def pay(day, hour, kind="WIRE", usd=100, src=None, dst=None, recorded=None, status="COMPLETED", reverses=None, **more):
+    """Output: a made-up payment; outside parties are 'P' + the amount unless given."""
+    when = date(2026, 5, 1) + timedelta(days=day)
+    posted = when if recorded is None else date(2026, 5, 1) + timedelta(days=recorded)
+    second = (when - date(1970, 1, 1)).days * 86_400 + hour * 3600
+    posted_second = (posted - date(1970, 1, 1)).days * 86_400 + 23 * 3600
+    cash = kind.startswith("CASH")
+    parts = {
+        "originator_party": None if src or cash else "OUTSIDE", "beneficiary_party": None if dst or cash else "OUTSIDE",
+        "originator_country": "US", "beneficiary_country": "US", "location": "L1" if cash else None, "conductor": None,
+    }
+    parts.update(more)
+    return Payment(
+        f"T{next(NUMBER)}", second, when, posted_second, posted, kind, usd * 100, src, dst,
+        parts["originator_party"], parts["beneficiary_party"], parts["originator_country"],
+        parts["beneficiary_country"], parts["location"], parts["conductor"], status, reverses,
+    )
+
+
+def deposit(day, usd=8_000, account="A1", **more):
+    """Output: a cash deposit."""
+    return pay(day, 10, "CASH_DEPOSIT", usd, dst=account, **more)
+
+
+def booked(*payments):
+    """Output: a memory holding these payments."""
+    book = Book(Who())
+    for one in payments:
+        book.add(one)
+    return book
+
+
+def on(day):
+    """Output: the date of a made-up day number."""
+    return date(2026, 5, 1) + timedelta(days=day)
+
+
+def test_memory_counts_near_limit_deposits_places_and_people():
+    book = booked(deposit(0, conductor="x"), deposit(1, location="L2", conductor="y"), deposit(2, 10_000), deposit(3, 6_999))
+    found = book.account_facts("A1", on(3))
+    assert (found["near_cash_count_90d"], found["cash_places_30d"], found["cash_conductors_30d"]) == (2, 2, 2)
+
+
+def test_memory_forgets_what_leaves_the_window():
+    book = booked(deposit(0), deposit(1))
+    assert book.account_facts("A1", on(89))["near_cash_count_90d"] == 2
+    assert book.account_facts("A1", on(90))["near_cash_count_90d"] == 1
+    book.add(deposit(200))
+    assert len(book.sides["A1"]) == 1
+
+
+def test_money_out_soon_after_money_in_counts_unless_the_money_was_taken_back():
+    came = pay(0, 8, usd=9_000, dst="A1")
+    went = pay(1, 8, usd=9_000, src="A1")
+    assert booked(came, went).account_facts("A1", on(1))["rapid_out_usd_30d"] == 9_000
+    undone = pay(1, 7, usd=9_000, src="A1", reverses=came.transaction_id)
+    assert booked(came, undone, went).account_facts("A1", on(1))["rapid_out_usd_30d"] == 0
+    slow = pay(5, 8, usd=9_000, src="A1")
+    assert booked(came, slow).account_facts("A1", on(5))["rapid_out_usd_30d"] == 0
+
+
+def test_money_in_recorded_later_the_same_day_still_counts():
+    went = pay(1, 20, usd=500, src="A1")
+    came = pay(1, 8, usd=500, dst="A1")
+    book = booked(went)
+    assert book.account_facts("A1", on(1))["rapid_out_usd_30d"] == 0
+    book.add(came)
+    assert book.account_facts("A1", on(1))["rapid_out_usd_30d"] == 500
+
+
+def test_a_reversal_that_arrives_before_its_payment_still_undoes_it():
+    came = pay(0, 8, usd=9_000, dst="A1")
+    book = booked(pay(0, 9, usd=9_000, src="A1", reverses=came.transaction_id), came)
+    assert book.account_facts("A1", on(0))["in_usd_30d"] == 0
+
+
+def test_money_that_comes_back_in_two_or_three_transfers_is_a_loop():
+    two = booked(pay(0, 8, "INTERNAL_TRANSFER", src="A1", dst="B1"), pay(1, 8, "INTERNAL_TRANSFER", src="B1", dst="A1"))
+    assert two.account_facts("A1", on(1))["circles_2step_30d"] == 1
+    assert two.account_facts("A1", on(0))["circles_2step_30d"] == 0
+    three = booked(
+        pay(0, 8, "INTERNAL_TRANSFER", src="A1", dst="B1"), pay(1, 8, "INTERNAL_TRANSFER", src="B1", dst="N1"),
+        pay(2, 8, "INTERNAL_TRANSFER", src="N1", dst="A1"),
+    )
+    assert three.account_facts("A1", on(2))["circles_3step_30d"] == 1
+
+
+def test_a_search_that_hits_its_limit_leaves_the_loops_unknown(monkeypatch):
+    monkeypatch.setattr(state, "WORK_LIMIT", 1)
+    moves = [pay(0, h, "INTERNAL_TRANSFER", src="B1", dst="N1") for h in (9, 10, 11)]
+    book = booked(pay(0, 8, "INTERNAL_TRANSFER", src="A1", dst="B1"), *moves)
+    found = book.account_facts("A1", on(0))
+    assert "circles_2step_30d" not in found
+    with pytest.raises(MissingFact):
+        evaluate(layering.ACCOUNT, found)
+
+
+def test_a_long_quiet_account_that_wakes_and_new_parties_are_seen():
+    book = booked(pay(0, 8, dst="A1", originator_party="old"))
+    book.add(pay(70, 8, dst="A1", originator_party="new"))
+    found = book.account_facts("A1", on(70))
+    assert found["dormant_returns_30d"] == 1 and found["new_parties_30d"] == 1 and found["senders_30d"] == 1
+
+
+def test_customers_sharing_a_device_are_counted_while_both_uses_are_recent():
+    book = booked()
+    book.session("C1", "D", on(0))
+    book.session("C2", "D", on(5))
+    assert book.shared_device_customers("C1", on(5)) == 1
+    assert book.shared_device_customers("C1", on(40)) == 0
+
+
+def test_taking_a_payment_out_again_leaves_the_memory_as_before():
+    book = booked(deposit(0), pay(0, 8, usd=700, dst="A1"))
+    before = book.account_facts("A1", on(2))
+    for extra in (deposit(2, conductor="z"), pay(2, 9, usd=700, src="A1"), pay(2, 9, usd=1, dst="A1", reverses="T1")):
+        book.add(extra)()
+        assert book.account_facts("A1", on(2)) == before
+
+
+def test_a_rejected_or_unrecorded_payment_leaves_no_mark():
+    book = booked(deposit(0, status="REJECTED"))
+    assert book.sides["A1"] == []
+
+
+# ── the fast path's decisions ──
+def test_ordinary_payments_are_allowed():
+    found = Engine(booked()).decide(pay(0, 8, usd=50, dst="A1"))
+    assert (found.verdict, found.score, found.complete) == (ALLOW, 0, True) and found.microseconds > 0
+
+
+def test_the_deposit_that_completes_a_high_pattern_is_held_with_its_reasons():
+    engine = Engine(booked())
+    engine.decide(deposit(0, conductor="x"))
+    assert engine.decide(deposit(1, location="L2", conductor="y")).verdict == ALLOW
+    third = engine.decide(deposit(2, conductor="x"))
+    assert third.verdict == HOLD and third.score >= HOLD_SCORE and "STR-A1" in third.reasons[0]
+
+
+def test_a_payment_that_is_not_part_of_the_pattern_is_not_held_for_it():
+    engine = Engine(booked(deposit(0, conductor="x"), deposit(1, location="L2", conductor="y"), deposit(2)))
+    assert engine.decide(pay(3, 8, usd=20, src="A1")).verdict == ALLOW
+
+
+def test_only_a_confirmed_watch_list_match_is_blocked_and_it_leaves_no_trace_in_live_use():
+    engine = Engine(booked(), blocked=frozenset({"BAD"}), keep_held=False)
+    found = engine.decide(pay(0, 8, usd=5, src="A1", beneficiary_party="BAD"))
+    assert found.verdict == BLOCK and "watch-list" in found.reasons[0] and engine.book.sides["A1"] == []
+    holder = Engine(booked(), blocked=frozenset({"C1"})).decide(pay(0, 8, usd=5, src="A1"))
+    assert holder.verdict == BLOCK
+
+
+def test_in_live_use_a_held_payment_does_not_count_until_released():
+    engine = Engine(booked(deposit(0, conductor="x"), deposit(1, location="L2", conductor="y")), keep_held=False)
+    assert engine.decide(deposit(2)).verdict == HOLD
+    assert engine.book.account_facts("A1", on(2))["near_cash_count_90d"] == 2
+
+
+def test_when_the_facts_cannot_be_worked_out_the_payment_is_held_not_cleared():
+    found = Engine(booked()).decide(pay(0, 8, usd=5, dst="UNKNOWN"))
+    assert found.verdict == HOLD and found.complete is False and "facts are missing" in found.reasons[-1]
+
+
+def test_a_reversal_is_not_judged():
+    came = pay(0, 8, usd=5, dst="A1")
+    engine = Engine(booked(came))
+    assert engine.decide(pay(1, 8, usd=5, src="A1", reverses=came.transaction_id)).verdict == ALLOW
+
+
+def test_times_are_summarised_in_milliseconds():
+    found = replay.timing([1000.0, 2000.0, 3000.0, 4000.0])
+    assert found["decisions"] == 4 and found["median_ms"] == 3.0 and found["slowest_ms"] == 4.0
+    assert replay.timing([])["decisions"] == 0
+
+
+# ── both paths on a Gold built from the made-up practice world ──
+def with_structuring(real):
+    """Output: the practice rows with three deposits just under the limit into the business account."""
+    found = real()
+    found["payment_transaction"] += [
+        practice._pay(name, day, "09:00:00", "CASH_DEPOSIT", usd, beneficiary_account_id="A3", location_id="L1",
+                      conductor_token=who, originator_country_code=None)
+        for name, day, usd, who in (("S1", "2026-05-26", "8000.00", "w1"), ("S2", "2026-05-27", "8500.00", "w2"),
+                                    ("S3", "2026-05-28", "9000.00", "w1"))
+    ]
+    return found
+
+
+def with_planted(real):
+    """Output: the practice rows with one planted case of each pattern of stage 6A: structuring, and
+    two new accounts of customer C2, one passing a large sum abroad, one young one collecting.
+    """
+    found = with_structuring(real)
+    found["account"] += [practice._account("A6"), {**practice._account("A7"), "opened_date": "2026-05-01"}]
+    found["account_holder"] += [practice._holder("A6", "C2"), practice._holder("A7", "C2")]
+    found["payment_transaction"] += [
+        practice._pay("Y1", "2026-05-26", "09:00:00", "WIRE", "20000.00", originator_counterparty_id="CP1",
+                      originator_country_code="XX", beneficiary_account_id="A6"),
+        practice._pay("Y2", "2026-05-26", "15:00:00", "WIRE", "18000.00", originator_account_id="A6",
+                      beneficiary_counterparty_id="CP1", beneficiary_country_code="XX"),
+        *(
+            practice._pay(f"M{n}", "2026-05-27", f"{hour}:00:00", "WIRE", "1500.00",
+                          originator_counterparty_id=party, beneficiary_account_id="A7")
+            for n, hour, party in ((1, "08", "CP2"), (2, "09", "CP3"), (3, "10", "CP4"))
+        ),
+        practice._pay("M4", "2026-05-27", "12:00:00", "WIRE", "4000.00", originator_account_id="A7",
+                      beneficiary_counterparty_id="CP1"),
+    ]
+    return found
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """A saved stand-in holding the practice Gold with the planted cases."""
+    folder = tmp_path_factory.mktemp("gold")
+    real = practice.rows
+    practice.rows = lambda: with_planted(real)
+    try:
+        spark = local.DetectionSpark(folder / "volumes")
+        run_sql = cloud_job.sql_runner(spark)
+        tables.provision(run_sql, PLACES, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PLACES)
+        number = load.build(spark, run_sql, PLACES, "GLD_DET", NOW)["build"]
+        gold_local.save(spark, folder)
+    finally:
+        practice.rows = real
+    return folder, number
+
+
+@pytest.fixture
+def session(built, tmp_path):
+    """Output: (session, SQL runner, build) on a private copy."""
+    spark = local.DetectionSpark(tmp_path)
+    gold_local.restore(spark, built[0])
+    return spark, cloud_job.sql_runner(spark), built[1]
+
+
+def test_the_slow_path_records_the_planted_case_with_its_payments_and_scores(session):
+    spark, run_sql, number = session
+    summary = batch.run(spark, run_sql, PLACES, number, NOW)
+    assert summary["status"] == "SUCCEEDED" and summary["findings_by_rule"]["STR-A1"] == 1
+    rows = run_sql(f"SELECT * FROM {PLACES.table('typology_result')} WHERE `detector_id` = 'STR-A1'")[0]
+    assert (rows["account_id"], rows["customer_id"], rows["typology_code"]) == ("A3", "CB1", "STRUCTURING")
+    # three near-limit deposits (40), two cash places (15), two depositors (15), money sent on (20)
+    assert str(rows["detected_on"])[:10] == "2026-05-28" and rows["signal_strength"] == 90
+    held = json.loads(rows["supporting_indicators"])
+    assert held["near_cash_count_90d"] == 3 and held["cash_places_30d"] == 2 and held["rapid_out_share_30d"] >= 0.5
+    assert held["score_when_first_seen"] == 90
+    assert json.loads(rows["incomplete_reasons"]) and not rows["inputs_complete"]  # the data is a month old
+    found = run_sql(f"SELECT `evidence_id` FROM {PLACES.table('typology_evidence')} WHERE `result_id` = '{rows['result_id']}'")
+    assert {r["evidence_id"] for r in found} == {"S1", "S2", "S3"}
+    scores = run_sql(f"SELECT * FROM {PLACES.table('risk_score')} WHERE `subject_id` IN ('CB1', 'A3', 'S3')")
+    assert {r["subject_type"] for r in scores} == {"CUSTOMER", "ACCOUNT", "TRANSACTION"}
+    assert all(r["score"] >= 70 and r["tier"] == "HIGH" and json.loads(r["reasons"]) for r in scores)
+    assert bronze_audit.verify(run_sql, PLACES, STREAM) == (1, 0)
+
+
+def test_the_planted_layering_and_money_mule_cases_get_their_hand_worked_scores(session):
+    spark, run_sql, number = session
+    batch.run(spark, run_sql, PLACES, number, NOW)
+    columns = "`detector_id`, `detected_on`, `signal_strength`, `result_id`"
+    of = lambda account: run_sql(
+        f"SELECT {columns} FROM {PLACES.table('typology_result')} WHERE `account_id` = '{account}'"
+    )
+    # passed on 18,000 (20), all of it (20), all abroad (20)
+    (layered,) = of("A6")
+    assert (layered["detector_id"], str(layered["detected_on"])[:10], layered["signal_strength"]) == ("LAY-A1", "2026-05-26", 60)
+    # three payers (15), all passed on (20), 4,500 in (5), 26 days old (25), shared device (20), new parties (10)
+    (collected,) = of("A7")
+    assert (collected["detector_id"], str(collected["detected_on"])[:10], collected["signal_strength"]) == ("MUL-A1", "2026-05-27", 95)
+    behind = lambda row: {r["evidence_id"] for r in run_sql(
+        f"SELECT `evidence_id` FROM {PLACES.table('typology_evidence')} WHERE `result_id` = '{row['result_id']}'"
+    )}
+    assert behind(layered) == {"Y2"} and behind(collected) == {"M1", "M2", "M3", "M4"}
+
+
+def test_the_fast_path_holds_the_collected_money_as_it_leaves_and_not_the_middle_score(session):
+    _, run_sql, number = session
+    stopped = replay.replay(run_sql, PLACES, number)["stopped"]
+    assert stopped.get("M4") == HOLD and "Y2" not in stopped and not {"M1", "M2", "M3"} & set(stopped)
+
+
+def test_running_the_same_detection_again_adds_nothing(session):
+    spark, run_sql, number = session
+    batch.run(spark, run_sql, PLACES, number, NOW)
+    count = lambda: run_sql(f"SELECT count(*) AS n FROM {PLACES.table('typology_result')}")[0]["n"]
+    before = count()
+    assert batch.run(spark, run_sql, PLACES, number, NOW)["status"] == "ALREADY_DONE" and count() == before
+
+
+def test_detection_reads_only_its_listed_tables_and_never_the_answer_key(session):
+    spark, run_sql, number = session
+    spark.statements.clear()
+    batch.run(spark, run_sql, PLACES, number, NOW)
+    replay.replay(run_sql, PLACES, number)
+    for statement in spark.statements:
+        assert not re.search(r"\.(eval|bronze|silver_restricted)\.|scenario", statement), statement[:120]
+        for name in re.findall(rf"FROM {CATALOG}\.gold_test\.(\w+)", statement):
+            allowed = {*GOLD_READ, *SILVER_READ, *record.TABLES, "build_log", "pipeline_run", "platform_event"}
+            assert name in allowed, name
+    for table in ("customer_pii", "customer_sensitive_profile", "kyc_profile"):
+        with pytest.raises(KeyError):
+            batch.silver(run_sql, PLACES, table, "*")
+    with pytest.raises(KeyError):
+        batch.gold(run_sql, PLACES, "customer_sensitive_profile", number, "*")
+
+
+def test_only_the_scoring_package_knows_the_answer_key():
+    folder = shared.ROOT / "aml_platform" / "detection"
+    for path in folder.rglob("*.py"):
+        if "evaluation" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"detection\.evaluation|from aml_platform\.detection import .*evaluation", text), path.name
+        assert not re.search(r"scenario_entity|scenario_record|\.eval\.|is_illicit|ground_truth", text), path.name
+
+
+def test_the_fast_path_memory_equals_gold_on_every_day_of_the_practice_world(session):
+    _, run_sql, number = session
+    found = replay.replay(run_sql, PLACES, number)
+    assert found["parity"]["facts_compared"] > 200 and found["parity"]["different"] == 0, found["parity"]["examples"]
+    assert found["stopped"].get("S3") == HOLD and found["timing"]["decisions"] == len(found["judged"]) + 2
+
+
+@pytest.mark.parametrize(
+    "name, wrong",
+    [
+        ("usable", lambda self, day: self.payment.recorded <= day),  # forgets reversals
+        ("is_near_limit", lambda self: self.payment.kind == "CASH_DEPOSIT"),
+    ],
+)
+def test_a_mistake_in_the_memory_is_caught_by_comparing_with_gold(session, monkeypatch, name, wrong):
+    _, run_sql, number = session
+    monkeypatch.setattr(state.Side, name, wrong)
+    assert replay.replay(run_sql, PLACES, number)["parity"]["different"] > 0
+
+
+def test_what_was_first_seen_by_a_day_does_not_depend_on_later_days(session):
+    _, run_sql, number = session
+    reference = batch.Reference(run_sql, PLACES)
+    everything, _ = batch.detect(run_sql, PLACES, number, reference)
+    real_gold = batch.gold
+
+    def until(run_sql, places, table, build, columns):
+        """Gold as if nothing after 28 May existed."""
+        rows = real_gold(run_sql, places, table, build, columns)
+        return [r for r in rows if "as_of_date" not in r or str(r["as_of_date"])[:10] <= "2026-05-28"]
+
+    batch.gold = until
+    try:
+        early, _ = batch.detect(run_sql, PLACES, number, reference)
+    finally:
+        batch.gold = real_gold
+    first_seen = lambda found: {(f.rule_id, f.subject_id, f.detected_on, f.first_score) for f in found if f.detected_on <= date(2026, 5, 28)}
+    assert first_seen(early) == first_seen(everything) and first_seen(early)
+
+
+def test_the_local_run_writes_what_scoring_needs_and_never_overwrites(built, tmp_path):
+    summary = local.run(built[0], tmp_path / "out", places=PLACES)
+    assert summary["slow_path"]["status"] == "SUCCEEDED" and summary["fast_path"]["parity"]["different"] == 0
+    saved = json.loads((tmp_path / "out" / "findings.json").read_text(encoding="utf-8"))
+    assert saved["findings"] and all(f["transaction_ids"] for f in saved["findings"] if f["detector_id"] == "STR-A1")
+    people = json.loads((tmp_path / "out" / "for_scoring.json").read_text(encoding="utf-8"))
+    assert "CB1" in people["customers"] and people["owners"]["A3"] == ["CB1"]
+    assert json.loads((tmp_path / "out" / "fast_decisions.json").read_text(encoding="utf-8"))["judged"]
+    with pytest.raises(RuntimeError, match="already exists"):
+        local.run(built[0], tmp_path / "out", places=PLACES)
+
+
+def test_the_version_changes_with_the_code_that_decides_and_not_with_line_endings(tmp_path):
+    for name in batch.DEFINING:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"a = 1\n")
+    first = batch.version(tmp_path)
+    (tmp_path / batch.DEFINING[0]).write_bytes(b"a = 1\r\n")
+    assert batch.version(tmp_path) == first
+    (tmp_path / "rules/layering.py").write_bytes(b"a = 2\n")
+    assert batch.version(tmp_path) != first
+
+
+# ── the scoring program, on a made-up answer key ──
+def story(name, typology="STRUCTURING", illicit=True, split="DEVELOPMENT", start="2026-05-01", end="2026-05-10"):
+    """Output: a made-up story."""
+    return {"scenario_id": name, "typology_code": typology, "is_illicit": illicit, "data_split": split, "start_date": start, "end_date": end}
+
+
+def part(scenario, kind, ident, role="SUBJECT"):
+    """Output: one entity of a made-up story."""
+    return {"scenario_id": scenario, "entity_type": kind, "entity_id": ident, "entity_role": role}
+
+
+KEY = (
+    [story("S1"), story("S2", split="HOLDOUT"), story("L1", illicit=False)],
+    [part("S1", "CUSTOMER", "c1"), part("S2", "ACCOUNT", "a2"), part("L1", "CUSTOMER", "c3"), part("S1", "CUSTOMER", "c9", "SHARED_RESOURCE")],
+    [{"scenario_id": "S1", "record_type": "TRANSACTION", "record_id": "t1"}, {"scenario_id": "S2", "record_type": "TRANSACTION", "record_id": "t2"}],
+)
+OWNERS = {"a1": ["c1"], "a2": ["c2"], "a3": ["c3"]}
+PEOPLE = {"c1", "c2", "c3", "c4", "c5", "c9"}
+
+
+def finding(customer, account=None, start="2026-04-01", end="2026-05-05", payments=(), typology="STRUCTURING"):
+    """Output: a saved finding."""
+    return {"customer_id": customer, "account_id": account, "window_start": start, "window_end": end, "typology_code": typology, "transaction_ids": list(payments)}
+
+
+def test_the_confusion_matrix_and_scores():
+    found = metrics.confusion({"a", "b"}, {"a", "c"}, {"a", "b", "c", "d"})
+    assert (found["true_positives"], found["false_positives"], found["false_negatives"], found["true_negatives"]) == (1, 1, 1, 1)
+    assert found["precision"] == found["recall"] == found["f1"] == found["false_positive_rate"] == 0.5
+    empty = metrics.confusion(set(), set(), {"a"})
+    assert empty["precision"] is None and empty["recall"] is None and empty["f1"] is None
+
+
+def test_scoring_counts_stories_customers_look_alikes_and_payments_by_half():
+    truth = metrics.Truth(*KEY, OWNERS)
+    found = [finding("c1", payments=("t1", "x")), finding("c3"), finding(None, "a2", "2026-07-01", "2026-07-02")]
+    result = metrics.score(truth, found, PEOPLE, OWNERS, ("STRUCTURING",), "ALL")
+    assert result["stories"] == {"laundering": 2, "found": 1, "recall": 0.5}  # S2's finding came too late
+    assert result["customers"]["true_positives"] == 2 and result["customers"]["false_positives"] == 1
+    assert result["look_alike_customers"] == {"judged": 1, "flagged": 1, "share_flagged": 1.0}
+    assert result["payments"]["right"] == 1 and result["payments"]["precision"] == 0.5
+    held = metrics.score(truth, found, PEOPLE, OWNERS, ("STRUCTURING",), "HOLDOUT")
+    assert held["customers"]["true_positives"] == 1 and held["stories"]["laundering"] == 1
+    assert sum(held["customers"][k] for k in ("true_positives", "false_positives", "false_negatives", "true_negatives")) == len(PEOPLE) - 1
+
+
+def test_a_shared_thing_is_not_a_laundering_customer():
+    truth = metrics.Truth(*KEY, OWNERS)
+    assert "c9" not in truth.customers["S1"]
+
+
+def test_payments_stopped_before_going_are_scored():
+    truth = metrics.Truth(*KEY, OWNERS)
+    found = metrics.held_payments(truth, {"t1": HOLD, "z": HOLD}, ["t1", "t2", "z", "y"], ("STRUCTURING",), "ALL")
+    assert (found["laundering_payments_judged"], found["of_them_stopped"]) == (2, 1)
+    assert (found["other_payments_judged"], found["of_them_stopped_wrongly"]) == (2, 1)
+
+
+def pretend_git(changed="", pushed=True):
+    """Output: a git that answers as told."""
+
+    def run(*args):
+        """Output: (code, text)."""
+        if args[0] == "status":
+            return 0, changed
+        if args[0] == "rev-parse":
+            return 0, "abc123"
+        return (0 if pushed else 1), ""
+
+    return run
+
+
+@pytest.mark.parametrize("git, reason", [(pretend_git(" M x"), "not committed"), (pretend_git(pushed=False), "push it first")])
+def test_scoring_is_refused_until_the_rules_are_saved_on_github(git, reason):
+    with pytest.raises(program.NotAllowed, match=reason):
+        program.frozen(git)
+
+
+def folders(tmp_path, version):
+    """Writes a results folder and a made-up dataset's answer key. Output: (run, data)."""
+    run, data = tmp_path / "run", tmp_path / "data"
+    run.mkdir()
+    (run / "findings.json").write_text(json.dumps({"detector_version": version, "findings": [finding("c1", payments=("t1",))]}), encoding="utf-8")
+    (run / "for_scoring.json").write_text(json.dumps({"customers": sorted(PEOPLE), "owners": OWNERS}), encoding="utf-8")
+    (run / "fast_decisions.json").write_text(json.dumps({"detector_version": version, "stopped": {"t1": HOLD}, "judged": ["t1", "t2"]}), encoding="utf-8")
+    for name, rows in zip(("scenario", "scenario_entity", "scenario_record"), KEY, strict=True):
+        folder = data / "eval" / name
+        folder.mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist(rows), folder / "part.parquet")
+    return run, data
+
+
+def test_the_scoring_program_prints_totals_and_never_ids(tmp_path, capsys):
+    run, data = folders(tmp_path, batch.version())
+    assert program.main(["--run", str(run), "--data", str(data)], run_git=pretend_git()) == 0
+    shown = capsys.readouterr().out
+    assert "| STRUCTURING | ALL | 1 of 2 |" in shown and "says nothing about a real bank" in shown
+    assert not re.search(r"\bc1\b|\bt1\b|\bS1\b", shown)
+    saved = json.loads((run / "evaluation.json").read_text(encoding="utf-8"))
+    assert saved["commit"] == "abc123" and saved["fast_path_payments"]["ALL"]["of_them_stopped"] == 1
+
+
+def test_findings_made_by_other_code_are_not_scored(tmp_path, capsys):
+    run, data = folders(tmp_path, "D1-other")
+    assert program.main(["--run", str(run), "--data", str(data)], run_git=pretend_git()) == 2
+    assert "other code" in capsys.readouterr().out and not (run / "evaluation.json").exists()
+
+
+def test_a_missing_answer_key_is_not_a_perfect_score(tmp_path):
+    _, data = folders(tmp_path, batch.version())
+    with pytest.raises(program.NotAllowed, match="not in"):
+        program.read(data / "nowhere", "scenario")
+
+
+# ── faults found while reviewing stage 6A ──
+def test_a_run_keeps_the_name_of_the_code_it_loaded(session, monkeypatch):
+    spark, run_sql, number = session
+    monkeypatch.setattr(batch, "version", lambda folder=None: "D1-edited-meanwhile")
+    assert batch.run(spark, run_sql, PLACES, number, NOW)["detector_version"] == batch.LOADED
+
+
+def test_the_fast_path_code_is_part_of_the_version():
+    assert {"stream/engine.py", "stream/replay.py", "stream/state.py"} <= set(batch.DEFINING)
+    folder = shared.ROOT / "aml_platform" / "detection"
+    deciding = {p.relative_to(folder).as_posix() for p in folder.rglob("*.py") if "evaluation" not in p.parts}
+    assert deciding - {"local.py", "record.py"} == set(batch.DEFINING)
+
+
+def test_decisions_made_by_other_code_are_not_scored(tmp_path, capsys):
+    run, data = folders(tmp_path, batch.version())
+    held = {"detector_version": "D1-other", "stopped": {}, "judged": []}
+    (run / "fast_decisions.json").write_text(json.dumps(held), encoding="utf-8")
+    assert program.main(["--run", str(run), "--data", str(data)], run_git=pretend_git()) == 2
+    assert "fast path" in capsys.readouterr().out
+
+
+def test_a_listed_joint_holder_is_blocked_too():
+    class Joint(Who):
+        def owners(self, account, day):
+            """Output: two holders."""
+            return [self.mine[account], "JOINT1"]
+
+    found = Engine(Book(Joint()), blocked=frozenset({"JOINT1"})).decide(pay(0, 8, usd=5, src="A1"))
+    assert found.verdict == BLOCK
+
+
+def test_a_session_after_the_payment_was_recorded_is_not_yet_known():
+    book = booked()
+    later = [(100, on(0), "C1", "D"), (200, on(0), "C2", "D")]
+    position = replay.feed(book, later, 0, lambda s: s[0] <= 150)
+    assert position == 1 and book.shared_device_customers("C1", on(0)) == 0
+    assert replay.feed(book, later, position, lambda s: s[1] <= on(0)) == 2
+    assert book.shared_device_customers("C1", on(0)) == 1
+
+
+def test_finishing_a_run_that_stopped_half_way_writes_nothing_twice(session, monkeypatch):
+    spark, run_sql, number = session
+    real = record.append
+
+    def stops(spark, run_sql, full, columns, rows):
+        """Fails when the findings themselves are about to be written."""
+        if full.endswith("typology_result"):
+            raise OSError("the connection was lost")
+        real(spark, run_sql, full, columns, rows)
+
+    monkeypatch.setattr(record, "append", stops)
+    with pytest.raises(OSError, match="lost"):
+        batch.run(spark, run_sql, PLACES, number, NOW)
+    monkeypatch.setattr(record, "append", real)
+    assert batch.run(spark, run_sql, PLACES, number, NOW)["status"] == "SUCCEEDED"
+    for table, key in (("risk_score", "`score_id`"), ("typology_evidence", "`result_id`, `evidence_id`")):
+        rows = run_sql(f"SELECT {key}, count(*) AS n FROM {PLACES.table(table)} GROUP BY {key} HAVING count(*) > 1")
+        assert rows == [], table
+
+
+def test_when_the_latest_money_in_was_taken_back_the_one_before_counts():
+    older, newer = pay(0, 8, usd=900, dst="A1"), pay(1, 8, usd=900, dst="A1")
+    undone = pay(1, 9, usd=900, src="A1", reverses=newer.transaction_id)
+    went = pay(1, 20, usd=900, src="A1")
+    book = booked(older, newer, undone, went)
+    out = next(s for s in book.sides["A1"] if s.payment is went)
+    assert book.hours_since_inflow(out, on(1)) == 36.0
+
+
+def test_a_busy_account_is_not_searched_once_for_every_payment_pair(monkeypatch):
+    moves = [
+        pay(i % 3, 8, usd=5, dst="A1") if i % 2 else pay(i % 3, 9, usd=5, src="A1") for i in range(2000)
+    ]
+    book = booked(*sorted(moves, key=lambda p: p.recorded_second))
+    looked = []
+    real = state.Side.usable
+    monkeypatch.setattr(state.Side, "usable", lambda self, day: looked.append(1) or real(self, day))
+    book.account_facts("A1", on(2))
+    assert len(looked) < 3 * len(moves)  # every pair would be about a million
+
+
+# ── gaps found by breaking the code on purpose ──
+class Holds:
+    """Made-up Silver for batch.Reference: C1 owned A1 until 10 May."""
+
+    def __call__(self, statement):
+        """Output: the rows of the table the statement names."""
+        if "account_holder" in statement:
+            return [{"account_id": "A1", "customer_id": "C1", "holder_role": "PRIMARY",
+                     "valid_from": "2020-01-01", "valid_to": "2026-05-10"}]
+        return [{"account_id": "A1", "opened_date": "2020-01-01"}]
+
+
+def test_a_holding_that_ended_no_longer_counts():
+    reference = batch.Reference(Holds(), PLACES)
+    assert reference.owners("A1", date(2026, 5, 9)) == ["C1"] and reference.owned("C1", date(2026, 5, 9)) == ["A1"]
+    assert reference.owners("A1", date(2026, 5, 10)) == [] and reference.primary("A1", date(2026, 5, 10)) is None
+
+
+def test_the_evidence_leaves_out_what_was_undone_or_not_yet_recorded_by_the_end():
+    found = findings({("STR-A1", "A1"): [held_on(D, facts(near_cash_count_90d=3))]})[0]
+
+    def sign(number, known=D, undone=None):
+        """Output: a made-up payment sign."""
+        return {"transaction_id": number, "event_date": D, "as_of_date": known, "reversed_on": undone,
+                "is_near_threshold_cash": True}
+
+    signs = {"A1": [
+        sign("kept"), sign("undone_later", undone=str(D + timedelta(days=1))),
+        sign("undone", undone=str(D)), sign("recorded_later", known=D + timedelta(days=1)),
+    ]}
+    assert batch.evidence(found, signs, Who()) == ["kept", "undone_later"]
+
+
+@pytest.mark.parametrize("subject_rule, complete", [("STR-A1", False), ("LAY-A1", True)])
+def test_a_rule_looking_back_90_days_needs_90_days_of_data(subject_rule, complete):
+    held, unjudged = defaultdict(list), defaultdict(int)
+    both = facts(near_cash_count_90d=3, rapid_out_usd_30d=20_000, out_usd_30d=20_000)
+    batch.judge("ACCOUNT", both, D, "C1", "A1", (True, False), held, unjudged)
+    assert held[(subject_rule, "A1")][0].complete is complete
+
+
+def test_a_rule_that_cannot_be_judged_is_counted_and_not_taken_as_quiet():
+    held, unjudged = defaultdict(list), defaultdict(int)
+    partial = facts(near_cash_count_90d=3)
+    del partial["cash_places_30d"]
+    batch.judge("ACCOUNT", partial, D, "C1", "A1", (True, True), held, unjudged)
+    assert unjudged["STR-A1"] == 1 and ("STR-A1", "A1") not in held
+
+
+def test_money_that_came_back_in_a_transfer_taken_back_the_same_day_is_no_loop():
+    first = pay(0, 8, "INTERNAL_TRANSFER", src="A1", dst="B1")
+    back = pay(1, 8, "INTERNAL_TRANSFER", src="B1", dst="A1")
+    undone = pay(1, 9, "INTERNAL_TRANSFER", src="A1", dst="B1", reverses=back.transaction_id)
+    assert booked(first, back).account_facts("A1", on(1))["circles_2step_30d"] == 1
+    assert booked(first, back, undone).account_facts("A1", on(1))["circles_2step_30d"] == 0
+
+
+def test_the_engine_module_names_its_three_verdicts():
+    assert (engine_module.ALLOW, engine_module.HOLD, engine_module.BLOCK) == ("ALLOW", "HOLD", "BLOCK")

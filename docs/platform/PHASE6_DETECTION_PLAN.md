@@ -1,0 +1,144 @@
+# Phase 6 plan: the AML detection engine
+
+**Status: the owner answered four questions on 2026-12-05 and then added a requirement: stop suspected laundering within milliseconds, designed to work with real data. The section "Real-time requirement" below revises the plan. **Approved 2026-12-06** ("Approve the Phase 6 plan with both recommendations, start 6A"): block only what a written rule makes certain, hold high risk for a person, and build the fast path in 6A. Stage 6A is built and was run on this computer; see "Stage 6A: what was built and measured" at the end.**
+
+The owner approved starting Phase 6 with the "PHASE 6 – AML DETECTION ENGINE" instructions. This plan comes first, as the project rules ask.
+
+## What it is, in one paragraph
+Fixed program code that reads Gold for **every** customer and records **findings**: "this looks like this pattern, because of these facts, in these payments". It gives explainable risk scores. It uses **no AI language model**. That is the difference from the investigation agents, which take **one** account that is already flagged, gather evidence and draft text for a person.
+
+## The parts, kept separate
+| Part (folder in `aml_platform/detection/`) | What it does |
+|---|---|
+| `rules/` | One small module for each pattern in the owner's list (real estate and luxury goods are two patterns sharing a module) |
+| `anomaly/` | "Unusual for itself or for its kind", with plain statistics |
+| `graph/` | Looks at links: circles of money, groups on shared devices, many-to-one collectors |
+| `ml/` | A model trained on past investigation results |
+| `screening/` | Compares names with the made-up watch list; the only part that reads names |
+| `scoring/` | Turns findings into scores for payments, accounts and customers, with the reason and points for each |
+| `record/` | Saves findings and their evidence |
+| `evaluation/` (separate program) | The only code that reads the answer key, and only after findings are saved |
+
+## What every finding records
+Customer, account, payments, rule or model and its version, pattern, score, supporting values, time of detection, and links to the evidence records. It uses the designed tables `typology_result` and `typology_evidence`, with extra columns defined in code (as in Gold). A search that was cut off or lacks data is marked **incomplete**, never "clear".
+
+## Honest scoring
+- Rules and limits are written from the pattern documents and Gold's definitions, then **saved to GitHub before the first scoring**, so history shows they were not tuned to the answers.
+- The same author (me) wrote the made-up data's patterns. Results will therefore look better than they should. I will not read the generator's pattern code while writing detectors.
+- The data holds, for each pattern, **3 laundering stories and 15 innocent look-alikes** (36 and 180 in all; from the data checker's report). One missed story moves a pattern's recall by a third, so counts are reported with every percentage.
+- Reported: precision, recall, F1, false-positive rate and the confusion matrix, for customers (main), stories and payments, per pattern, with the development and held-back halves apart.
+- None of this describes how a real bank would do.
+
+## Proving it works
+A made-up practice world with planted cases and look-alikes with hand-worked findings; a rebuild-without-the-future check on findings; a second calculator for the rules; deliberately broken code to see the checks fail; and a rehearsal on the state earlier Databricks runs left.
+
+## Order and stops
+| Stage | Content | Ends with |
+|---|---|---|
+| 6A | The frame, rules for structuring, layering and money mules, scores, scoring program, on this computer | stop, your review |
+| 6B | Rules for the other patterns, including the sanctions check | stop |
+| 6C | Anomaly, graph and trained model; combined scores; final scoring | stop |
+| 6D | Databricks (each run approved by you), the explanation document, review | wait for Phase 7 approval |
+
+**Not in this phase:** alerts, work queues and priorities (Phase 7); any language model; any change to the old app.
+
+## Risks
+Databricks free daily quota; a locked launcher after failed runs; whether the model libraries exist on Databricks (not verified; if missing, that part is rehearsed here only and said so); long test runs.
+
+## Real-time requirement (added by the owner, 2026-12-05)
+**No detection algorithm exists or runs today.** Gold only calculates facts with fixed time-window sums. Everything below is proposed.
+
+### What is and is not possible
+- A payment can be **decided in milliseconds** (allow, hold, block) from facts kept up to date for each account.
+- Most laundering patterns appear across days. One payment seldom shows them, so the first payments of a new pattern will usually pass.
+- Blocking on suspicion alone harms innocent customers. Proposed: **block** only what a written rule makes certain (a confirmed watch-list hit); **hold for a person** on high risk; **allow and keep watching** otherwise. Nothing is filed and no account is closed by the machine (D-002).
+
+### Research summary (secondary sources unless marked; legal points need a lawyer)
+| Finding | Source |
+|---|---|
+| Sanctions screening stops prohibited payments before they leave; transaction monitoring is mostly after the event; a mix is usual | [Unit21](https://www.unit21.ai/blog/the-complete-guide-to-transaction-monitoring), [Feedzai](https://www.feedzai.com/blog/transaction-screening/) (vendors) |
+| For EU instant payments, customers are checked against EU lists at least daily rather than each payment | [Bird & Bird](https://cm.twobirds.com/en/insights/2024/global/instant-payments-regulation) |
+| US sanctions authority asks for a risk-based approach to instant payments | [OFAC guidance](https://ofac.treasury.gov/media/928316/download) (official) |
+| A US bank may not reveal that a suspicious activity report exists | [FinCEN](https://www.fincen.gov/resources/sar/sar-confidentiality/) (official) |
+| In the UK, a firm asking consent must not process the payment for 7 working days | [practitioner article](https://www.fdcapital.co.uk/daml-requests-in-practice-how-the-consent-regime-works/) |
+| Payment fraud decisions are cited as fitting about 100 ms | [Redis](https://redis.io/en/blog/real-time-fraud-detection), [Databricks](https://databricks.com/blog/how-build-real-time-fraud-detection-using-spark-real-time-mode-and-lakebase) (vendors) |
+| Graph pattern features computed as payments arrive, with boosted trees, beat graph neural networks on synthetic data (authors' report) | [Graph Feature Preprocessor](https://arxiv.org/html/2402.08593v2) |
+| A public synthetic AML benchmark made by others exists | [IBM AMLworld](https://arxiv.org/pdf/2306.16424) |
+| Databricks serverless jobs support no continuous or processing-time stream triggers, and not direct real-time mode; the Free Edition has no online tables and shuts compute for the day over quota | [serverless limits](https://docs.databricks.com/aws/en/compute/serverless/limitations), [Free Edition limits](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations), [real-time reference](https://docs.databricks.com/aws/en/structured-streaming/real-time/reference) (official) |
+| US model risk guidance was revised in 2026 | [FDIC](https://www.fdic.gov/model-risk-management-revised-guidance.pdf) (official; applicability to a given bank not checked) |
+
+### Two speeds, one set of definitions
+| Path | When | What runs | Where in this project |
+|---|---|---|---|
+| Fast | each payment, before it goes | account facts held in memory and updated per payment; screening result lookup; threshold rules; short link checks; a small model; decision with reasons | plain Python on this computer, replaying payments; time measured, not assumed |
+| Slow | daily or monthly | long patterns, wider graph work, model training, name screening of all parties; hands watch and risk lists to the fast path | Databricks, on Gold |
+
+A replay test must show that the fast path's facts equal Gold's for the same moment. Missing data or a failed engine never counts as clear (D-006).
+
+### Algorithms proposed
+| Job | Algorithm | In plain words | Path |
+|---|---|---|---|
+| Known patterns | threshold rules over 1, 7, 30 and 90 day windows | "four cash deposits just under the limit in 21 days" | both |
+| Unusual for itself or its kind | robust z-score (median and median absolute deviation) | how far from normal, not fooled by one huge value | both |
+| Unusual combinations | Isolation Forest | odd records are quick to separate from the rest | both (trained slow, applied fast) |
+| Learned from past cases (D-121) | logistic regression as the baseline; gradient-boosted trees | weighted evidence; many small decision trees | both; weak expected (38 positive cases) |
+| Money moving between parties | fan-in and fan-out counts; time-ordered cycle search up to 4 steps with a work limit | many-to-one, one-to-many, money coming back | fast: short; slow: full |
+| Groups | connected groups by shared device or address | who is tied together | slow |
+| Watch-list names (D-122) | name clean-up, Jaro-Winkler similarity, word reordering | spelling and order differences | slow, plus lookup in fast |
+| Scoring | points for each reason, 0 to 100 | every score can be explained | both |
+| Not proposed now | graph neural networks | need many labelled cases, and are harder to explain | - |
+
+### What "works with real data" needs, and what cannot be shown here
+Built in: a written input format a bank maps its feeds to; quality checks and quarantine; late, repeated and out-of-order payments; every decision logged with its reasons and versions; watching for changing data; limits adjusted from the bank's own investigator results; a **shadow period** (decide but do not act, and compare) before any hold is real. **Cannot be shown:** that it catches real laundering. That needs a bank's real data and its investigators' results. Millisecond operation in production also needs paid streaming infrastructure; the Free Edition cannot provide it.
+
+### Effect on the stages
+Near-real-time work was planned for Phase 8; the owner's requirement brings its core into Phase 6. Proposed: 6A adds the fast path for the first three patterns, the replay test and measured decision times; 6B and 6C extend both paths; 6D is unchanged. Connecting a real payment system is not included.
+
+## The owner's answers
+| Question | Answer | What it means |
+|---|---|---|
+| What may the trained model learn from? | **Past case results** | 300 past investigations, 38 of them sent higher or reported (counted in the input files). A case teaches the model only from the day it closed, and the model is judged on later months. The answer key is never used to train. Expect weak results: past history barely relates to the planted patterns in this data (the data checker's ranking score for past case counts was 0.53, where 0.5 is chance) |
+| May a sanctions check read names? | **Yes, one step** | A separate `screening` step reads customer, company, outside-party and watch-list names, and saves only record ids, a match score and the kind of match. No name is saved. Gold's own build still never reads names. A test enforces both |
+| Who runs the scoring that reads the answer key? | **A separate program that Claude runs** | Only after findings are saved; it prints totals only; nobody browses the answer key. The permission check may ask the owner to allow it |
+| Which data is scored? | **The existing data** | 36 laundering and 180 look-alike stories; results are stated as counts, with their uncertainty |
+
+## Stage 6A: what was built and measured (before any scoring)
+Everything here ran on the owner's computer in the stand-in database (SQLite), not in Databricks and not on real Spark. Data: the made-up set of 6,000 customers and 120,000 payments.
+
+**Built:** four rules (structuring for an account and for a customer, layering, money mules); findings with their payments; scores for customers, accounts and payments with the reasons and points; records in `gold.typology_result`, `typology_evidence` and `risk_score`; the fast path; the replay comparison with Gold; the separate scoring program.
+
+**Slow path** (detector version `D1-81a2360f6b87`):
+| Measure | Result |
+|---|---|
+| Findings | 1,504: money mule 1,061; layering 399; structuring 29 (account) and 15 (customer) |
+| Customers with at least one finding | 957 of 6,000 |
+| High score (70 or more) | 285 customers, 285 accounts, 3,172 payments |
+| Rows of evidence; scores | 12,484; 12,635 |
+| Account or customer days that could not be judged | 0 |
+| Time, after Gold exists | 15.5 s |
+
+957 flagged customers is far more than the data holds laundering stories (3 per pattern), so many false alarms are expected, above all from the money mule rule. No limit was changed after seeing these counts.
+
+**Fast path** (replay of the recorded payments, each timed):
+| Measure | Result |
+|---|---|
+| Decisions | 119,383: 118,368 allow, 1,015 hold, 0 block (no watch list yet) |
+| Not fully judged | 0 |
+| Time for a decision | middle 0.31 ms; 95 in 100 within 0.87 ms; 99 in 100 within 1.39 ms; 999 in 1,000 within 2.76 ms |
+| Slowest | 412 ms |
+| Facts compared with Gold at the end of each day | 2,007,688, 0 different |
+
+These times are for one computer, facts held in memory, no network, no saving to disk. A real system adds all of that.
+
+**Why the slowest took so long (measured in a second replay):** the 5 decisions over 20 ms each contained a full memory clean-up by Python (its "garbage collection", a pause to free unused memory). With the clean-up switched off during a replay, the slowest decision was 6.6 ms and none was over 20 ms. Switching it off in a long-running service has its own risks and is not built.
+
+**A very busy account is slower** (D-129): on a made-up account, 1,000 payments in 30 days take 7 ms, 10,000 take 99 ms.
+
+**What was checked:** hand-worked scores for one planted case of each pattern; the replay comparison; code broken on purpose in 19 ways, after which 18 are caught by a test and 1 cannot change any result (a condition that is always true).
+
+**Faults found and fixed before scoring:** C-065, C-066, C-067.
+
+**Known limits:** the same author made the data and the rules (D-126); the data still holds clues named in Phase 2 (customers in planted stories, laundering or innocent look-alike, have more payments on average, 16.5 against 9.1; companies are over-represented; nothing is planted in the first 90 days; docs/platform/PHASE2_VALIDATION_REPORT.md; the question of reducing them, DECISION_LOG P2-B, is still open); old findings do not fade from a score; running totals, a memory bound and a bound on the device search are needed before real use.
+
+**Scores against the answer key:** Not measured yet.
+

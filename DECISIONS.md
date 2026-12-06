@@ -1670,7 +1670,116 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner, on Claude's recommendation.
 - Evidence: docs/platform/PHASE5_ACCESS_REVIEW.md
 
+## D-121 - The detection model learns from past case results, never from the answer key
+- Date: 2026-12-05
+- Status: Accepted (the owner, answered through the question dialog on 2026-12-05); not built
+- Options considered: train on past investigation results (chosen); only models that need no answers; train on the development half of the answer key (would break "use the ground-truth labels only for evaluation")
+- Trade-off we accept: Few positive cases (38 of 300), and history barely relates to the planted patterns here, so results are expected to be weak.
+- Who decided: the owner.
+
+## D-122 - One screening step may read names
+- Date: 2026-12-05
+- Status: Accepted (the owner, answered through the question dialog on 2026-12-05); not built
+- Options considered: one separate step reading names and saving only ids and match scores (chosen); no name matching
+- Trade-off we accept: An exception to "no Gold code reads names" (D-108, D-114), limited to the screening step and enforced by tests.
+- Who decided: the owner.
+
+## D-123 - A separate program scores the engine, on the existing data
+- Date: 2026-12-05
+- Status: Accepted (the owner, answered through the question dialog on 2026-12-05); not built
+- Options considered: a separate scoring program run by Claude (chosen) or by the owner; the existing data only (chosen) or four more made-up datasets
+- Decision: Detection never reads the answer key. Scoring runs after findings are saved, prints totals only. Detector limits are saved to GitHub before the first scoring.
+- Trade-off we accept: 3 laundering stories per pattern make each pattern's scores uncertain.
+- Who decided: the owner.
+
+## D-124 - The machine blocks only what a rule makes certain, holds high risk for a person, and files nothing
+- Date: 2026-12-06
+- Status: Accepted (the owner: "Approve the Phase 6 plan with both recommendations, start 6A")
+- The problem: The owner asked for suspected laundering to be stopped within milliseconds.
+- Options considered:
+1. Block every payment above a risk score - not chosen: innocent customers would be stopped on suspicion
+2. Block only a confirmed watch-list match; hold high risk for a person; allow the rest and keep watching - chosen
+- Trade-off we accept: The first payments of a new pattern pass. Held payments need people. Legal rules differ by country; this is no legal advice.
+- Who decided: the owner, on Claude's recommendation.
+
+## D-125 - The fast path is built in stage 6A, not left to Phase 8
+- Date: 2026-12-06
+- Status: Accepted (the owner: "Approve the Phase 6 plan with both recommendations, start 6A")
+- Decision: A fast path in plain Python decides each payment from facts held in memory, replaying recorded payments on this computer; its times are measured. The slow path reads Gold. Both use one set of rule definitions.
+- Trade-off we accept: No real payment system is connected, and the Free Edition cannot run it continuously.
+- Who decided: the owner.
+
+## D-126 - One declaration of each rule, read by both paths; each limit says where it came from
+- Date: 2026-12-06
+- Status: Accepted as built in stage 6A
+- Options considered:
+1. Write each rule twice, as database commands for the slow path and as code for the fast path - not chosen: two copies drift apart
+2. One declaration per rule (conditions, points, reason, source of the limit), read by both paths - chosen
+- Decision: The limits come from the old application's structuring rule (D-003), the red flags in `typology_docs/`, and Claude's judgement; every condition records which. There is no typology note for money mules, so all its limits are judgement. A rule has no way to read anything but named facts. A fact that was not worked out means the rule cannot be judged, never that it is quiet (D-006). No AI language model is used.
+- What weakens the scores, said plainly: Claude wrote the made-up data's generator in earlier sessions and, while planning, saw the data checker's report, which names the signs planted for each pattern. Claude did not read the generator's pattern code or any answer-key row while writing the rules, and changes no limit to fit the answers. The scores are still optimistic and are not an unbiased test.
+- Who decided: Claude, within the approved plan.
+
+## D-127 - Detection's records, and where its rules run
+- Date: 2026-12-06
+- Status: Accepted as built in stage 6A; not yet run on real Spark or in Databricks
+- Options considered for running the rules:
+1. Turn the rules into database commands - not chosen now: a second form of every rule to keep equal
+2. Read Gold's rows and run the declared rules in plain Python - chosen: one form of each rule
+- Decision: Findings, evidence and scores go into the designed tables `gold.typology_result`, `gold.typology_evidence` and `gold.risk_score`. The finding table gets extra columns defined in code (customer, account, method, first day seen, supporting values, Gold build). Lists travel as JSON text and are turned back into lists inside the database. Ids are worked out from content, and running the same code on the same Gold build adds nothing.
+- Trade-off we accept: Plain Python over all rows suits data of this size, not a bank's. A score counts every finding up to the last data day; old ones do not fade. A subject with no finding has no score row, which is not a statement that it is clean.
+- Who decided: Claude, within the approved plan.
+
+## D-128 - What the fast path does when it is unsure
+- Date: 2026-12-06
+- Status: Accepted as built in stage 6A
+- Decision:
+1. A payment is held when a rule it could not judge is missing facts, not only when a rule fires.
+2. In live use a held or blocked payment does not count in the facts until a person releases it. In a replay of history it counts, because it happened.
+3. The search for money coming back stops after 5,000 later transfers; the loop facts are then unknown (D-038).
+4. The block list is checked against the accounts, the outside parties and every primary or joint holder. It is empty until screening is built (6B).
+5. A payment is judged only with online sessions that happened up to the moment the bank recorded it.
+- Trade-off we accept: Holding on missing facts protects against a silent gap but can hold many innocent payments if a feed breaks; a bank would need an alarm and a fallback for that. Nothing here has run against a real payment system.
+- Who decided: Claude, from the approved plan and D-124.
+
+## D-129 - The fast path works an account's facts out again for each payment; running totals are not built
+- Date: 2026-12-06
+- Status: Accepted as built in stage 6A; a limit the owner should know
+- The problem: The facts are made from the account's remembered payments each time. The time for a decision therefore grows with how busy the account is.
+- Options considered:
+1. Keep running totals that are updated and expired payment by payment - not built now: a large rewrite, with every window, reversal and late record to be proven equal to Gold again
+2. Keep the simple form, remove the searches that grew with the square of the activity, measure, and say so - chosen
+- Measured on this computer, one made-up account, 30 days of payments (C-067), first decision of a day and the next one: 100 payments 0.8 and 0.4 ms; 1,000 payments 6.9 and 2.6 ms; 3,000 payments 22.8 and 7.4 ms; 10,000 payments 98.9 and 25.7 ms.
+- Also measured on the 6,000-customer replay: the middle decision 0.31 ms, 999 in 1,000 within 2.76 ms, the slowest 412 ms. The 5 decisions over 20 ms were Python's full memory clean-up; with it off, the slowest was 6.6 ms.
+- Trade-off we accept: Milliseconds hold for ordinary accounts, not for very busy ones such as a large business. Before real use: running totals, a bound on memory, and a bound on the device search.
+- Who decided: Claude; open to the owner.
+
 ## Challenge log
+
+### C-067 - A busy account took 5 seconds to decide
+- Date: 2026-12-06
+- Symptom: The test data's accounts are quiet, and decisions took under a millisecond. A made-up account with 10,000 payments in 30 days took 5.3 seconds for the first decision of a day; with 3,000 it took 0.3 seconds.
+- Cause: For each payment out, every earlier payment of the account was searched for the latest money in.
+- Fix: Money in is put in order once and searched backwards from the payment's moment; two other repeated look-backs are remembered once their day is over. The same account now takes 99 ms, then 26 ms. A test counts the searching.
+- Lesson: A speed measured on small, quiet data says little. Measure with the biggest case that could arrive.
+- Related: D-125, D-129
+
+### C-066 - Reading the finished 6A code again found three more faults
+- Date: 2026-12-06
+- Symptom: None seen in any run; found by reading the code before the first scoring.
+  1. The replay gave the fast path all of a day's online sessions before that day's first payment, so a decision could use a session that had not happened yet.
+  2. A listed customer was blocked only as an account's primary holder, not as a joint holder.
+  3. A run that stopped after writing evidence and scores but before the findings would write both again when repeated.
+- Fix: Sessions are given in time order; every primary and joint holder is checked; rows already written are left out. The fast path's code is now part of the detector version, and its saved decisions are refused for scoring if made by other code.
+- Lesson: Comparing facts at the end of each day with Gold cannot show what a decision in the middle of the day knew. That needs its own test.
+- Related: D-125, D-128
+
+### C-065 - A long run would have been labelled with code it did not run
+- Date: 2026-12-06
+- Symptom: While the first full-size detection run was still building its input, rule-side files were edited. The run had loaded the old code but worked out its version code from the files later, so it would have saved old results under the new code's name.
+- Cause: The version was computed when the run recorded its findings, not when the code was loaded.
+- Fix: The version is taken as the code is loaded, with a test. The affected run was stopped after its input was saved, and its results are not used.
+- Lesson: A label saying which code made a result must be taken from the code that is running.
+- Related: D-123
 
 ### C-064 - Three planted mistakes went unnoticed
 - Date: 2026-12-05

@@ -220,6 +220,25 @@ flowchart LR
 
 How these values serve the twelve patterns: docs/platform/PHASE5_HOW_GOLD_SUPPORTS_AML.md. Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S). Dashed arrows: planned, not built.
 
+### 2f. Detection (Phase 6): stage 6A built and run on this computer
+
+```mermaid
+flowchart LR
+    G[("Gold (section 2e)")] --> SLOW["slow path: rules on each account and customer day"]
+    PAY["each payment, in recorded order"] --> FAST["fast path: facts held in memory; allow, hold or block"]
+    RULES["one set of rule definitions"] --> SLOW
+    RULES --> FAST
+    SLOW --> F[("findings, evidence and scores")]
+    FAST --> D["decisions and their times"]
+    G -.-> CMP["comparison: memory equals Gold"]
+    FAST -.-> CMP
+    F -.-> EVAL["separate scoring program: the only reader of the answer key"]
+    D -.-> EVAL
+    LIST["confirmed watch-list matches (stage 6B)"] -.-> FAST
+```
+
+The machine blocks only a confirmed watch-list match, holds high risk for a person, and files nothing (D-124). Solid arrows: built and run on this computer, for structuring, layering and money mules. Dashed arrows: checks run after the fact, or not built (6B). Nothing here runs in Databricks.
+
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |
 |---|---|---|---|

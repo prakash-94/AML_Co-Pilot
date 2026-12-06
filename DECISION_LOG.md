@@ -96,6 +96,9 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P5-K | Save the rounding fix (D-118), unlock the launcher and run once more? | **Decided 2026-12-05:** "Commit the rounding fix, unlock one run, and run it." One run only (D-119). Run `668947616884496` **succeeded** |
 | P5-L | Accept stage 5B and save the run record? | **Decided 2026-12-05:** "Accept 5B, commit and push, then do the access look." Push to `production-hardening` only. The access look is read-only; any change needs a new approval |
 | P5-M | What to change about access after the read-only look? | **Decided 2026-12-05:** "Accept the access recommendation, save it, and write the Gold explanation." Nothing is changed now; the rule for future accounts is D-120 |
+| P6-A | Phase 6: model learning source, name screening, who scores, which data? | **Decided 2026-12-05** (D-121 to D-123): past case results; one screening step may read names; a separate program Claude runs; existing data |
+| P6-B | Approve the Phase 6 plan (docs/platform/PHASE6_DETECTION_PLAN.md)? | **Decided 2026-12-06:** "Approve the Phase 6 plan with both recommendations, start 6A" |
+| P6-C | Real-time requirement (stop within milliseconds, work with real data): what may be blocked automatically, and is the fast path built in Phase 6? | **Decided 2026-12-06:** both recommendations (D-124, D-125) |
 | P5-N | Accept Phase 5 as complete, and save the explanation and the review? | **Decided 2026-12-05:** "Accept Phase 5, commit and push." Push to `production-hardening` only. Phase 6 needs its own approval and a plan first |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |

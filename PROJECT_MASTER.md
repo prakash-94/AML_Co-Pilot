@@ -71,7 +71,8 @@ Data must contain realistic transaction sequences and linked entities, not rando
 | 3 Bronze | Ran in Databricks and passed; reviewed; all 240,363 rows match their source files; **accepted by the owner on 2026-12-01** |
 | 4 Silver | **Ran in Databricks 2026-12-03 and passed** (one failed run first); 249,387 rows; **accepted by the owner on 2026-12-03**; the value check passed in Databricks (249,387 rows). Gold not authorized |
 | 5 Gold | **Approved 2026-12-03**; stage 5A run in Databricks and accepted 2026-12-04; 5B saved to GitHub; **passed in Databricks 2026-12-05** (third run, build 3) and **accepted**; access looked at, nothing changed (D-120); explanation and end-of-phase review written; **Phase 5 accepted as complete 2026-12-05** |
-| 6 to 14 | Not started |
+| 6 Detection | **Plan approved 2026-12-06**; stage 6A (structuring, layering, money mules, fast path) built and run on this computer; scoring and the owner's review pending |
+| 7 to 14 | Not started |
 
 **Data size steps:** P0 pilot (1,000 customers, 10,000 payments; built, D-057), then S0 to S3 as in the Phase 1 design. Every step beyond P0 needs the owner's approval.
 
