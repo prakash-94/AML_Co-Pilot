@@ -20,7 +20,7 @@ CUSTOMER = Rule(
     30,
     (
         Condition("business", "customer_type", "==", "BUSINESS", 0, "The customer is a company", JUDGED, "PROFILE"),
-        Condition("far_more_cash", "cash_vs_business_expected_ratio", ">=", 3.0, 35, "Cash against what the company is expected to handle", NOTE, "CASH"),
+        Condition("far_more_cash", "cash_vs_business_expected_ratio", ">=", 2.5, 35, "Cash against what the company is expected to handle", NOTE, "CASH"),
     ),
     (
         Condition("mostly_cash", "cash_share_30d", ">=", 0.8, 10, "Share of the money moved that was cash", JUDGED, "CASH"),

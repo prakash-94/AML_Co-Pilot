@@ -31,9 +31,12 @@ GOLD_READ = (
 )
 # Silver tables the screening step alone may read to get names (D-122). The rest of detection never
 # reads a name: a test enforces both.
-SCREENING_READ = ("customer", "business", "watchlist_entry")
+SCREENING_READ = ("customer", "business", "watchlist_entry", "counterparty", "business_ownership")
 SCREENING_RESTRICTED_READ = ("customer_pii",)
-POSSIBLE_MATCH, CONFIRMED_MATCH = 0.88, 0.97  # a name this close to a listed one is looked at; this close is treated as the same
+# Closeness of names, Jaro-Winkler from 0 to 1: a pair this close is saved by screening; a person's or company's
+# own name or an owner's name is "close" at CLOSE_NAME; an outside company's name, where nothing else is known
+# of it, at CLOSE_COMPANY; this close is treated as the same (D-136, D-137).
+POSSIBLE_MATCH, CLOSE_COMPANY, CLOSE_NAME, CONFIRMED_MATCH = 0.88, 0.92, 0.95, 0.97
 # `customer` is read only for customer_id and customer_type (a business and a person behave alike
 # only by accident); nothing from the restricted names or the KYC table (D-120, D-130).
 SILVER_READ = ("account", "account_holder", "customer", "payment_transaction", "digital_session", "watchlist_entry")

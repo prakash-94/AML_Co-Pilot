@@ -203,6 +203,17 @@ Fast path, laundering payments held before they went / other payments held: data
 - Layering is the weakest pattern: 2 of 3 stories on C, and 3 of 9 laundering customers on D. Structuring finds its stories but with many false alarms among the look-alikes.
 - C and D are now used up for D2: scoring them again after a change would not be an unseen test. New sealed datasets are needed for the next rule version.
 
+## Stage 6B (2026-12-06): the other nine patterns, name screening and a Gold enhancement
+The owner approved D3 as the baseline (frozen; E and F kept as sealed benchmarks) and approved stage 6B and a Gold enhancement (ten points, DECISION_LOG P6-G). No Databricks run; nothing deployed; `main` untouched.
+
+| Part | What was built | Where |
+|---|---|---|
+| Gold enhancement (D-135) | Near-limit cash count over 30 and 7 days (account and customer windows, pattern values); an additive column migration for tables made earlier; a described step `gold3`, not run | `gold/windows.py`, `gold/indicators.py`, `gold/tables.py` |
+| Nine patterns (D-136) | Funnel, shell company, trade-based, cash-intensive, crypto, real estate, luxury, hawala, sanctions (four rules); judged from each customer's pattern values at every month end; slow path | `detection/rules/*.py` |
+| Name screening (D-122) | The only step that reads names; saves ids, scores and kinds; a name close to a listed one reaches a customer by their own name, an owner, or a company they deal with | `detection/screening.py` |
+| Fast path | Unchanged for the three old patterns; a customer whose own name is confirmed as a listed one is blocked; nothing else is blocked | `detection/stream/` |
+| Honest scoring | Rules written first (commit `eeef7b6`), refined on the development datasets A and B only (D-137), frozen and pushed, then scored once on C and D, which were never examined for these patterns | `detection/evaluation/` |
+
 ## Root-cause analysis and detector D3 (2026-12-06, development data only)
 The owner asked for a detailed analysis of the false alarms, rule changes made on the development data only, a freeze, and one check on sealed data; and not to start the next stage. C and D could not serve any more (they were scored once with D2), so two new sealed datasets, E (seed 34000001) and F (seed 35000001), were made and are not opened until the rules are frozen, committed and pushed. The decision and all variants tried are in D-133.
 

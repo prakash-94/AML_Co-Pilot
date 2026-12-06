@@ -19,12 +19,16 @@ CUSTOMER = Rule(
     (
         Condition("several_regions", "cash_regions_30d", ">=", 3, 25, "Regions where cash was paid in, 30 days", JUDGED, "GEOGRAPHY"),
         Condition("passed_on_fast", "rapid_out_share_30d", ">=", 0.5, 20, "Share of money out that left within 48 hours of money in", JUDGED, "FLOW"),
+        # A funnel gathers money from many places into one or two payees; a customer who pays many
+        # different payees is spending. On the development data this took the ordinary customers
+        # flagged from 69 to 9 and kept both laundering customers found before (D-137).
+        Condition("few_payees", "recipients_30d", "<=", 2, 15, "Different payees, 30 days", JUDGED, "SHAPE"),
     ),
     (
         Condition("many_payers", "senders_30d", ">=", 6, 15, "Different payers, 30 days", JUDGED, "SHAPE"),
-        Condition("few_payees", "recipients_30d", "<=", 2, 15, "Different payees, 30 days", JUDGED, "SHAPE"),
         Condition("cash_funded", "cash_in_usd_30d", ">=", 3_000, 10, "Cash paid in, dollars, 30 days", JUDGED, "CASH"),
         Condition("many_places", "cash_places_30d", ">=", 4, 10, "Places used for cash, 30 days", JUDGED, "CASH"),
+        Condition("many_hands", "cash_conductors_30d", ">=", 3, 25, "Different people who handed in cash, 30 days", JUDGED, "LINK"),
     ),
     "collected_and_passed_on",
     corroboration="FINDING",

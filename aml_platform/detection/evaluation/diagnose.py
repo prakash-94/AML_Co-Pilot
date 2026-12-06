@@ -132,6 +132,19 @@ def profile(found: list, truth: metrics.Truth, owners: dict) -> dict:
     }
 
 
+def shape(entities: list, stories: dict) -> list[str]:
+    """Output: for each pattern, how many parts of each kind its laundering and look-alike stories have
+    (customers, accounts, counterparties, wallets and so on). Counts only, never ids.
+    """
+    counts: dict = defaultdict(Counter)
+    for e in entities:
+        story = stories.get(e["scenario_id"])
+        if story:
+            kind = "laundering" if metrics.truthy(story["is_illicit"]) else "look-alike"
+            counts[(story["typology_code"], kind)][f"{e['entity_type']}/{e['entity_role']}"] += 1
+    return [f"{t} {kind}: {dict(sorted(c.items()))}" for (t, kind), c in sorted(counts.items())]
+
+
 def misses(truth: metrics.Truth, run_sql, places: Places, build: int, reference) -> list[str]:
     """Output: for each laundering story of each pattern, how far each rule of its pattern got on
     the days of the story: for every condition the days it held out of the days looked at, and the
@@ -141,7 +154,7 @@ def misses(truth: metrics.Truth, run_sql, places: Places, build: int, reference)
     stories = sorted(n for n in truth.stories if truth.stories[n]["typology_code"] and metrics.truthy(truth.stories[n]["is_illicit"]))
     rows = list(batch.account_days(run_sql, places, build, reference))
     people = list(batch.customer_days(run_sql, places, build, reference))
-    month_ends = list(batch.indicator_days(run_sql, places, build, screening.scores(run_sql, places)))
+    month_ends = list(batch.indicator_days(run_sql, places, build, screening.Links(run_sql, places, reference)))
     for number, name in enumerate(stories, 1):
         story = truth.stories[name]
         first = metrics.day(story["start_date"])
@@ -208,6 +221,9 @@ def main(argv: list[str] | None = None) -> int:
         for name, kinds in names.items():
             parts = ", ".join(f"{k}: {n} ({lo:g} / {mid:g} / {hi:g})" for k, (n, lo, mid, hi) in kinds.items())
             sys.stdout.write(f"  {name}: {parts}\n")
+    sys.stdout.write("\nWhat the stories are made of (parts by kind and role):\n")
+    for line in shape(read(args.data, "scenario_entity"), truth.stories):
+        sys.stdout.write(line + "\n")
     sys.stdout.write("\nHow far each rule got on the days of each laundering story (stories numbered):\n")
     for line in misses(truth, context["run_sql"], context["places"], context["build"], context["reference"]):
         sys.stdout.write(line + "\n")

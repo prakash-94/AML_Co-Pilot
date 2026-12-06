@@ -18,7 +18,7 @@ CUSTOMER = Rule(
     "HAWALA",
     "CUSTOMER",
     30,
-    (Condition("money_services", "money_service_flow_usd_30d", ">=", 3_000, 30, "Dollars paid to or received from money-service businesses, 30 days", NOTE, "FLOW"),),
+    (Condition("money_services", "money_service_flow_usd_30d", ">=", 6_000, 30, "Dollars paid to or received from money-service businesses, 30 days", NOTE, "FLOW"),),
     (
         Condition("many_payers", "senders_30d", ">=", 5, 15, "Different payers, 30 days", NOTE, "SHAPE"),
         Condition("many_payees", "recipients_30d", ">=", 5, 15, "Different payees, 30 days", NOTE, "SHAPE"),

@@ -62,12 +62,12 @@ def derive(facts: dict) -> dict:
 
 def derive_indicator(facts: dict) -> dict:
     """Input: a customer's pattern values at a month end. Output: them with two sums added: what was
-    both bought and sold in crypto (the smaller of the two), and what moved to or from money-service
+    both bought and sent on in crypto (the smaller of the two), and what moved to or from money-service
     businesses. A sum is added only when everything it comes from is present.
     """
     found = dict(facts)
-    if "crypto_bought_usd_90d" in facts and "crypto_sold_usd_90d" in facts:
-        found["crypto_two_way_usd_90d"] = min(float(facts["crypto_bought_usd_90d"] or 0), float(facts["crypto_sold_usd_90d"] or 0))
+    if "crypto_bought_usd_90d" in facts and "crypto_sent_out_usd_90d" in facts:
+        found["crypto_pass_usd_90d"] = min(float(facts["crypto_bought_usd_90d"] or 0), float(facts["crypto_sent_out_usd_90d"] or 0))
     if "money_service_in_usd_30d" in facts and "money_service_out_usd_30d" in facts:
         found["money_service_flow_usd_30d"] = float(facts["money_service_in_usd_30d"] or 0) + float(facts["money_service_out_usd_30d"] or 0)
     return found

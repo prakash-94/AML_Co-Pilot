@@ -17,12 +17,15 @@ CUSTOMER = Rule(
     "CRYPTO_CYCLING",
     "CUSTOMER",
     90,
-    (Condition("bought_and_sold", "crypto_two_way_usd_90d", ">=", 3_000, 30, "Dollars of crypto both bought and sold, the smaller of the two, 90 days", NOTE, "FLOW"),),
+    # Rapid in, rapid out with no holding period (the note): crypto bought and then sent on to other
+    # wallets. The laundering customers on the development data bought and sent on almost the same
+    # dollars; the version that asked for crypto SOLD found none of them (D-137).
+    (Condition("bought_and_sent_on", "crypto_pass_usd_90d", ">=", 10_000, 30, "Dollars of crypto both bought and sent on to other wallets, the smaller of the two, 90 days", NOTE, "FLOW"),),
     (
         Condition("many_swaps", "crypto_swaps_90d", ">=", 2, 20, "Swaps from one asset to another, 90 days", NOTE, "SHAPE"),
-        Condition("sent_on", "crypto_sent_out_usd_90d", ">=", 3_000, 15, "Dollars of crypto sent to other wallets, 90 days", NOTE, "LINK"),
         Condition("mixing", "crypto_to_mixing_usd_90d", ">=", 1, 40, "Dollars of crypto sent to a mixing service, 90 days", NOTE, "LINK"),
-        Condition("foreign_sessions", "foreign_sessions_30d", ">=", 1, 10, "Online sessions from another country, 30 days", JUDGED, "GEOGRAPHY"),
+        Condition("sent_abroad", "cross_border_out_usd_30d", ">=", 10_000, 20, "Dollars sent to another country, 30 days", NOTE, "GEOGRAPHY"),
+        Condition("quick_turnaround", "rapid_out_share_30d", ">=", 0.5, 10, "Share of money out that left within 48 hours of money in", NOTE, "FLOW"),
     ),
     "none",
     corroboration="FINDING",

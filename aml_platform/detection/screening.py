@@ -1,8 +1,9 @@
 """Name screening: the one step of detection that reads names (D-122).
 
-It compares the names of customers (a person's name, or the name of a customer's company) with the
-names on the made-up restricted-party list and saves only record ids, a closeness score and the kind
-of match into `screening_match`. No name is ever saved or returned, and no other module of detection
+It compares the names of people, of companies and of the companies that outside parties stand for with
+the names on the made-up restricted-party list and saves only record ids, a closeness score and the
+kind of match into `screening_match`. A match then reaches a customer three ways: the customer's own
+name, a listed owner of the customer's company, and payments to or from a listed outside company. No name is ever saved or returned, and no other module of detection
 may read one: a test enforces both. It works only against the list in the data; it says nothing
 about any real sanctions list.
 
@@ -12,7 +13,7 @@ endings removed), also tried with the words put in order, so "Smith John" meets 
 
 import unicodedata
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 from aml_platform.bronze import audit
 from aml_platform.bronze import tables as bronze_tables
@@ -121,30 +122,34 @@ def tables_of(places: Places) -> dict[str, str]:
         "pii": f"{places.catalog}.{restricted}.customer_pii",
         "customer": f"{places.catalog}.{places.silver}.customer",
         "business": f"{places.catalog}.{places.silver}.business",
+        "counterparty": f"{places.catalog}.{places.silver}.counterparty",
+        "ownership": f"{places.catalog}.{places.silver}.business_ownership",
+        "payment": f"{places.catalog}.{places.silver}.payment_transaction",
         "list": f"{places.catalog}.{places.silver}.watchlist_entry",
     }
 
 
 def read_names(run_sql, places: Places) -> tuple[dict[str, str], dict[str, str]]:
-    """Output: (customer id -> cleaned name, list entry id -> cleaned listed name). A person is
-    matched by their own name; a company customer by the company's name.
+    """Output: ("TYPE|id" -> cleaned name, list entry id -> cleaned listed name). TYPE is CUSTOMER (a
+    person, by their own name), BUSINESS (a company) or COUNTERPARTY (an outside party that is a company,
+    by its company's name).
     """
     at = tables_of(places)
-    people = {r["customer_id"]: clean(r["full_name"]) for r in run_sql(f"SELECT `customer_id`, `full_name` FROM {at['pii']}")}
-    companies = {
-        r["customer_id"]: clean(r["legal_name"])
-        for r in run_sql(
-            f"SELECT c.`customer_id`, b.`legal_name` FROM {at['customer']} c JOIN {at['business']} b "
-            "ON b.`business_id` = c.`business_id` WHERE c.`customer_type` = 'BUSINESS'"
-        )
-    }
+    names = {}
+    for r in run_sql(f"SELECT `customer_id`, `full_name` FROM {at['pii']}"):
+        names[f"CUSTOMER|{r['customer_id']}"] = clean(r["full_name"])
+    for r in run_sql(f"SELECT `business_id`, `legal_name` FROM {at['business']}"):
+        names[f"BUSINESS|{r['business_id']}"] = clean(r["legal_name"])
+    for r in run_sql(
+        f"SELECT x.`counterparty_id`, b.`legal_name` FROM {at['counterparty']} x JOIN {at['business']} b "
+        "ON b.`business_id` = x.`business_id`"
+    ):
+        names[f"COUNTERPARTY|{r['counterparty_id']}"] = clean(r["legal_name"])
     entries = {
         r["watchlist_entry_id"]: clean(r["listed_name"])
         for r in run_sql(f"SELECT `watchlist_entry_id`, `listed_name` FROM {at['list']} WHERE `listed_name` IS NOT NULL")
     }
-    kinds = {r["customer_id"]: r["customer_type"] for r in run_sql(f"SELECT `customer_id`, `customer_type` FROM {at['customer']}")}
-    names = {c: (companies.get(c) if kinds.get(c) == "BUSINESS" else people.get(c)) for c in kinds}
-    return {c: n for c, n in names.items() if n}, entries
+    return {k: n for k, n in names.items() if n}, entries
 
 
 def run(spark, run_sql, places: Places, now: str, say=lambda message: None) -> dict:
@@ -161,8 +166,8 @@ def run(spark, run_sql, places: Places, now: str, say=lambda message: None) -> d
         {
             "match_id": record.identifier("MAT", subject, entry),
             "watchlist_entry_id": entry,
-            "subject_type": "CUSTOMER",
-            "subject_id": subject,
+            "subject_type": subject.split("|")[0],
+            "subject_id": subject.split("|")[1],
             "match_score": round(score * 100, 2),
             "match_basis": kind,
             "run_id": run_id,
@@ -190,36 +195,117 @@ def has_run(run_sql, places: Places) -> bool:
     return bool(found and int(found[0]["n"]))
 
 
-def scores(run_sql, places: Places) -> dict[str, list[tuple[float, date | None, date | None, str]]]:
-    """Output: customer -> [(closeness 0 to 1, day the entry was listed, day it was taken off or None,
-    the entry's id)]. Reads only ids, scores and the entry's dates; never a name.
+def scores(run_sql, places: Places) -> dict[tuple[str, str], list[tuple[float, date | None, date | None, str]]]:
+    """Output: (subject type, subject id) -> [(closeness 0 to 1, day the entry was listed, day it was taken
+    off or None, the entry's id)]. Reads only ids, scores and the entry's dates; never a name.
     """
     at = tables_of(places)
     found: dict = defaultdict(list)
     for r in run_sql(
-        f"SELECT m.`subject_id`, m.`match_score`, e.`listed_date`, e.`delisted_date`, m.`watchlist_entry_id` FROM {places.table('screening_match')} m "
-        f"JOIN {at['list']} e ON e.`watchlist_entry_id` = m.`watchlist_entry_id`"
+        f"SELECT m.`subject_type`, m.`subject_id`, m.`match_score`, e.`listed_date`, e.`delisted_date`, m.`watchlist_entry_id` "
+        f"FROM {places.table('screening_match')} m JOIN {at['list']} e ON e.`watchlist_entry_id` = m.`watchlist_entry_id`"
     ):
         listed = date.fromisoformat(str(r["listed_date"])[:10]) if r["listed_date"] else None
         removed = date.fromisoformat(str(r["delisted_date"])[:10]) if r["delisted_date"] else None
-        found[r["subject_id"]].append((float(r["match_score"]) / 100, listed, removed, r["watchlist_entry_id"]))
+        found[(r["subject_type"], r["subject_id"])].append((float(r["match_score"]) / 100, listed, removed, r["watchlist_entry_id"]))
     return found
 
 
+def in_force(match: tuple, day: date) -> bool:
+    """Output: whether a match's list entry was on the list on a day."""
+    _, start, end, _ = match
+    return (start is None or start <= day) and (end is None or end > day)
+
+
 def score_on(listed: list, day: date) -> float:
-    """Input: one customer's matches and a day. Output: the closest match to an entry in force then."""
-    return max((s for s, start, end, _ in listed if (start is None or start <= day) and (end is None or end > day)), default=0.0)
+    """Input: matches and a day. Output: the closest match to an entry in force then."""
+    return max((m[0] for m in listed if in_force(m, day)), default=0.0)
 
 
 def entries_on(listed: list, day: date) -> list[str]:
-    """Input: one customer's matches and a day. Output: the ids of the list entries in force then that
-    the customer's name is close to.
-    """
-    return sorted({entry for s, start, end, entry in listed if s >= POSSIBLE_MATCH and (start is None or start <= day) and (end is None or end > day)})
+    """Input: matches and a day. Output: the ids of the list entries in force then that the name is close to."""
+    return sorted({m[3] for m in listed if m[0] >= POSSIBLE_MATCH and in_force(m, day)})
 
 
-def confirmed_customers(run_sql, places: Places) -> frozenset[str]:
-    """Output: the customers whose name is treated as the same as one still on the list: the only
-    customers whose payments the fast path blocks (D-124).
+class Links:
+    """What the matches mean for each customer: their own name, the owners of their company, and the
+    companies they pay or are paid by (D-136). Holds ids, scores and dates only.
     """
-    return frozenset(c for c, listed in scores(run_sql, places).items() if any(s >= CONFIRMED_MATCH and e is None for s, _, e, _ in listed))
+
+    def __init__(self, run_sql, places: Places, reference):
+        """Input: a SQL runner, the places and batch.Reference (who holds which account)."""
+        at = tables_of(places)
+        self.matches = scores(run_sql, places)
+        self.business_of = {
+            r["customer_id"]: r["business_id"]
+            for r in run_sql(f"SELECT `customer_id`, `business_id` FROM {at['customer']} WHERE `business_id` IS NOT NULL")
+        }
+        self.owners: dict = defaultdict(list)
+        for r in run_sql(f"SELECT `business_id`, `owner_customer_id`, `owner_business_id`, `valid_from`, `valid_to` FROM {at['ownership']}"):
+            kind, who = ("CUSTOMER", r["owner_customer_id"]) if r["owner_customer_id"] else ("BUSINESS", r["owner_business_id"])
+            first = date.fromisoformat(str(r["valid_from"])[:10]) if r["valid_from"] else None
+            last = date.fromisoformat(str(r["valid_to"])[:10]) if r["valid_to"] else None
+            self.owners[r["business_id"]].append(((kind, who), first, last))
+        self.exposure: dict = defaultdict(list)
+        listed = {i for (kind, i) in self.matches if kind == "COUNTERPARTY"}
+        if listed:
+            for r in run_sql(
+                "SELECT `event_date`, `amount_usd`, `originator_account_id`, `beneficiary_account_id`, "
+                f"`originator_counterparty_id`, `beneficiary_counterparty_id` FROM {at['payment']} "
+                "WHERE `transaction_status` <> 'REJECTED' AND (`originator_counterparty_id` IS NOT NULL "
+                "OR `beneficiary_counterparty_id` IS NOT NULL)"
+            ):
+                outside = r["originator_counterparty_id"] or r["beneficiary_counterparty_id"]
+                account = r["beneficiary_account_id"] if r["originator_counterparty_id"] else r["originator_account_id"]
+                if outside in listed and account:
+                    day = date.fromisoformat(str(r["event_date"])[:10])
+                    for owner in reference.owners(account, day):
+                        self.exposure[owner].append((day, float(r["amount_usd"]), outside))
+
+    def own(self, customer: str) -> list:
+        """Output: the matches of the customer's own name: a person's name or the company's."""
+        found = list(self.matches.get(("CUSTOMER", customer), []))
+        if customer in self.business_of:
+            found += self.matches.get(("BUSINESS", self.business_of[customer]), [])
+        return found
+
+    def owner_matches(self, customer: str, day: date) -> list:
+        """Output: the matches of the owners the customer's company had on a day."""
+        found = []
+        for key, first, last in self.owners.get(self.business_of.get(customer), []):
+            if (first is None or first <= day) and (last is None or last > day):
+                found += self.matches.get(key, [])
+        return found
+
+    def counterparty_matches(self, customer: str, day: date) -> tuple[list, float]:
+        """Output: (the matches of listed outside companies the customer dealt with in the 90 days to a
+        day, the dollars exchanged with them).
+        """
+        found, dollars = [], 0.0
+        for when, usd, outside in self.exposure.get(customer, []):
+            if day - timedelta(days=90) < when <= day and score_on(self.matches[("COUNTERPARTY", outside)], day) >= POSSIBLE_MATCH:
+                found += self.matches[("COUNTERPARTY", outside)]
+                dollars += usd
+        return found, dollars
+
+    def facts(self, customer: str, day: date) -> dict:
+        """Output: the screening facts of a customer on a day, for the rules."""
+        near, dollars = self.counterparty_matches(customer, day)
+        return {
+            "watchlist_match_score": score_on(self.own(customer), day),
+            "owner_watchlist_score": score_on(self.owner_matches(customer, day), day),
+            "listed_counterparty_score": score_on(near, day),
+            "listed_counterparty_usd_90d": dollars,
+        }
+
+    def entries(self, customer: str, day: date) -> list[str]:
+        """Output: the list entries behind a customer's screening facts on a day."""
+        near, _ = self.counterparty_matches(customer, day)
+        return sorted({*entries_on(self.own(customer), day), *entries_on(self.owner_matches(customer, day), day), *entries_on(near, day)})
+
+    def confirmed_customers(self) -> frozenset[str]:
+        """Output: the customers whose own name is treated as the same as one still on the list: the only
+        customers whose payments the fast path blocks (D-124).
+        """
+        people = {i for (kind, i) in self.matches if kind == "CUSTOMER"}
+        return frozenset(c for c in people | set(self.business_of) if any(m[0] >= CONFIRMED_MATCH and m[2] is None for m in self.own(c)))

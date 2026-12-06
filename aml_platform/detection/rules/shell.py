@@ -19,10 +19,12 @@ CUSTOMER = Rule(
     (
         Condition("business", "customer_type", "==", "BUSINESS", 0, "The customer is a company", JUDGED, "PROFILE"),
         Condition("money_moves_through", "rapid_out_share_30d", ">=", 0.5, 20, "Share of money out that left within 48 hours of money in", NOTE, "FLOW"),
+        # No identifiable operations or employees is the first red flag of the note. Required, it took
+        # the ordinary companies flagged from 90 to 59 and kept every laundering company (D-137).
+        Condition("few_staff", "business_employee_count", "<=", 3, 20, "Declared employees", NOTE, "SHAPE"),
     ),
     (
         Condition("young", "business_age_days", "<=", 365, 25, "Age of the company in days", NOTE, "NEWNESS"),
-        Condition("few_staff", "business_employee_count", "<=", 3, 20, "Declared employees", NOTE, "SHAPE"),
         Condition("shared_address", "same_address_businesses", ">=", 1, 15, "Other companies at its address", NOTE, "LINK"),
         Condition("owned_by_companies", "owner_businesses", ">=", 1, 10, "Companies that own part of it", NOTE, "LINK"),
         Condition("risky_owner", "high_risk_owner_businesses", ">=", 1, 20, "Owning companies registered in high-risk countries", NOTE, "GEOGRAPHY"),

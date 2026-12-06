@@ -1817,6 +1817,44 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off we accept: fewer false alarms cost recall again; a business that structures cash and a mule that pays three or more payees are not caught; E and F are spent for D3, so any further change needs new sealed datasets and the owner's approval for making them.
 - Who decided: the owner asked; Claude ran it.
 
+## D-135 - Gold gets the near-limit cash count over 30 and 7 days; existing tables keep everything
+- Date: 2026-12-06
+- Status: Accepted (the owner, point 3 and 4 of the approval of D3 and stage 6B)
+- Decision: Two window totals are added next to the 90-day one, with the same definition: `near_cash_count_30d` and `near_cash_count_7d` in `account_window` and `customer_window`, and `near_threshold_cash_count_30d` and `_7d` in `typology_indicator`. The reason (D-133): 90 days is too long to tell a burst of near-limit deposits from a shop's routine ones.
+- Compatible: no existing column, row or definition changes; the feature-set version stays F1 because no existing value changes. A new function `tables.add_missing_columns` adds missing columns to a table made by an earlier build (as nullable columns, with a note why) and leaves rows, columns and rules alone; a test shows a table losing nothing. The stand-in learned `ALTER TABLE ... ADD COLUMNS`. The second calculator (`reference.py`, `reference_b.py`) was taught the new counts, and a hand-worked test checks them on the practice rows.
+- Databricks: nothing was run. A new step `gold3` is described in `gold/__init__.py` (the same row counts; 440 described columns instead of 434) so that a later run has its pass marks; the recorded run `gold2` keeps its own numbers, and a test pins both. Running it needs the owner's separate approval.
+- Not done: the frozen structuring rules (D3) do not use the new counts: the owner froze D3. Using them is a new rule version and needs new sealed data.
+- Who decided: the owner.
+
+## D-136 - Stage 6B: rules for the other nine patterns, and name screening
+- Date: 2026-12-06
+- Status: Accepted as built (detector D4 = the frozen D3 rules plus the nine patterns)
+- Decision: Each pattern has its own rules, judged on the slow path from the customer's pattern values at each month end (`gold.typology_indicator`), with the same frame as stage 6A (conditions, points, kinds of evidence, corroboration): FUN-I1 funnel accounts, SHE-I1 shell companies, TRA-I1 trade-based, CAS-I1 cash-intensive businesses, CRY-I1 crypto cycling, REA-I1 real estate, LUX-I1 luxury assets, HAW-I1 hawala, and four sanctions rules (SAN-N1 own name, SAN-O1 an owner's name, SAN-C1 a company the customer pays or is paid by, SAN-I1 money to high-risk countries). Limits were written from the typology notes and the general descriptions, before any scoring of these patterns (first commit `eeef7b6`).
+- Name screening (D-122) is a separate step (`detection/screening.py`): it is the only code that reads names, it compares people, companies and outside companies with the made-up list (Jaro-Winkler on cleaned names, also with the words put in order), and saves ids, a score and a kind (`screening_match`). No name is saved; two tests enforce both. A match reaches a customer by their own name, by an owner of their company, or by money to and from a listed outside company. Only a confirmed match of a customer's own name, still on the list, makes the fast path BLOCK; nothing else is blocked.
+- The fast path does not judge the nine patterns: they need month-end values that the payment-by-payment memory does not keep. Their findings feed the slow path only (Not built: handing risky customers to the fast path).
+- Evidence: payment-based patterns cite their payments; sanctions findings cite the list entries (evidence type WATCHLIST); trade and crypto cite none because the facts are the evidence (invoices and wallet events are not yet linked).
+- Options considered: judging them on daily facts like stage 6A - not possible without a large Gold change; one rule per pattern - rejected for sanctions, where the signs are different (name, owner, outside company, money).
+- Honest limits: month-end snapshots are 30 days apart, so a pattern that collects in one month and sends in the next (the funnel story in dataset B) is seen in neither; the data holds only the made-up list; the other patterns' innocent look-alikes (clubs, start-ups, wealthy buyers, remittance users) look the same in these facts.
+- Who decided: the owner approved the stage; Claude designed it.
+
+## D-137 - Refining the nine patterns on the development datasets only
+- Date: 2026-12-06
+- Status: Accepted; the rules are frozen and committed before any sealed scoring
+- Method: the same as D-133, with the diagnosis program of D-133 extended to all patterns (it still refuses every dataset except A and B): which signs made each rule fire, who was flagged, the values by kind of customer, what each story is made of (counts by kind of part), and how far each rule got on each story's days. Sealed datasets: C and D were scored once for the three old patterns under D2 but never examined for the nine new ones, so they are unseen for these rules; E and F stay preserved as completed benchmarks and are not used.
+- What the first version (`eeef7b6`) did on A and B: many ordinary customers flagged by every rule (for example 69 funnel, 90 shell, 195 name matches), and recall missing where the rule asked for the wrong thing.
+- Changes, each tried on A and B before being kept (ordinary customers flagged; laundering customers or stories found):
+  1. Funnel: at most 2 payees required (a funnel gathers money into one or two places): ordinary 69 to 9 at any level, both laundering customers kept (2 of 6 stories, as before; dataset B's funnel story collects in one month and sends in the next, so no single month end shows both).
+  2. Hawala: money-service flow 6,000 instead of 3,000 (ordinary users sit at 3,000 to 4,000; the laundering ones at 7,000 to 25,000): ordinary 128 to 24, stories 6 of 6 kept. 10,000 lost a story on B and was rejected.
+  3. Trade: a price at least 1.5 times the usual is required (ordinary companies went up to 1.35 times); ordinary 20 to 0, stories 6 of 6 to 4 of 6. No independent kind of evidence exists for prices, so the guard of D-131 is off for this rule.
+  4. Cash-intensive: cash 2.5 times what the company declared instead of 3: stories 2 of 6 to 4 of 6 (more ordinary customers too, 18 to 28).
+  5. Crypto: the money must be bought and then sent on to other wallets (the laundering customers bought and sent on almost the same dollars). The version that asked for crypto sold found none; this one found 5 of 6 stories.
+  6. Shell companies: few staff required: ordinary 90 to 59, laundering customers all kept.
+  7. Real estate and luxury: signs that back up a purchase were re-weighted; "several payers" and "money out within 1.5 times money in" count for little because ordinary buyers show them too; for luxury they are left out (they let 152 and 126 ordinary customers through). A young account was dropped (as common among ordinary buyers). Luxury needs assets 1.5 times three months' expected volume (was 3).
+  8. Sanctions: a close name means 0.95 for a customer's own or an owner's name and 0.92 for an outside company (0.88 let 195 ordinary customers through on common names); money to high-risk countries 25,000 (ordinary customers send about 15,000). Screening of owners and outside companies was added because the stories hold listed owners and outside companies, not listed customers (counts by kind of part showed it).
+- Options rejected: leaving 0.88 as the name limit (noise); judging only HIGH findings (hides the rest); raising limits for all patterns the same way.
+- Honest limits: each choice came from 3 stories per pattern per dataset and a few dozen ordinary customers, one value picked among two or three tried; the dev datasets are no longer clean tests; shell, real estate, luxury, cash-intensive and sanctions still flag many ordinary customers; trade look-alikes are not told apart; no rule was changed after any sealed score.
+- Who decided: Claude within the owner's approval of stage 6B.
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals

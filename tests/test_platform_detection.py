@@ -483,7 +483,9 @@ LIST = (  # (entry, listed name, type, listed on, taken off)
     ("W1", "SMITH, JOHN", "PERSON", "2020-01-01", None),  # the same name in another order
     ("W2", "Ahmad Khann", "PERSON", "2020-01-01", None),  # a close spelling
     ("W3", "Practice BZ1 Ltd.", "ORGANIZATION", "2026-05-15", None),  # listed in the middle of the month
-    ("W4", "Maria Lopez", "PERSON", "2019-01-01", "2020-06-01"),  # taken off the list long ago
+    ("W4", "Maria Lopez", "PERSON", "2026-05-10", None),  # C1, who also owns the company BZ1 of customer CB1
+    ("W5", "Practice BZ2 Inc", "ORGANIZATION", "2020-01-01", None),  # the outside company CP2, which pays C2
+    ("W6", "Ahmed Khan", "PERSON", "2018-01-01", "2019-01-01"),  # the same as C3, but taken off long ago
 )
 
 
@@ -664,8 +666,9 @@ def test_the_local_run_writes_what_scoring_needs_and_never_overwrites(built, tmp
     assert saved["findings"] and all(f["transaction_ids"] for f in saved["findings"] if f["detector_id"] == "STR-A1")
     people = json.loads((tmp_path / "out" / "for_scoring.json").read_text(encoding="utf-8"))
     assert "C3" in people["customers"] and people["owners"]["A8"] == ["C3"]
-    # the planted money mule (C2) and structuring (C3) reach a combined HIGH; a customer with no finding does not
-    assert {"C2", "C3"} <= set(people["high_customers"]) and "C1" not in people["high_customers"]
+    # the planted money mule (C2) and structuring (C3) reach a combined HIGH, and so does C1, whose name is
+    # the same as a listed one; the company CB1, listed on 15 May, does too
+    assert {"C1", "C2", "C3"} <= set(people["high_customers"])
     assert json.loads((tmp_path / "out" / "fast_decisions.json").read_text(encoding="utf-8"))["judged"]
     with pytest.raises(RuntimeError, match="already exists"):
         local.run(built[0], tmp_path / "out", places=PLACES)
@@ -1035,7 +1038,8 @@ def ifacts(**given):
         {"customer_type": "INDIVIDUAL", "business_age_days": None, "business_employee_count": None,
          "cash_vs_business_expected_ratio": None, "max_price_to_reference_ratio_90d": None,
          "shipped_to_invoiced_ratio_90d": None, "out_in_ratio_30d": None, "rapid_out_share_30d": None,
-         "newest_account_age_days": 900, "watchlist_match_score": 0.0}
+         "newest_account_age_days": 900, "watchlist_match_score": 0.0, "owner_watchlist_score": 0.0,
+         "listed_counterparty_score": 0.0, "listed_counterparty_usd_90d": 0}
     )
     return derive_indicator({**plain, **given})
 
@@ -1084,6 +1088,19 @@ def test_a_funnel_account_gets_cash_from_several_regions_and_passes_it_on_fast()
     assert sum(p for _, _, p in found.reasons) == found.score
 
 
+def test_a_funnel_pays_few_payees_and_a_company_with_many_staff_is_not_a_shell():
+    from aml_platform.detection.rules import funnel, shell
+
+    everything = {"cash_regions_30d": 5, "rapid_out_share_30d": 1.0, "senders_30d": 9, "cash_in_usd_30d": 40_000,
+                  "cash_places_30d": 5, "cash_conductors_30d": 6}
+    assert run_rule(funnel.CUSTOMER, **everything, recipients_30d=3) is None  # paying many people is spending (D-137)
+    assert run_rule(funnel.CUSTOMER, **everything, recipients_30d=2).score == 100  # cut at 100
+    base = {"customer_type": "BUSINESS", "rapid_out_share_30d": 0.9, "business_age_days": 100, "same_address_businesses": 1}
+    assert run_rule(shell.CUSTOMER, **base, business_employee_count=4) is None  # real staff
+    assert run_rule(shell.CUSTOMER, **base) is None  # staff not declared is not "few staff"
+    assert run_rule(shell.CUSTOMER, **base, business_employee_count=3) is not None
+
+
 def test_a_shell_company_is_a_new_company_with_few_staff_passing_money_on():
     from aml_platform.detection.rules import shell
 
@@ -1095,38 +1112,46 @@ def test_a_shell_company_is_a_new_company_with_few_staff_passing_money_on():
     assert run_rule(shell.CUSTOMER, **base, business_age_days=366) is None  # a year is not new
 
 
-def test_a_trade_finding_needs_an_odd_invoice_and_two_of_them_reach_high():
+def test_a_trade_finding_needs_a_price_far_out_of_line_and_two_more_signs_reach_high():
     from aml_platform.detection.rules import trade
 
     business = {"customer_type": "BUSINESS", "invoices_90d": 4}
     assert run_rule(trade.CUSTOMER, **business) is None
-    assert run_rule(trade.CUSTOMER, customer_type="BUSINESS", invoices_priced_above_range_90d=1) is None  # no invoices counted
-    assert run_rule(trade.CUSTOMER, **business, shipped_to_invoiced_ratio_90d=0.5) is None  # part shipment alone is ordinary
-    one = run_rule(trade.CUSTOMER, **business, invoices_priced_above_range_90d=1)
-    two = run_rule(trade.CUSTOMER, **business, invoices_priced_above_range_90d=1, invoices_overpaid_90d=1)
-    assert one.score == 30 and two.score == 60
-    assert run_rule(trade.CUSTOMER, **business, invoices_priced_above_range_90d=1, invoices_overpaid_90d=1, max_price_to_reference_ratio_90d=2.0).score == 75
+    # priced "above the normal range" but only slightly (ordinary companies were up to 1.35 times), or part shipped
+    assert run_rule(trade.CUSTOMER, **business, invoices_priced_above_range_90d=1, max_price_to_reference_ratio_90d=1.49) is None
+    assert run_rule(trade.CUSTOMER, **business, shipped_to_invoiced_ratio_90d=0.5) is None
+    assert run_rule(trade.CUSTOMER, customer_type="BUSINESS", max_price_to_reference_ratio_90d=2.0) is None  # no invoices counted
+    one = run_rule(trade.CUSTOMER, **business, max_price_to_reference_ratio_90d=1.5)
+    assert one.score == 35 and not one.capped  # a finding by itself: the data has no second kind of evidence for prices
+    two = run_rule(trade.CUSTOMER, **business, max_price_to_reference_ratio_90d=1.5, invoices_priced_above_range_90d=1)
+    assert two.score == 65
+    assert run_rule(trade.CUSTOMER, **business, max_price_to_reference_ratio_90d=1.5, invoices_priced_above_range_90d=1, shipped_to_invoiced_ratio_90d=0.5).score == 90
 
 
 def test_a_cash_business_is_judged_by_its_cash_against_what_it_declared():
     from aml_platform.detection.rules import cash_business
 
-    base = {"customer_type": "BUSINESS", "cash_vs_business_expected_ratio": 3.0}
+    base = {"customer_type": "BUSINESS", "cash_vs_business_expected_ratio": 2.5}
     assert run_rule(cash_business.CUSTOMER, **base) is None
-    assert run_rule(cash_business.CUSTOMER, **{**base, "cash_vs_business_expected_ratio": 2.99}, rapid_out_share_30d=1.0) is None
+    assert run_rule(cash_business.CUSTOMER, **{**base, "cash_vs_business_expected_ratio": 2.49}, rapid_out_share_30d=1.0) is None
     assert run_rule(cash_business.CUSTOMER, **{**base, "customer_type": "INDIVIDUAL"}, rapid_out_share_30d=1.0) is None
     found = run_rule(cash_business.CUSTOMER, **base, rapid_out_share_30d=0.6, near_threshold_cash_count_30d=2, cash_share_30d=0.9)
     assert found.score == 35 + 20 + 15 + 10
 
 
-def test_crypto_cycling_needs_crypto_both_bought_and_sold():
+def test_crypto_cycling_needs_crypto_bought_and_then_sent_on():
     from aml_platform.detection.rules import crypto
 
-    assert derive_indicator({"crypto_bought_usd_90d": 9_000, "crypto_sold_usd_90d": 4_000})["crypto_two_way_usd_90d"] == 4_000
-    assert "crypto_two_way_usd_90d" not in derive_indicator({"crypto_bought_usd_90d": 9_000})
-    assert run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=50_000, crypto_swaps_90d=5) is None  # buying only is not cycling
-    found = run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=5_000, crypto_sold_usd_90d=4_000, crypto_swaps_90d=2, crypto_to_mixing_usd_90d=100)
-    assert found.score == 30 + 20 + 40
+    assert derive_indicator({"crypto_bought_usd_90d": 9_000, "crypto_sent_out_usd_90d": 4_000})["crypto_pass_usd_90d"] == 4_000
+    assert "crypto_pass_usd_90d" not in derive_indicator({"crypto_bought_usd_90d": 9_000})
+    assert run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=50_000, crypto_swaps_90d=5) is None  # nothing sent on
+    assert run_rule(crypto.CUSTOMER, crypto_sent_out_usd_90d=50_000, crypto_swaps_90d=5) is None  # nothing bought here
+    assert run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=9_999, crypto_sent_out_usd_90d=9_999, crypto_to_mixing_usd_90d=1) is None
+    assert run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=26_000, crypto_sent_out_usd_90d=26_000) is None  # one kind of evidence
+    found = run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=26_000, crypto_sent_out_usd_90d=26_000, cross_border_out_usd_30d=26_000, rapid_out_share_30d=0.9)
+    assert found.score == 30 + 20 + 10
+    mixing = run_rule(crypto.CUSTOMER, crypto_bought_usd_90d=26_000, crypto_sent_out_usd_90d=26_000, crypto_swaps_90d=2, crypto_to_mixing_usd_90d=100)
+    assert mixing.score == 30 + 20 + 40
 
 
 def test_property_and_luxury_payments_must_be_large_and_beyond_what_is_expected():
@@ -1137,30 +1162,42 @@ def test_property_and_luxury_payments_must_be_large_and_beyond_what_is_expected(
     assert run_rule(assets.REAL_ESTATE, **{**house, "asset_out_vs_expected_ratio": 2.9}, cash_in_usd_30d=9_000) is None
     assert run_rule(assets.REAL_ESTATE, **{**house, "real_estate_out_usd_90d": 49_999}, cash_in_usd_30d=9_000) is None
     assert run_rule(assets.REAL_ESTATE, **house, cash_in_usd_30d=5_000).score == 30 + 20 + 15
-    car = {"luxury_out_usd_90d": 15_000, "asset_out_vs_expected_ratio": 3.0}
-    assert run_rule(assets.LUXURY, **car, newest_account_age_days=90).score == 30 + 20 + 15
-    assert run_rule(assets.LUXURY, **{**car, "luxury_out_usd_90d": 14_999}, newest_account_age_days=90) is None
+    pooled = run_rule(assets.REAL_ESTATE, **house, senders_30d=3, out_in_ratio_30d=1.0)  # several payers, a balanced month
+    assert pooled.score == 30 + 20 + 10 + 5 and not pooled.capped  # worth little: both are common among ordinary buyers
+    car = {"luxury_out_usd_90d": 15_000, "asset_out_vs_expected_ratio": 1.5}
+    assert run_rule(assets.LUXURY, **car) is None
+    assert run_rule(assets.LUXURY, **car, senders_30d=5, out_in_ratio_30d=1.0) is None  # not counted for luxury
+    assert run_rule(assets.LUXURY, **car, cash_in_usd_30d=5_000).score == 30 + 20 + 15
+    assert run_rule(assets.LUXURY, **car, high_risk_out_usd_30d=4_999) is None
+    assert run_rule(assets.LUXURY, **{**car, "luxury_out_usd_90d": 14_999}, cash_in_usd_30d=5_000) is None
+    assert run_rule(assets.LUXURY, **{**car, "asset_out_vs_expected_ratio": 1.49}, cash_in_usd_30d=5_000) is None
 
 
 def test_hawala_needs_money_service_payments_and_a_second_kind_of_sign():
     from aml_platform.detection.rules import hawala
 
     assert derive_indicator({"money_service_in_usd_30d": 1_000, "money_service_out_usd_30d": 2_000})["money_service_flow_usd_30d"] == 3_000
-    only = {"money_service_out_usd_30d": 3_000}
+    only = {"money_service_out_usd_30d": 6_000}
     assert run_rule(hawala.CUSTOMER, **only) is None and run_rule(hawala.CUSTOMER, **only, rapid_out_share_30d=1.0) is None
-    found = run_rule(hawala.CUSTOMER, money_service_in_usd_30d=1_500, money_service_out_usd_30d=1_500, senders_30d=5, cross_border_out_usd_30d=6_000)
+    assert run_rule(hawala.CUSTOMER, money_service_out_usd_30d=5_999, senders_30d=9, cross_border_out_usd_30d=9_000) is None
+    found = run_rule(hawala.CUSTOMER, money_service_in_usd_30d=3_000, money_service_out_usd_30d=3_000, senders_30d=5, cross_border_out_usd_30d=6_000)
     assert found.score == 30 + 15 + 20
 
 
 def test_a_close_name_alone_is_a_finding_and_the_same_name_is_high():
     from aml_platform.detection.rules import sanctions
 
-    assert run_rule(sanctions.NAME, watchlist_match_score=0.87) is None
-    close = run_rule(sanctions.NAME, watchlist_match_score=0.9)
+    assert run_rule(sanctions.NAME, watchlist_match_score=0.94) is None  # a common name that only looks like a listed one
+    close = run_rule(sanctions.NAME, watchlist_match_score=0.95)
     same = run_rule(sanctions.NAME, watchlist_match_score=0.97)
     assert close.score == 60 and same.score == 90 and not same.capped  # a confirmed match needs nothing else
-    money = {"high_risk_out_usd_30d": 10_000}
+    money = {"high_risk_out_usd_30d": 25_000}
+    assert run_rule(sanctions.MONEY, high_risk_out_usd_30d=24_999, high_risk_owner_businesses=1) is None
     assert run_rule(sanctions.MONEY, **money) is None and run_rule(sanctions.MONEY, **money, high_risk_owner_businesses=1).score == 55
+    assert run_rule(sanctions.OWNER, owner_watchlist_score=0.94) is None and run_rule(sanctions.OWNER, owner_watchlist_score=0.95).score == 50
+    assert run_rule(sanctions.COUNTERPARTY, listed_counterparty_score=0.92) is None  # no payments yet
+    paid = run_rule(sanctions.COUNTERPARTY, listed_counterparty_score=0.92, listed_counterparty_usd_90d=1_000)
+    assert paid.score == 60 and run_rule(sanctions.COUNTERPARTY, listed_counterparty_score=0.91, listed_counterparty_usd_90d=1_000) is None
     unscreened = ifacts()
     del unscreened["watchlist_match_score"]
     with pytest.raises(MissingFact):  # without screening, "no match" is not known (D-006)
@@ -1194,26 +1231,44 @@ def test_names_are_cleaned_and_compared_the_way_the_note_says():
 def test_screening_saves_ids_and_scores_never_a_name_and_runs_once(session):
     spark, run_sql, _ = session
     first = screening.run(spark, run_sql, PLACES, NOW)
-    assert first["saved"] == first["matches"] >= 4 and screening.has_run(run_sql, PLACES)
+    assert first["saved"] == first["matches"] >= 6 and screening.has_run(run_sql, PLACES)
     assert screening.run(spark, run_sql, PLACES, NOW)["saved"] == 0  # the same pairs are not saved again
     rows = run_sql(f"SELECT * FROM {PLACES.table('screening_match')}")
-    assert {r["subject_type"] for r in rows} == {"CUSTOMER"}
+    assert {r["subject_type"] for r in rows} == {"CUSTOMER", "BUSINESS", "COUNTERPARTY"}
     seen = " ".join(str(v) for r in rows for v in r.values()).upper()
     assert not any(name.upper() in seen for name in (*NAMES.values(), "SMITH", "KHAN", "PRACTICE", "LOPEZ"))
-    by = {(r["subject_id"], r["watchlist_entry_id"]): (float(r["match_score"]), r["match_basis"]) for r in rows}
-    assert by[("C2", "W1")] == (99.0, "REORDERED") and by[("CB1", "W3")] == (100.0, "EXACT")
-    assert ("C3", "W2") in by and by[("C3", "W2")][0] < 97  # close, not the same
-    listed = screening.scores(run_sql, PLACES)
-    assert screening.score_on(listed["CB1"], date(2026, 5, 14)) == 0.0 and screening.score_on(listed["CB1"], date(2026, 5, 15)) == 1.0
-    assert screening.score_on(listed["C1"], date(2026, 5, 20)) == 0.0  # taken off the list years ago
-    assert screening.entries_on(listed["C2"], date(2026, 5, 31)) == ["W1"]
-    assert screening.confirmed_customers(run_sql, PLACES) == frozenset({"C2", "CB1"})
+    by = {(r["subject_type"], r["subject_id"], r["watchlist_entry_id"]): (float(r["match_score"]), r["match_basis"]) for r in rows}
+    assert by[("CUSTOMER", "C2", "W1")] == (99.0, "REORDERED") and by[("BUSINESS", "BZ1", "W3")] == (100.0, "EXACT")
+    assert by[("COUNTERPARTY", "CP2", "W5")] == (100.0, "EXACT") and ("CUSTOMER", "C3", "W2") in by
+    assert by[("CUSTOMER", "C3", "W2")][0] < 97  # close, not the same
+
+
+def test_a_match_reaches_a_customer_by_their_own_name_their_owner_or_a_company_they_deal_with(session):
+    spark, run_sql, _ = session
+    screening.run(spark, run_sql, PLACES, NOW)
+    links = screening.Links(run_sql, PLACES, batch.Reference(run_sql, PLACES))
+    month_end, early = date(2026, 5, 31), date(2026, 5, 9)
+    assert links.facts("C2", month_end)["watchlist_match_score"] == 0.99
+    before = links.facts("CB1", early)  # the company "BZ1" is only close to the listed "BZ2": not the same
+    assert before["watchlist_match_score"] == before["owner_watchlist_score"] == 0.9667 and before["listed_counterparty_usd_90d"] == 0
+    late = links.facts("CB1", month_end)  # its company was listed on 15 May, and its owner C1 on 10 May
+    assert late["watchlist_match_score"] == 1.0 and late["owner_watchlist_score"] == 1.0
+    assert links.facts("CB1", date(2026, 5, 12))["watchlist_match_score"] == 0.9667  # its own entry is not listed yet
+    assert links.facts("CB1", date(2026, 5, 12))["owner_watchlist_score"] == 1.0
+    assert links.facts("C3", month_end)["watchlist_match_score"] < 0.97  # the exact entry was taken off in 2019
+    paid = links.facts("C2", month_end)  # CP2 paid 1,500 into C2's account A7 on 27 May
+    assert paid["listed_counterparty_score"] == 1.0 and paid["listed_counterparty_usd_90d"] == 1_500
+    assert links.facts("C2", date(2026, 5, 26))["listed_counterparty_usd_90d"] == 0  # not yet paid
+    assert links.facts("C2", date(2026, 9, 1))["listed_counterparty_usd_90d"] == 0  # more than 90 days ago
+    assert links.entries("C2", month_end) == ["W1", "W3", "W5"]  # "BZ2" is also close to the entry for "BZ1"
+    assert links.entries("C1", month_end) == ["W4"]
+    assert links.confirmed_customers() == frozenset({"C1", "C2", "CB1"})
 
 
 def test_a_confirmed_name_blocks_the_payments_of_that_customer_on_the_fast_path(session):
     spark, run_sql, number = session
     screening.run(spark, run_sql, PLACES, NOW)
-    blocked = screening.confirmed_customers(run_sql, PLACES)
+    blocked = screening.Links(run_sql, PLACES, batch.Reference(run_sql, PLACES)).confirmed_customers()
     stopped = replay.replay(run_sql, PLACES, number, blocked)["stopped"]
     assert any(v == BLOCK for v in stopped.values())  # payments of C2's accounts
     assert replay.replay(run_sql, PLACES, number)["verdicts"].get(BLOCK) is None  # nothing is blocked without a list
@@ -1237,8 +1292,10 @@ def test_the_pattern_rules_read_the_month_end_values_and_say_when_screening_has_
     screened, not_judged = batch.detect(run_sql, PLACES, number, reference)
     assert "SAN-N1" not in not_judged
     names = [f for f in screened if f.rule_id == "SAN-N1"]
-    assert {f.customer_id for f in names} == {"C2", "CB1"} or {"C2", "CB1"} <= {f.customer_id for f in names}
+    assert {"C2", "CB1", "C1"} <= {f.customer_id for f in names}
     assert all(f.score >= 60 and f.subject_type == "CUSTOMER" and f.account_id is None for f in names)
+    assert {f.customer_id for f in screened if f.rule_id == "SAN-O1"} == {"CB1"}  # the owner C1 is listed
+    assert "C2" in {f.customer_id for f in screened if f.rule_id == "SAN-C1"}  # a listed company paid C2
 
 
 def test_a_sanctions_finding_cites_the_list_entries_and_the_run_records_everything(session):
@@ -1250,5 +1307,5 @@ def test_a_sanctions_finding_cites_the_list_entries_and_the_run_records_everythi
         f"SELECT e.`evidence_id`, r.`subject_id` FROM {PLACES.table('typology_evidence')} e JOIN {PLACES.table('typology_result')} r "
         "ON r.`result_id` = e.`result_id` WHERE e.`evidence_type` = 'WATCHLIST'"
     )
-    assert {(r["subject_id"], r["evidence_id"]) for r in cited} >= {("C2", "W1")}
+    assert {(r["subject_id"], r["evidence_id"]) for r in cited} >= {("C2", "W1"), ("C2", "W5"), ("CB1", "W4")}
     assert bronze_audit.verify(run_sql, PLACES, STREAM)[1] == 0
