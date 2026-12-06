@@ -505,7 +505,7 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 | Step | Where | What and why |
 |---|---|---|
-| Rules | `rules/structuring.py`, `rules/layering.py`, `rules/money_mule.py` | One declaration each; every condition says where its limit comes from (D-126) |
+| Rules | `rules/structuring.py`, `rules/layering.py`, `rules/money_mule.py` | One declaration each; every condition says where its limit comes from (D-126) and what kind of evidence it is; since detector D2 (D-130, D-131) layering and money mule need a second kind of evidence before any finding, a person's 10,000 and a business's 100,000 are the "material" sums, and a money mule is a person's account |
 | Facts | `batch.account_days`, `batch.customer_days` | Gold's row for a day, so nothing later is used |
 | Judge | `batch.judge`, `rules.evaluate` | A missing fact means "could not judge" and is counted, never "clear" (D-006) |
 | Findings | `findings.episodes`, `findings.finding` | Days up to 30 apart are one finding; it keeps the day it was first seen |
@@ -514,7 +514,7 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 | Save | `batch.run`, `record.append` | Same code on the same Gold build adds nothing; a half-finished run is completed without doubles (D-127) |
 | Fast decision | `Engine.decide` | BLOCK only a confirmed watch-list match; HOLD a payment that is evidence of a HIGH rule, or when facts are missing; else ALLOW (D-124, D-128) |
 | Replay | `replay.replay` | Feeds recorded payments in the order the bank recorded them, times each decision |
-| Score | `evaluation/program.py`, `evaluation/metrics.py` | Refuses unless the deciding code is committed, pushed and is the code that made the findings; prints totals only (D-123) |
+| Score | `evaluation/program.py`, `evaluation/metrics.py` | Refuses unless the deciding code is committed, pushed and is the code that made the findings; prints totals only (D-123); shows any finding, findings at HIGH only, and customers whose combined risk score is HIGH |
 
 | Problem | What happens |
 |---|---|
@@ -526,6 +526,8 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 | Someone changes a limit after seeing scores | The version changes; scoring needs a new commit and push, so history shows it |
 
 **Run on the 6,000-customer data (this computer):** 1,504 findings on 957 customers; 119,383 payment decisions, 1,015 held, middle time 0.31 ms, slowest 412 ms (Python's memory clean-up); 2,007,688 facts compared between the two paths, none different. Scores against the answer key: all 9 planted laundering stories were seen, but 989 customers were false alarms (precision 0.019, recall 0.905); 25 of 72 laundering payments were held, and 0.8% of other payments (see the plan).
+
+**Detector D2 (2026-12-06), label-free effect on the first dataset:** customers with any finding 957 (16.0%) to 139 (2.3%), at HIGH 219 (3.6%) to 65 (1.1%), payments held 1,015 to 232; 2,243,126 facts compared with Gold, 0 different. Scores of D2 against the answer key: Not measured yet.
 
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 

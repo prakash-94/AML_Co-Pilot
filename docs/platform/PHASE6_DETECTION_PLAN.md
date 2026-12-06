@@ -154,3 +154,16 @@ Fast path, payments stopped before going: **25 of 72** payments of laundering st
 
 **What this means, plainly:** every planted story was seen, but the rules also flag about 1 in 6 customers (989 false alarms against 21 laundering customers), mostly by the money mule rule (910). A bank could not work that many. Structuring and layering also flag many of the innocent look-alikes, which are built to look like the pattern. These scores are on made-up data written by the same author as the rules, with the clues named under "Known limits", so they say nothing about a real bank. No limit was changed after the scores were seen.
 
+## Refinement round after the first scoring (detector D2, started 2026-12-06)
+The owner asked to cut the false alarms, score the rules better, and check on new data before 6B (D-130, D-131). Two answers were chosen: three new made-up datasets of 6,000 customers each (different seeds; one to iterate on, two sealed), and the three patterns first, all 12 after 6B.
+
+| Point asked | What was done |
+|---|---|
+| 1. Fewer false alarms | Money mule: a person's account only, share measured on the money in, payees counted, a young, woken or device-sharing account needed. Layering: material sum 10,000 for a person and 100,000 for a business, share measured on the money in, a loop or another country needed. Structuring: share on the money in |
+| 2. Better scoring | Every condition names its kind of evidence; corroboration from another kind is needed (D-131). Reports now include findings at HIGH only and the customers whose combined risk score is HIGH. Relations between flagged accounts need stage 6C |
+| 3. Unseen data | Datasets B, C, D (seeds 31000001, 32000001, 33000001). C and D stay sealed until the rules are frozen and pushed. All 12 patterns: after 6B |
+
+**Label-free result on the first dataset** (no answer key used): customers with any finding 957 (16.0%) to 139 (2.3%); at HIGH 219 (3.6%) to 65 (1.1%); payments held by the fast path 1,015 to 232; the fast path still equals Gold on 2,243,126 compared facts.
+
+**Scores of D2 against the answer key:** Not measured yet.
+

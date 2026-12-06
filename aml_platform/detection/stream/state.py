@@ -324,7 +324,13 @@ class Book:
             "dormant_returns_30d": len(
                 {s.payment.day for s in month if (q := self.quiet_before(s, day)) is not None and q >= DORMANT_DAYS}
             ),
+            "recipients_30d": len({s.party for s in outs if s.payment.kind not in CASH and s.party}),
         }
+        by_party: dict[str, int] = defaultdict(int)
+        for s in outs:
+            if s.party:
+                by_party[s.party] += s.payment.cents
+        facts["top_party_out_usd_30d"] = max(by_party.values()) / 100 if by_party else None
         if work[0] <= WORK_LIMIT:
             facts["circles_2step_30d"] = sum(two for two, _ in loops)
             facts["circles_3step_30d"] = sum(three for _, three in loops)
@@ -333,6 +339,8 @@ class Book:
         customer = self.reference.primary(account, day)
         if customer:
             facts["shared_device_customers_30d"] = self.shared_device_customers(customer, day)
+        if customer in self.reference.kind:
+            facts["customer_type"] = self.reference.kind[customer]
         return derive(facts)
 
     def customer_facts(self, customer: str, day: date) -> dict:

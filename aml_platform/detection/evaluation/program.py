@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from aml_platform.detection import batch
+from aml_platform.detection import HIGH, batch
 from aml_platform.detection.evaluation import metrics
 from aml_platform.detection.rules import ALL_RULES
 
@@ -81,25 +81,49 @@ def evaluate(run: Path, data: Path, run_git=git) -> dict:
         "findings": len(saved["findings"]),
         "customers": len(scoring["customers"]),
         "scores": metrics.report(truth, saved["findings"], set(scoring["customers"]), scoring["owners"], typologies),
+        "scores_high_only": metrics.report(
+            truth, metrics.only_high(saved["findings"], HIGH), set(scoring["customers"]), scoring["owners"], typologies
+        ),
+        "combined_high_customers": {
+            split: metrics.combined_customers(
+                truth, set(scoring.get("high_customers", ())), set(scoring["customers"]), typologies, split
+            )
+            for split in metrics.SPLITS
+        },
         "warning": "Made-up data written by the same author as the rules. This says nothing about a real bank.",
     }
 
 
 def table(found: dict) -> str:
     """Output: the scores as a Markdown table, totals only."""
-    lines = [
-        "| Pattern | Half | Stories found | Customers: right / false alarms / missed | Precision | Recall | F1 | False-positive rate | Look-alikes flagged |",
-        "|---|---|---|---|---|---|---|---|---|",
-    ]
+    lines = []
     shown = lambda value: "-" if value is None else f"{value:.3f}"
-    for pattern, halves in found["scores"].items():
-        for half, s in halves.items():
-            c, a, t = s["customers"], s["look_alike_customers"], s["stories"]
+    for title, key in (("Any finding", "scores"), ("Findings at HIGH only", "scores_high_only")):
+        if key not in found:
+            continue
+        lines += [
+            f"**{title}**",
+            "",
+            "| Pattern | Half | Stories found | Customers: right / false alarms / missed | Precision | Recall | F1 | False-positive rate | Look-alikes flagged |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+        for pattern, halves in found[key].items():
+            for half, s in halves.items():
+                c, a, t = s["customers"], s["look_alike_customers"], s["stories"]
+                lines.append(
+                    f"| {pattern} | {half} | {t['found']} of {t['laundering']} | {c['true_positives']} / {c['false_positives']} / "
+                    f"{c['false_negatives']} | {shown(c['precision'])} | {shown(c['recall'])} | {shown(c['f1'])} | "
+                    f"{shown(c['false_positive_rate'])} | {a['flagged']} of {a['judged']} |"
+                )
+        lines.append("")
+    if found.get("combined_high_customers"):
+        lines += ["**Customers whose combined risk score is HIGH**", "", "| Half | Right / false alarms / missed | Precision | Recall | F1 | False-positive rate |", "|---|---|---|---|---|---|"]
+        for half, c in found["combined_high_customers"].items():
             lines.append(
-                f"| {pattern} | {half} | {t['found']} of {t['laundering']} | {c['true_positives']} / {c['false_positives']} / "
-                f"{c['false_negatives']} | {shown(c['precision'])} | {shown(c['recall'])} | {shown(c['f1'])} | "
-                f"{shown(c['false_positive_rate'])} | {a['flagged']} of {a['judged']} |"
+                f"| {half} | {c['true_positives']} / {c['false_positives']} / {c['false_negatives']} | {shown(c['precision'])} | "
+                f"{shown(c['recall'])} | {shown(c['f1'])} | {shown(c['false_positive_rate'])} |"
             )
+        lines.append("")
     if found.get("fast_path_payments"):
         lines += ["", "| Half | Laundering payments stopped before going | Other payments stopped wrongly |", "|---|---|---|"]
         for half, s in found["fast_path_payments"].items():

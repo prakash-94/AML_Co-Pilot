@@ -71,7 +71,15 @@ def for_scoring(run_sql, places: Places, build: int, reference: batch.Reference)
         account: sorted({h[1] for h in held if h[2] in ("PRIMARY", "JOINT")})
         for account, held in reference.of_account.items()
     }
-    return {"customers": sorted(r["customer_id"] for r in people), "owners": owners}
+    tiers = run_sql(
+        f"SELECT DISTINCT `subject_id` FROM {places.table('risk_score')} "
+        f"WHERE `subject_type` = 'CUSTOMER' AND `tier` = 'HIGH' AND `scoring_version` LIKE '%-{int(build)}'"
+    )
+    return {
+        "customers": sorted(r["customer_id"] for r in people),
+        "owners": owners,
+        "high_customers": sorted(r["subject_id"] for r in tiers),
+    }
 
 
 def run(

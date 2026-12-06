@@ -1753,7 +1753,39 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off we accept: Milliseconds hold for ordinary accounts, not for very busy ones such as a large business. Before real use: running totals, a bound on memory, and a bound on the device search.
 - Who decided: Claude; open to the owner.
 
+## D-130 - The rules were changed after the first scoring, to cut false alarms; how overfitting is limited
+- Date: 2026-12-06
+- Status: Accepted (the owner: "before going to the 6B the precision is too low can we do the below points", with 3 new datasets and the 3-now, 12-after-6B order chosen through the question dialog)
+- The problem: The first valid scoring (detector D1) found all 9 planted stories but flagged 989 other customers of 6,000 (precision 0.019). The money mule rule alone flagged 910.
+- What the author knew while changing the rules: the D1 scores on the first dataset, so that dataset is no longer unseen. The generator's pattern code and the answer-key rows were not read. The changes were chosen from the pattern documents, from general money-mule and layering practice, and from figures taken without the answer key (who a rule flags, and how large ordinary money flows are by kind of customer).
+- Changes (detector D2):
+1. Money mule: only personal accounts (a business collecting from many payers is ordinary and belongs to the funnel and shell patterns of 6B); the share passed on is measured on the money that came IN; the payees are counted (collecting from many and paying one or two); no finding without a young or woken account or a shared device.
+2. Layering: what is "material" depends on the customer: 10,000 for a person, 100,000 for a business. The business figure is about the 95th percentile of businesses' 30-day money in on the first dataset (figure taken without the answer key; the old test fired on 17.6% of business account days and 0.7% of person account days). The share passed on is measured on the money in. No finding without a loop of transfers or money sent to another country, the two signs the pattern document names. New parties were removed as corroboration because the document does not name them.
+3. Structuring: "moved on" is measured on the money in; a cash-only score stays below HIGH.
+4. Reporting: the scoring program also reports findings at HIGH only, and the customers whose combined risk score is HIGH.
+- Label-free effect on the first dataset: customers with any finding 957 (16.0%) to 139 (2.3%); customers at HIGH 219 (3.6%) to 65 (1.1%); payments held by the fast path 1,015 to 232. The two paths still agree on every compared fact.
+- How overfitting is limited: three new datasets, made with other random seeds after the plan was approved. One (B) may be used to iterate. Two (C, D) stay sealed: nobody scores them until the rules are frozen, committed and pushed; each is scored once per version of the rules. If rules change after a sealed set is scored, that set is burned. Counts are reported with every percentage, because each dataset holds only 3 laundering stories per pattern.
+- Trade-off we accept: Fewer false alarms will probably cost recall (a mule through a business account, or a layering chain with no loop or border, is no longer found); how much is Not measured yet. The business figure comes from one dataset's distribution. The same author wrote the data and the rules.
+- Who decided: the owner asked for it; Claude chose the changes.
+
+## D-131 - Kinds of evidence, and corroboration
+- Date: 2026-12-06
+- Status: Accepted as built (detector D2)
+- Decision: Every condition of a rule names the kind of evidence it is: money flow, shape of payers and payees, newness, links, cash, geography or profile. A rule can ask for corroboration: a condition that holds from a kind its main (required) conditions do not use. "HIGH" means that without it the score stays below HIGH; "FINDING" means that without it there is no finding. Layering and money mule use "FINDING"; structuring uses "HIGH".
+- Options considered: points only (the old way) - not enough: a rule could reach HIGH from one kind of evidence; points weighted by a trained model - not now (stage 6C, and only 300 past cases exist); requiring corroboration - chosen because anyone can read why.
+- Honest note: "HIGH" binds today only on the customer-level structuring rule (cash conditions alone add to exactly 70). On the others the points already needed a second kind of evidence.
+- Not done: scoring from relations between flagged accounts (a flagged account's payees also flagged) needs the graph work of stage 6C.
+- Who decided: Claude, within D-130.
+
 ## Challenge log
+
+### C-069 - The new datasets were refused by Bronze's fixed row totals
+- Date: 2026-12-06
+- Symptom: A new dataset made with another seed passed the generator's checks, but the Bronze load stopped with "Bronze holds 160933 of its rows, not 160363".
+- Cause: The loaders hold the saved dataset's totals as fixed numbers on purpose, so that a wrong release cannot pass. Every dataset with another seed has other totals.
+- Fix: Only for rehearsing on this computer, a scratch script takes each total from what the step actually loaded. No project code was changed; the loaders keep their fixed totals for Databricks.
+- Lesson: "Run on another dataset" is not free here; a Databricks run on a new dataset would need its own, owner-approved totals.
+- Related: D-095, D-130
 
 ### C-068 - The first scoring counted every innocent look-alike as laundering
 - Date: 2026-12-06

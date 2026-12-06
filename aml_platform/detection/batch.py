@@ -40,6 +40,8 @@ ACCOUNT_FACTS = (
     "senders_30d",
     "new_parties_30d",
     "dormant_returns_30d",
+    "recipients_30d",
+    "top_party_out_usd_30d",
 )
 CUSTOMER_FACTS = ("near_cash_count_90d", "cash_places_30d", "cash_conductors_30d", "active_account_count")
 # The files whose contents decide what is found and what the fast path does with a payment.
@@ -91,6 +93,8 @@ class Reference:
         """Input: a SQL runner and the places."""
         opened = silver(run_sql, places, "account", "`account_id`, `opened_date`")
         self.opened = {r["account_id"]: day_of(r["opened_date"]) for r in opened}
+        kinds = silver(run_sql, places, "customer", "`customer_id`, `customer_type`")
+        self.kind = {r["customer_id"]: r["customer_type"] for r in kinds}
         columns = "`account_id`, `customer_id`, `holder_role`, `valid_from`, `valid_to`"
         self.of_account, self.of_customer = defaultdict(list), defaultdict(list)
         for r in silver(run_sql, places, "account_holder", columns):
@@ -136,6 +140,8 @@ def account_days(run_sql, places: Places, build: int, reference: Reference):
         facts = {name: row[name] for name in ACCOUNT_FACTS}
         if account in reference.opened:
             facts["account_age_days"] = (day - reference.opened[account]).days
+        if customer in reference.kind:
+            facts["customer_type"] = reference.kind[customer]
         if (customer, text) in devices:
             facts["shared_device_customers_30d"] = devices[(customer, text)]
         yield account, day, customer, derive(facts), completeness.get((account, text), (False, False))

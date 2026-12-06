@@ -10,7 +10,7 @@ imports it (D-123).
 """
 
 STAGE = "6A"
-DETECTOR_VERSION = "D1"  # raised when a rule or a limit changes
+DETECTOR_VERSION = "D2"  # raised when a rule or a limit changes (D2: D-130)
 SCORING_VERSION = "S1"
 
 # Scores and tiers.
@@ -28,7 +28,9 @@ GOLD_READ = (
     "customer_features_daily",
     "transaction_indicator",
 )
-SILVER_READ = ("account", "account_holder", "payment_transaction", "digital_session")
+# `customer` is read only for customer_id and customer_type (a business and a person behave alike
+# only by accident); nothing from the restricted names or the KYC table (D-120, D-130).
+SILVER_READ = ("account", "account_holder", "customer", "payment_transaction", "digital_session")
 
 STREAM, ACTOR = "detection_run", "detection_engine"  # its own audit chain; never a person
 RUN_PREFIX = "DET_"

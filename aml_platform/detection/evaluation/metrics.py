@@ -149,6 +149,18 @@ def score(truth: Truth, findings: list[dict], customers: set, owners: dict, typo
     }
 
 
+def combined_customers(truth: Truth, high: set, customers: set, typologies: tuple, split: str) -> dict:
+    """Input: the key, the customers whose combined risk score is HIGH, everyone, the patterns judged
+    together and the half. Output: the confusion matrix of those customers against the people in
+    the laundering stories of these patterns (the other half's people left out, as in score()).
+    """
+    bad = truth.of(typologies, split, True)
+    other = [n for n in truth.of(typologies, "ALL", True) if n not in bad]
+    positive = truth.union(truth.customers, bad)
+    population = customers - (truth.union(truth.customers, other) - positive)
+    return confusion(high, positive, population)
+
+
 def held_payments(truth: Truth, stopped: dict, judged: list[str], typologies: tuple, split: str) -> dict:
     """Input: the key, payment -> verdict of the fast path, every payment it judged, the patterns and
     the half. Output: how many payments of laundering stories were stopped before going, and how
@@ -167,6 +179,11 @@ def held_payments(truth: Truth, stopped: dict, judged: list[str], typologies: tu
         "of_them_stopped_wrongly": len(held - wanted),
         "share_stopped_wrongly": divided(len(held - wanted), len(everyone - wanted)),
     }
+
+
+def only_high(findings: list[dict], level: float) -> list[dict]:
+    """Output: the findings whose own score reached the level."""
+    return [f for f in findings if float(f["signal_strength"]) >= level]
 
 
 def report(truth: Truth, findings: list[dict], customers: set, owners: dict, typologies: tuple) -> dict:

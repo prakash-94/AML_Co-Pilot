@@ -8,10 +8,17 @@ share of nothing), and its condition is simply not met.
 
 from dataclasses import dataclass
 
+from aml_platform.detection import HIGH
+
 OPERATORS = {
     ">=": lambda found, limit: found >= limit,
     "<=": lambda found, limit: found <= limit,
+    "==": lambda found, limit: found == limit,
 }
+
+# Kinds of evidence that are independent of each other (D-131). A rule's score may only reach HIGH
+# when a condition from a kind its required conditions do not use also holds.
+FAMILIES = ("FLOW", "SHAPE", "NEWNESS", "LINK", "CASH", "GEOGRAPHY", "PROFILE")
 
 
 class MissingFact(KeyError):
@@ -20,22 +27,28 @@ class MissingFact(KeyError):
 
 @dataclass(frozen=True)
 class Condition:
-    """One test of one fact. source says where the limit comes from."""
+    """One test of one fact. source says where the limit comes from; family says what kind of
+    evidence it is (FAMILIES).
+    """
 
     code: str
     fact: str
     operator: str
-    limit: float
+    limit: float | str
     points: int
     words: str
     source: str
+    family: str
 
     def met(self, facts: dict) -> bool:
         """Input: facts. Output: whether the condition holds. Raises MissingFact."""
         if self.fact not in facts:
             raise MissingFact(self.fact)
         found = facts[self.fact]
-        return found is not None and OPERATORS[self.operator](float(found), self.limit)
+        if found is None:
+            return False
+        number = isinstance(self.limit, (int, float))
+        return OPERATORS[self.operator](float(found) if number else found, self.limit)
 
 
 @dataclass(frozen=True)
@@ -53,6 +66,9 @@ class Rule:
     required: tuple[Condition, ...]
     supporting: tuple[Condition, ...]
     evidence: str
+    # What must back the main signals up with a kind of evidence they do not use (D-131):
+    # "HIGH" - without it the score stays below HIGH; "FINDING" - without it there is no finding.
+    corroboration: str = "HIGH"
 
     @property
     def conditions(self) -> tuple[Condition, ...]:
@@ -73,10 +89,13 @@ class Outcome:
     score: int
     reasons: tuple[tuple[str, str, int], ...]
     indicators: dict
+    capped: bool = False  # kept below HIGH because nothing independent of the main signals backed it up
 
 
 def shown(value) -> str:
-    """Output: a fact written for a reason: whole numbers without decimals."""
+    """Output: a fact written for a reason: whole numbers without decimals, words as they are."""
+    if isinstance(value, str):
+        return value
     number = float(value)
     return f"{number:,.0f}" if number == int(number) else f"{number:,.2f}"
 
@@ -93,4 +112,11 @@ def evaluate(rule: Rule, facts: dict) -> Outcome | None:
         (c.code, f"{c.words}: {shown(facts[c.fact])}", c.points) for c in rule.conditions if held[c.code]
     )
     score = min(sum(points for _, _, points in reasons), 100)
-    return Outcome(rule, score, reasons, {name: facts[name] for name in rule.facts})
+    main = {c.family for c in rule.required}
+    independent = any(held[c.code] and c.family not in main for c in rule.supporting)
+    if rule.corroboration == "FINDING" and not independent:
+        return None
+    capped = rule.corroboration == "HIGH" and not independent and score >= HIGH
+    if capped:
+        score = HIGH - 1
+    return Outcome(rule, score, reasons, {name: facts[name] for name in rule.facts}, capped)

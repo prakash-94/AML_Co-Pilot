@@ -45,11 +45,13 @@ class Finding:
     window_days: int
     evidence_filter: str
     first_score: int  # the score on the day it was first seen, before anything later
+    capped: bool = False  # kept below HIGH: nothing independent of the main signals backed it up
 
     @property
     def explanation(self) -> str:
         """Output: why, in plain words."""
-        return "; ".join(f"{words} (+{points})" for _, words, points in self.reasons)
+        text = "; ".join(f"{words} (+{points})" for _, words, points in self.reasons)
+        return text + ("; kept below HIGH: no independent support" if self.capped else "")
 
 
 def episodes(days: list[Day]) -> list[list[Day]]:
@@ -84,6 +86,7 @@ def finding(subject_id: str, days: list[Day]) -> Finding:
         rule.window_days,
         rule.evidence,
         days[0].outcome.score,
+        best.outcome.capped,
     )
 
 

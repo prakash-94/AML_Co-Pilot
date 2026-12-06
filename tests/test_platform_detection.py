@@ -20,6 +20,7 @@ from aml_platform.cloud import job as cloud_job
 from aml_platform.cloud import launch as shared
 from aml_platform.detection import (
     GOLD_READ,
+    HIGH,
     HOLD_SCORE,
     SILVER_READ,
     STREAM,
@@ -40,6 +41,7 @@ from aml_platform.detection.rules import (
     money_mule,
     structuring,
 )
+from aml_platform.detection.rules.base import FAMILIES
 from aml_platform.detection.stream import engine as engine_module
 from aml_platform.detection.stream import replay, state
 from aml_platform.detection.stream.engine import ALLOW, BLOCK, HOLD, Engine
@@ -56,7 +58,10 @@ D = date(2026, 5, 20)
 def facts(**given):
     """Output: account facts of a quiet account, with what is given."""
     plain = {name: 0 for name in batch.ACCOUNT_FACTS}
-    plain.update({"cash_conductors_30d": None, "account_age_days": 900, "shared_device_customers_30d": 0})
+    plain.update(
+        {"cash_conductors_30d": None, "account_age_days": 900, "shared_device_customers_30d": 0,
+         "top_party_out_usd_30d": None, "customer_type": "INDIVIDUAL"}
+    )
     return derive({**plain, **given})
 
 
@@ -67,7 +72,7 @@ def test_structuring_needs_three_deposits_just_under_the_limit():
     assert found.score == 40 and [code for code, _, _ in found.reasons] == ["near_limit_deposits"]
     spread = evaluate(structuring.ACCOUNT, facts(near_cash_count_90d=3, cash_places_30d=2, cash_conductors_30d=2))
     assert spread.score == HOLD_SCORE and sum(p for _, _, p in spread.reasons) == spread.score
-    everything = facts(near_cash_count_90d=9, cash_places_30d=4, cash_conductors_30d=4, out_usd_30d=10, rapid_out_usd_30d=9)
+    everything = facts(near_cash_count_90d=9, cash_places_30d=4, cash_conductors_30d=4, in_usd_30d=10, rapid_out_usd_30d=9)
     assert evaluate(structuring.ACCOUNT, everything).score == 100
 
 
@@ -77,19 +82,46 @@ def test_structuring_across_a_customers_accounts_needs_more_than_one_account():
     assert evaluate(structuring.CUSTOMER, {**held, "active_account_count": 2}).score == 45
 
 
+def test_cash_alone_cannot_reach_high_for_a_customer_but_cash_with_other_people_can():
+    cash_only = {"near_cash_count_90d": 5, "cash_places_30d": 2, "cash_conductors_30d": None, "active_account_count": 2}
+    capped = evaluate(structuring.CUSTOMER, cash_only)
+    assert capped.score == HIGH - 1 and capped.capped  # 35 + 10 + 10 + 15 = 70 without the cap
+    helped = evaluate(structuring.CUSTOMER, {**cash_only, "cash_conductors_30d": 3})
+    assert helped.score == 85 and not helped.capped  # the people are a kind of evidence cash does not give
+
+
 def test_layering_needs_much_money_passed_on_quickly():
-    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=9_999, out_usd_30d=10_000)) is None
-    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=12_000, out_usd_30d=40_000)) is None
-    found = evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=12_000, out_usd_30d=12_000, circles_2step_30d=1, cross_border_out_usd_30d=8_000))
+    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=9_999, in_usd_30d=10_000)) is None
+    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=12_000, in_usd_30d=40_000)) is None  # most of it stayed
+    assert evaluate(layering.ACCOUNT, facts(rapid_out_usd_30d=12_000, in_usd_30d=12_000)) is None  # speed and size alone
+    found = evaluate(
+        layering.ACCOUNT,
+        facts(rapid_out_usd_30d=12_000, in_usd_30d=12_000, out_usd_30d=12_000, circles_2step_30d=1, cross_border_out_usd_30d=8_000),
+    )
     assert found.score == 85 and found.indicators["circles_30d"] == 1
 
 
-def test_a_money_mule_needs_several_payers_and_quick_forwarding():
-    base = {"senders_30d": 3, "rapid_out_usd_30d": 3_000, "out_usd_30d": 3_500, "in_usd_30d": 4_000}
+def test_ten_thousand_is_ordinary_for_a_business_and_not_for_a_person():
+    moved = {"rapid_out_usd_30d": 12_000, "in_usd_30d": 12_000, "out_usd_30d": 12_000, "circles_2step_30d": 1}
+    assert evaluate(layering.ACCOUNT, facts(**moved)).score == 65
+    assert evaluate(layering.ACCOUNT, facts(**moved, customer_type="BUSINESS")) is None
+    big = {**moved, "rapid_out_usd_30d": 120_000, "in_usd_30d": 120_000, "out_usd_30d": 120_000}
+    assert evaluate(layering.ACCOUNT, facts(**big, customer_type="BUSINESS")).score == 65
+    assert "rapid_out_peer_multiple_30d" not in derive({"rapid_out_usd_30d": 5})  # kind of customer unknown
+
+
+def test_a_money_mule_is_a_person_with_several_payers_and_most_of_the_money_passed_on():
+    base = {"senders_30d": 3, "rapid_out_usd_30d": 3_000, "out_usd_30d": 3_500, "in_usd_30d": 4_000, "recipients_30d": 5}
     assert evaluate(money_mule.ACCOUNT, facts(**{**base, "senders_30d": 2})) is None
-    assert evaluate(money_mule.ACCOUNT, facts(**base)).score == 40
+    assert evaluate(money_mule.ACCOUNT, facts(**{**base, "customer_type": "BUSINESS"})) is None
+    assert evaluate(money_mule.ACCOUNT, facts(**{**base, "in_usd_30d": 9_000})) is None  # most of it stayed
+    assert evaluate(money_mule.ACCOUNT, facts(**base)) is None  # shape and speed alone are not a finding
+    funnel = facts(**{**base, "recipients_30d": 1})
+    assert evaluate(money_mule.ACCOUNT, funnel) is None  # paying one person is the same kind of evidence
     young = evaluate(money_mule.ACCOUNT, facts(**base, account_age_days=30, shared_device_customers_30d=2))
     assert young.score == 85
+    both = evaluate(money_mule.ACCOUNT, facts(**{**base, "recipients_30d": 1}, account_age_days=30))
+    assert both.score == 85 and not both.capped  # 40 + 20 (one payee) + 25 (young account)
 
 
 def test_a_missing_fact_is_never_the_same_as_a_quiet_one():
@@ -97,12 +129,16 @@ def test_a_missing_fact_is_never_the_same_as_a_quiet_one():
     del held["cash_places_30d"]
     with pytest.raises(MissingFact):
         evaluate(structuring.ACCOUNT, held)
+    unknown_kind = facts(senders_30d=3)
+    del unknown_kind["customer_type"]
+    with pytest.raises(MissingFact):
+        evaluate(money_mule.ACCOUNT, unknown_kind)
 
 
 def test_a_share_of_nothing_is_empty_and_meets_no_condition():
-    held = facts(out_usd_30d=0, rapid_out_usd_30d=0)
-    assert held["rapid_out_share_30d"] is None and evaluate(layering.ACCOUNT, held) is None
-    assert "rapid_out_share_30d" not in derive({"out_usd_30d": 1})
+    held = facts(in_usd_30d=0, rapid_out_usd_30d=0)
+    assert held["passed_on_share_30d"] is None and evaluate(layering.ACCOUNT, held) is None
+    assert "passed_on_share_30d" not in derive({"out_usd_30d": 1})
 
 
 def test_every_rule_reads_only_facts_that_both_paths_work_out():
@@ -110,7 +146,8 @@ def test_every_rule_reads_only_facts_that_both_paths_work_out():
     customer = set(batch.CUSTOMER_FACTS)
     for rule in ALL_RULES:
         assert set(rule.facts) <= (account if rule.subject == "ACCOUNT" else customer), rule.rule_id
-        assert rule.evidence in EVIDENCE and all(c.source and c.points > 0 for c in rule.conditions)
+        assert rule.evidence in EVIDENCE and all(c.source and c.points >= 0 for c in rule.conditions)
+        assert all(c.family in FAMILIES for c in rule.conditions), rule.rule_id
         assert rule.required and rule.rule_id and rule.window_days in (30, 90)
     assert len({r.rule_id for r in ALL_RULES}) == len(ALL_RULES)
 
@@ -149,7 +186,7 @@ def test_a_finding_explains_itself_and_keeps_whether_its_data_was_complete():
 
 def test_a_combined_score_counts_the_strongest_and_a_little_for_each_further_pattern():
     str_one = findings({("STR-A1", "A1"): [held_on(D, facts(near_cash_count_90d=3))]})
-    layered = facts(rapid_out_usd_30d=20_000, out_usd_30d=20_000, circles_3step_30d=1)
+    layered = facts(rapid_out_usd_30d=20_000, in_usd_30d=20_000, out_usd_30d=20_000, circles_3step_30d=1)
     both = str_one + findings({("LAY-A1", "A1"): [held_on(D, layered, layering.ACCOUNT)]})
     score, level, reasons = combined(both)
     assert score == 65 + 10 and level == "HIGH" and sum(r["points"] for r in reasons) == score
@@ -177,6 +214,7 @@ class Who:
         """Sets the holdings."""
         self.opened = {"A1": date(2020, 1, 1), "A2": date(2020, 1, 1), "B1": date(2020, 1, 1), "N1": date(2026, 5, 1)}
         self.mine = {"A1": "C1", "A2": "C1", "B1": "C2", "N1": "C3"}
+        self.kind = {"C1": "INDIVIDUAL", "C2": "BUSINESS", "C3": "INDIVIDUAL"}
 
     def primary(self, account, day):
         """Output: the holder."""
@@ -437,11 +475,12 @@ def test_the_slow_path_records_the_planted_case_with_its_payments_and_scores(ses
     assert summary["status"] == "SUCCEEDED" and summary["findings_by_rule"]["STR-A1"] == 1
     rows = run_sql(f"SELECT * FROM {PLACES.table('typology_result')} WHERE `detector_id` = 'STR-A1'")[0]
     assert (rows["account_id"], rows["customer_id"], rows["typology_code"]) == ("A3", "CB1", "STRUCTURING")
-    # three near-limit deposits (40), two cash places (15), two depositors (15), money sent on (20)
-    assert str(rows["detected_on"])[:10] == "2026-05-28" and rows["signal_strength"] == 90
+    # three near-limit deposits (40), two cash places (15), two depositors (15); little of the money came
+    # in to be passed on, so the "moved on" signal does not hold
+    assert str(rows["detected_on"])[:10] == "2026-05-28" and rows["signal_strength"] == 70
     held = json.loads(rows["supporting_indicators"])
-    assert held["near_cash_count_90d"] == 3 and held["cash_places_30d"] == 2 and held["rapid_out_share_30d"] >= 0.5
-    assert held["score_when_first_seen"] == 90
+    assert held["near_cash_count_90d"] == 3 and held["cash_places_30d"] == 2 and held["passed_on_share_30d"] < 0.5
+    assert held["score_when_first_seen"] == 70
     assert json.loads(rows["incomplete_reasons"]) and not rows["inputs_complete"]  # the data is a month old
     found = run_sql(f"SELECT `evidence_id` FROM {PLACES.table('typology_evidence')} WHERE `result_id` = '{rows['result_id']}'")
     assert {r["evidence_id"] for r in found} == {"S1", "S2", "S3"}
@@ -461,9 +500,10 @@ def test_the_planted_layering_and_money_mule_cases_get_their_hand_worked_scores(
     # passed on 18,000 (20), all of it (20), all abroad (20)
     (layered,) = of("A6")
     assert (layered["detector_id"], str(layered["detected_on"])[:10], layered["signal_strength"]) == ("LAY-A1", "2026-05-26", 60)
-    # three payers (15), all passed on (20), 4,500 in (5), 26 days old (25), shared device (20), new parties (10)
+    # a person's account (0), three payers (15), nearly all of it passed on (20), 4,500 in (5), one payee (20),
+    # 26 days old (25), shared device (20), four new parties (10): 115, cut at 100
     (collected,) = of("A7")
-    assert (collected["detector_id"], str(collected["detected_on"])[:10], collected["signal_strength"]) == ("MUL-A1", "2026-05-27", 95)
+    assert (collected["detector_id"], str(collected["detected_on"])[:10], collected["signal_strength"]) == ("MUL-A1", "2026-05-27", 100)
     behind = lambda row: {r["evidence_id"] for r in run_sql(
         f"SELECT `evidence_id` FROM {PLACES.table('typology_evidence')} WHERE `result_id` = '{row['result_id']}'"
     )}
@@ -558,6 +598,8 @@ def test_the_local_run_writes_what_scoring_needs_and_never_overwrites(built, tmp
     assert saved["findings"] and all(f["transaction_ids"] for f in saved["findings"] if f["detector_id"] == "STR-A1")
     people = json.loads((tmp_path / "out" / "for_scoring.json").read_text(encoding="utf-8"))
     assert "CB1" in people["customers"] and people["owners"]["A3"] == ["CB1"]
+    # the planted money mule (C2) and structuring (CB1) reach a combined HIGH; a customer with no finding does not
+    assert {"C2", "CB1"} <= set(people["high_customers"]) and "C1" not in people["high_customers"]
     assert json.loads((tmp_path / "out" / "fast_decisions.json").read_text(encoding="utf-8"))["judged"]
     with pytest.raises(RuntimeError, match="already exists"):
         local.run(built[0], tmp_path / "out", places=PLACES)
@@ -594,9 +636,10 @@ OWNERS = {"a1": ["c1"], "a2": ["c2"], "a3": ["c3"]}
 PEOPLE = {"c1", "c2", "c3", "c4", "c5", "c9"}
 
 
-def finding(customer, account=None, start="2026-04-01", end="2026-05-05", payments=(), typology="STRUCTURING"):
+def finding(customer, account=None, start="2026-04-01", end="2026-05-05", payments=(), typology="STRUCTURING", strength=80.0):
     """Output: a saved finding."""
-    return {"customer_id": customer, "account_id": account, "window_start": start, "window_end": end, "typology_code": typology, "transaction_ids": list(payments)}
+    return {"customer_id": customer, "account_id": account, "window_start": start, "window_end": end, "typology_code": typology,
+            "transaction_ids": list(payments), "signal_strength": strength}
 
 
 def test_the_confusion_matrix_and_scores():
@@ -638,6 +681,18 @@ def test_an_innocent_look_alike_stored_as_the_text_false_is_not_laundering():
     assert truth.of(("STRUCTURING",), "ALL", False) == ["L1"]
 
 
+def test_only_findings_that_reached_high_are_kept_for_the_high_view():
+    kept = metrics.only_high([finding("c1", strength=69.0), finding("c2", strength=70.0), finding("c3", strength=100.0)], 70)
+    assert [f["customer_id"] for f in kept] == ["c2", "c3"]
+
+
+def test_the_combined_high_customers_are_scored_against_the_laundering_people():
+    truth = metrics.Truth(*KEY, OWNERS)
+    found = metrics.combined_customers(truth, {"c1", "c4"}, PEOPLE, ("STRUCTURING",), "DEVELOPMENT")
+    assert (found["true_positives"], found["false_positives"], found["false_negatives"]) == (1, 1, 0)
+    assert metrics.combined_customers(truth, set(), PEOPLE, ("STRUCTURING",), "ALL")["recall"] == 0.0
+
+
 def test_a_shared_thing_is_not_a_laundering_customer():
     truth = metrics.Truth(*KEY, OWNERS)
     assert "c9" not in truth.customers["S1"]
@@ -675,7 +730,9 @@ def folders(tmp_path, version):
     run, data = tmp_path / "run", tmp_path / "data"
     run.mkdir()
     (run / "findings.json").write_text(json.dumps({"detector_version": version, "findings": [finding("c1", payments=("t1",))]}), encoding="utf-8")
-    (run / "for_scoring.json").write_text(json.dumps({"customers": sorted(PEOPLE), "owners": OWNERS}), encoding="utf-8")
+    (run / "for_scoring.json").write_text(
+        json.dumps({"customers": sorted(PEOPLE), "owners": OWNERS, "high_customers": ["c1"]}), encoding="utf-8"
+    )
     (run / "fast_decisions.json").write_text(json.dumps({"detector_version": version, "stopped": {"t1": HOLD}, "judged": ["t1", "t2"]}), encoding="utf-8")
     for name, rows in zip(("scenario", "scenario_entity", "scenario_record"), KEY, strict=True):
         folder = data / "eval" / name
@@ -689,6 +746,7 @@ def test_the_scoring_program_prints_totals_and_never_ids(tmp_path, capsys):
     assert program.main(["--run", str(run), "--data", str(data)], run_git=pretend_git()) == 0
     shown = capsys.readouterr().out
     assert "| STRUCTURING | ALL | 1 of 2 |" in shown and "says nothing about a real bank" in shown
+    assert "Findings at HIGH only" in shown and "combined risk score is HIGH" in shown
     assert not re.search(r"\bc1\b|\bt1\b|\bS1\b", shown)
     saved = json.loads((run / "evaluation.json").read_text(encoding="utf-8"))
     assert saved["commit"] == "abc123" and saved["fast_path_payments"]["ALL"]["of_them_stopped"] == 1
@@ -797,6 +855,8 @@ class Holds:
         if "account_holder" in statement:
             return [{"account_id": "A1", "customer_id": "C1", "holder_role": "PRIMARY",
                      "valid_from": "2020-01-01", "valid_to": "2026-05-10"}]
+        if ".customer" in statement:
+            return [{"customer_id": "C1", "customer_type": "INDIVIDUAL"}]
         return [{"account_id": "A1", "opened_date": "2020-01-01"}]
 
 
@@ -824,7 +884,7 @@ def test_the_evidence_leaves_out_what_was_undone_or_not_yet_recorded_by_the_end(
 @pytest.mark.parametrize("subject_rule, complete", [("STR-A1", False), ("LAY-A1", True)])
 def test_a_rule_looking_back_90_days_needs_90_days_of_data(subject_rule, complete):
     held, unjudged = defaultdict(list), defaultdict(int)
-    both = facts(near_cash_count_90d=3, rapid_out_usd_30d=20_000, out_usd_30d=20_000)
+    both = facts(near_cash_count_90d=3, rapid_out_usd_30d=20_000, in_usd_30d=20_000, out_usd_30d=20_000, circles_2step_30d=1)
     batch.judge("ACCOUNT", both, D, "C1", "A1", (True, False), held, unjudged)
     assert held[(subject_rule, "A1")][0].complete is complete
 
