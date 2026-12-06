@@ -549,6 +549,13 @@ def test_the_fast_path_holds_the_collected_money_as_it_leaves_and_not_the_middle
     assert stopped.get("M4") == HOLD and "Y2" not in stopped and not {"M1", "M2", "M3"} & set(stopped)
 
 
+def test_the_slow_path_knows_the_kind_of_every_customer_it_judges(session):
+    _, run_sql, number = session
+    kinds = {c: facts["customer_type"] for c, _, facts, _ in
+             batch.customer_days(run_sql, PLACES, number, batch.Reference(run_sql, PLACES))}
+    assert kinds["C3"] == "INDIVIDUAL" and kinds["CB1"] == "BUSINESS" and None not in kinds.values()
+
+
 def test_running_the_same_detection_again_adds_nothing(session):
     spark, run_sql, number = session
     batch.run(spark, run_sql, PLACES, number, NOW)
