@@ -20,12 +20,19 @@ _SPREAD = (
     Condition("several_people", "cash_conductors_30d", ">=", 2, 15, "Several different people handed in cash in 30 days", NOTE, "LINK"),
 )
 
+# A shop or other business that takes cash every day often deposits just under the limit: that is
+# ordinary for it. On the development data 14 of the 15 ordinary accounts flagged at HIGH were
+# businesses and no laundering story was one. Cash-heavy businesses belong to the cash-intensive
+# pattern of stage 6B, which judges the cash against what the business is expected to handle
+# (D-133). Until then a business that structures is not caught by this rule.
+_PERSON = Condition("personal_account", "customer_type", "==", "INDIVIDUAL", 0, "The customer is a person", JUDGED, "PROFILE")
+
 ACCOUNT = Rule(
     "STR-A1",
     "STRUCTURING",
     "ACCOUNT",
     90,
-    (_THREE,),
+    (_THREE, _PERSON),
     (
         *_SPREAD,
         Condition("moved_on", "passed_on_share_30d", ">=", 0.5, 20, "Share of money in that left within 48 hours", JUDGED, "FLOW"),
@@ -42,6 +49,7 @@ CUSTOMER = Rule(
     (
         Condition("near_limit_deposits", "near_cash_count_90d", ">=", 3, 35, "Cash deposits just under the reporting limit in 90 days", OLD_APP, "CASH"),
         Condition("several_accounts", "active_account_count", ">=", 2, 10, "Active own accounts in 30 days", JUDGED, "CASH"),
+        _PERSON,
     ),
     _SPREAD,
     "near_limit_cash",

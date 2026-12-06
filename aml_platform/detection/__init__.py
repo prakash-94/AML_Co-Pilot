@@ -10,7 +10,7 @@ imports it (D-123).
 """
 
 STAGE = "6A"
-DETECTOR_VERSION = "D2"  # raised when a rule or a limit changes (D2: D-130)
+DETECTOR_VERSION = "D3"  # raised when a rule or a limit changes (D2: D-130; D3: D-133)
 SCORING_VERSION = "S1"
 
 # Scores and tiers.

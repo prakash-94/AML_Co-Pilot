@@ -203,3 +203,14 @@ Fast path, laundering payments held before they went / other payments held: data
 - Layering is the weakest pattern: 2 of 3 stories on C, and 3 of 9 laundering customers on D. Structuring finds its stories but with many false alarms among the look-alikes.
 - C and D are now used up for D2: scoring them again after a change would not be an unseen test. New sealed datasets are needed for the next rule version.
 
+## Root-cause analysis and detector D3 (2026-12-06, development data only)
+The owner asked for a detailed analysis of the false alarms, rule changes made on the development data only, a freeze, and one check on sealed data; and not to start the next stage. C and D could not serve any more (they were scored once with D2), so two new sealed datasets, E (seed 34000001) and F (seed 35000001), were made and are not opened until the rules are frozen, committed and pushed. The decision and all variants tried are in D-133.
+
+| Rule | What the analysis found (datasets A and B) | Change (D3) | Effect on A and B (ordinary customers flagged; laundering customers flagged) |
+|---|---|---|---|
+| Money mule | 73 of the flagged customers were in no story; they paid many different payees (middle 7), the laundering mules paid at most 2 | Payees at most 2 is required; "most" is more than half (0.5, was 0.7) | 73 to 13; 4 to 6 |
+| Layering | The flagged ordinary accounts sent out several times what they received (spending from savings, not passing money through) | Money out at most 1.5 times money in is required | At HIGH: 18 to 3; laundering unchanged |
+| Structuring | 14 of 15 ordinary accounts flagged at HIGH were businesses with routine cash deposits | Persons only (businesses: cash-intensive rule of 6B, not built) | At HIGH: 15 to 1; laundering unchanged |
+
+Label-free: findings on A 164 to 76, at HIGH 74 to 23; payments held by the fast path 232 to 36 (B: 188 to 37). Fast path and Gold still agree on every compared fact. Not changed: structuring look-alikes cannot be told apart with the facts Gold holds (Gold has no near-limit count for a shorter window than 90 days; adding it needs approval). Only the three patterns have a detector, so results can be given for three typologies; the other nine are Not measured yet.
+

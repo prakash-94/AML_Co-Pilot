@@ -348,7 +348,10 @@ class Book:
         owned = self.reference.owned(customer, day)
         every = [s for a in owned for s in self.usable_sides(a, day, 90)]
         month = day - timedelta(days=30)
-        return {
+        facts = {
             **self._cash_facts(every, day),
             "active_account_count": len({s.account for s in every if s.payment.day > month}),
         }
+        if customer in self.reference.kind:
+            facts["customer_type"] = self.reference.kind[customer]
+        return facts

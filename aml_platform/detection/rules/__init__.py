@@ -15,6 +15,7 @@ MATERIAL_SUM = {"INDIVIDUAL": 10_000, "BUSINESS": 100_000}
 DERIVED = {
     "passed_on_share_30d": ("rapid_out_usd_30d", "in_usd_30d"),
     "cross_border_out_share_30d": ("cross_border_out_usd_30d", "out_usd_30d"),
+    "out_in_ratio_30d": ("out_usd_30d", "in_usd_30d"),
 }
 
 

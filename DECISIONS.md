@@ -1788,6 +1788,26 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off we accept: the sealed sets are spent for D2. Any new rule version needs new sealed datasets, and making them needs the owner's approval for the size.
 - Who decided: the owner approved scoring; Claude ran it.
 
+## D-133 - Root-cause analysis of the false alarms and detector D3 (development data only)
+- Date: 2026-12-06
+- Status: Accepted (the owner: "perform a detailed false-positive root-cause analysis, especially for money mule detection ... Refine the rules using only the development dataset ... After refinement, freeze the rules and evaluate once against the sealed datasets"; two new sealed datasets E and F chosen through the question dialog, because C and D had already been scored once)
+- The problem: Detector D2 flagged about 1 customer in 6 correctly in the HIGH queue on the sealed datasets (precision 0.155 and 0.167).
+- How the cause was found: a diagnosis program (`detection/evaluation/diagnose.py`) that refuses any dataset whose seed is not on the development list (A and B). For each rule and each combination of signs that fired it, it counts the flagged customers who are in a laundering story of that pattern, in an innocent look-alike, in a story of another pattern, or in none; it prints the middle values of each fact by kind; and for each laundering story it shows how far each rule got on the story's days. Totals only, no ids. C and D were not opened.
+- What it showed (A and B together):
+  1. Money mule: 73 of the flagged customers (A 37, B 36) were in no story at all. The middle one paid 7 different payees; the laundering mules paid at most 2 payees on 6 to 19 of the 14 to 31 days looked at (about half). The rule listed "few payees" only as a bonus, so an account reached HIGH without it. The two mule stories missed on A were missed because "70% of the money passed on" held on only 5 of 14 and 2 of 18 of their days.
+  2. Layering: the ordinary accounts flagged at HIGH sent out far more than they received (the middle one 96,000 dollars out against 15,000 in; a laundering account 85,000 against 91,000). That is spending, not passing money through, but the "share passed on" had no upper bound (values up to 119 times).
+  3. Structuring: 14 of the 15 ordinary accounts flagged at HIGH were businesses (shops that deposit cash just under the limit every week); no laundering story was a business.
+  4. Structuring look-alikes and some layering look-alikes cannot be told apart with the facts Gold holds: laundering and look-alike have the same deposit counts. Gold has no count of near-limit deposits in a shorter window than 90 days. Not changed: that would be a Gold change and needs approval.
+- Changes (detector D3), each tried on A and B before being kept; ordinary customers flagged / laundering customers flagged, A then B:
+  - Money mule: payees at most 2 became required: D2 37/1 and 36/3 against 4/1 and 6/2. With the share lowered from 0.7 to 0.5 ("most" is more than half): 6/4 and 7/2. A looser version (3 payees): 12/4 and 18/3, rejected. Chosen: 2 payees and 0.5. Net on A and B: ordinary customers flagged 73 to 13; laundering mule customers 4 to 6 on A and B together (A 1 to 4, B 3 to 2).
+  - Layering: money out may be at most 1.5 times money in. At HIGH the ordinary customers fell from 8 to 0 on A and from 10 to 3 on B, with every laundering customer kept. Tried: 2.0 (1 and 3) and 3.0 (3 and 3). 1.5 was chosen as "about what came in".
+  - Structuring (account and customer rule): persons only. At HIGH the ordinary customers fell from 6 to 1 on A and from 9 to 0 on B, every laundering customer kept.
+- Label-free effect on A: findings 164 to 76, at HIGH 74 to 23, payments held by the fast path 232 to 36; on B: 182 to 81, 84 to 24, 188 to 37. The two paths agree on every compared fact (2,243,126 and 2,221,691).
+- Honest limits: the changes were chosen from 6 laundering stories per pattern at most and about 70 ordinary flagged customers per rule; the 0.5, 1.5 and "persons only" values were picked among two or three tried values each. A and B are therefore no longer clean tests. A business that structures cash is no longer caught by the structuring rules until the cash-intensive rule of stage 6B exists (it can judge cash against what the business is expected to handle). Customers who were laundering in another pattern (for example a funnel account) no longer show up as money mules; the funnel rule of 6B is meant to catch them.
+- Options rejected: raising limits on the three rules without a reason from the data (arbitrary, and the user asked not to); dropping the money mule rule (loses real recall); tuning on C or D (never opened).
+- Final check: two new sealed datasets, E (seed 34000001) and F (seed 35000001), made after the plan was approved and not opened until the rules are frozen, committed and pushed. Each is scored once.
+- Who decided: the owner asked for the analysis and the one-time check; Claude chose the changes within it.
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals

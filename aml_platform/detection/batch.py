@@ -147,7 +147,7 @@ def account_days(run_sql, places: Places, build: int, reference: Reference):
         yield account, day, customer, derive(facts), completeness.get((account, text), (False, False))
 
 
-def customer_days(run_sql, places: Places, build: int):
+def customer_days(run_sql, places: Places, build: int, reference: Reference):
     """Yields (customer, day, facts, complete by window) for every customer day."""
     completeness = {
         (r["customer_id"], str(r["as_of_date"])[:10]): (bool(r["complete_30d"]), bool(r["complete_90d"]))
@@ -157,6 +157,8 @@ def customer_days(run_sql, places: Places, build: int):
     for row in gold(run_sql, places, "customer_window", build, columns):
         customer, text = row["customer_id"], str(row["as_of_date"])[:10]
         facts = {name: row[name] for name in CUSTOMER_FACTS}
+        if customer in reference.kind:
+            facts["customer_type"] = reference.kind[customer]
         yield customer, day_of(text), facts, completeness.get((customer, text), (False, False))
 
 
@@ -183,7 +185,7 @@ def detect(run_sql, places: Places, build: int, reference: Reference) -> tuple[l
     unjudged: dict = defaultdict(int)
     for account, day, customer, facts, completeness in account_days(run_sql, places, build, reference):
         judge("ACCOUNT", facts, day, customer, account, completeness, held, unjudged)
-    for customer, day, facts, completeness in customer_days(run_sql, places, build):
+    for customer, day, facts, completeness in customer_days(run_sql, places, build, reference):
         judge("CUSTOMER", facts, day, customer, None, completeness, held, unjudged)
     return findings(held), dict(unjudged)
 
