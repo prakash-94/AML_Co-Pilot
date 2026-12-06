@@ -533,6 +533,8 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 **Stage 6B (2026-12-06, D-135 to D-137, detector D4):** the nine other patterns. Gold gains the near-limit cash count over 30 and 7 days (tables made earlier get the new columns added, nothing else changes). Before detection runs, `detection/screening.py` (the one step that reads names) compares people, companies and outside companies with the made-up list and saves only ids and scores. The slow path then also reads each customer's pattern values at every month end (`gold.typology_indicator`) and judges the nine pattern rules (`rules/funnel.py`, `shell.py`, `trade.py`, `cash_business.py`, `crypto.py`, `assets.py`, `hawala.py`, `sanctions.py`) with the same frame; sanctions findings cite the list entries. The fast path still judges only the three old patterns, and blocks only a customer whose own name is a confirmed match.
 
+**Result of stage 6B:** the nine patterns on the sealed datasets C and D: hawala and trade-based are usable leads (precision 0.2 to 0.3), shell, real estate, luxury and sanctions flag many ordinary customers, funnel and crypto miss most stories; the combined HIGH queue of all twelve patterns has precision 0.13 to 0.15 and recall 0.43 to 0.46 (D-138). No pattern is called validated.
+
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 
 **Not built:** the other patterns and name screening (6B), anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). No real payment system is connected.

@@ -214,6 +214,35 @@ The owner approved D3 as the baseline (frozen; E and F kept as sealed benchmarks
 | Fast path | Unchanged for the three old patterns; a customer whose own name is confirmed as a listed one is blocked; nothing else is blocked | `detection/stream/` |
 | Honest scoring | Rules written first (commit `eeef7b6`), refined on the development datasets A and B only (D-137), frozen and pushed, then scored once on C and D, which were never examined for these patterns | `detection/evaluation/` |
 
+
+**Scores of stage 6B (detector D4, rules frozen and pushed as `912443f` after 1,631 tests passed; sealed datasets C and D scored once each, 2026-12-06).** C and D had been scored for the three old patterns under D2, but never examined for the nine new ones. D3's rules are unchanged (fingerprint test). Customers right / false alarms / missed; precision; recall; each pattern judged on its own, 3 laundering stories per dataset. Pooled over C and D (6 stories per pattern; 36 laundering customers of the nine patterns in all). **These are measurements on 6 stories each, not validations: no pattern is shown to work.**
+| Pattern | Any finding C | Any finding D | Pooled: precision, recall | Findings at HIGH, pooled | Pooled at HIGH: precision, recall |
+|---|---|---|---|---|---|
+| Funnel accounts | 1 / 9 / 3 | 1 / 5 / 2 | 0.125, 0.286 | 2 / 14 / 5 | 0.125, 0.286 |
+| Shell companies | 3 / 49 / 1 | 4 / 50 / 0 | 0.066, 0.875 | 0 / 22 / 8 | 0.000, 0.000 |
+| Trade-based | 2 / 4 / 1 | 2 / 5 / 1 | 0.308, 0.667 | 0 / 1 / 6 | 0.000, 0.000 |
+| Cash-intensive | 3 / 21 / 1 | 1 / 36 / 2 | 0.066, 0.571 | 3 / 46 / 4 | 0.061, 0.429 |
+| Crypto cycling | 1 / 19 / 3 | 3 / 19 / 1 | 0.095, 0.500 | 0 / 14 / 8 | 0.000, 0.000 |
+| Real estate | 3 / 45 / 0 | 1 / 48 / 2 | 0.041, 0.667 | 0 / 15 / 6 | 0.000, 0.000 |
+| Luxury assets | 2 / 51 / 2 | 3 / 69 / 0 | 0.040, 0.714 | 1 / 7 / 6 | 0.125, 0.143 |
+| Hawala | 2 / 9 / 1 | 3 / 9 / 0 | 0.217, 0.833 | 4 / 8 / 2 | 0.333, 0.667 |
+| Sanctions evasion | 3 / 132 / 0 | 3 / 153 / 0 | 0.021, 1.000 | 5 / 186 / 1 | 0.026, 0.833 |
+
+False-positive rate (any finding), C and D: funnel 0.002 and 0.001; shell 0.008 and 0.008; trade 0.001 and 0.001; cash-intensive 0.004 and 0.006; crypto 0.003 and 0.003; real estate 0.007 and 0.008; luxury 0.009 and 0.011; hawala 0.002 and 0.002; sanctions 0.022 and 0.025. Stories found (all twelve patterns together): any finding 30 and 34 of 36; at HIGH 17 and 18 of 36.
+
+All twelve patterns together, customers whose combined risk score is HIGH: C 25 / 138 / 29 (precision 0.153, recall 0.463, false-positive rate 0.023); D 23 / 160 / 30 (0.126, 0.434, 0.027). Fast path, laundering payments held before they went / other payments held: C 15 of 279 and 455 of 118,152; D 12 of 290 and 113 of 118,160. The fast path equals Gold on every compared fact (A 2,243,126; B 2,221,691; C 2,220,208; D 2,229,592).
+
+The development datasets (refined on; not tests): A combined HIGH 28 / 147 / 22 (0.160, 0.560); B 20 / 156 / 32 (0.114, 0.385). The per-pattern tables for A and B are in `evaluation.json` of their run folders.
+
+**What this shows, plainly:**
+- Hawala is the best: pooled at HIGH 4 right, 8 false alarms; trade-based finds 4 of 6 stories with 9 false alarms but none reaches HIGH (a price far out of line is a finding on its own); cash-intensive reaches HIGH for 3 of 7 customers.
+- Shell companies, real estate and luxury assets find most laundering customers but flag 45 to 69 ordinary customers per dataset, and at HIGH find none or one: their innocent look-alikes (start-ups, ordinary home buyers, wealthy buyers) look the same in these facts.
+- Sanctions finds every laundering customer but flags 132 to 153 others per dataset: a company a customer deals with is often close in name to a listed one. It is a screening step to be tightened with more data (dates of birth, countries), not a detector to rely on.
+- Funnel accounts and crypto cycling miss most stories; a funnel that collects in one month and sends in the next is not visible at one month end.
+- With the nine patterns added, the HIGH queue holds 138 and 160 false alarms on C and D (D2 on the same two datasets: 49 and 65; D3 was not scored on them): the precision of the whole queue is 0.13 to 0.15, with recall 0.43 to 0.46.
+- Not claimed: that all twelve patterns are validated. Each was measured on its own; nine of them have a precision of 0.2 or less; the three old ones are as in D-134.
+- No rule was changed after any sealed score.
+
 ## Root-cause analysis and detector D3 (2026-12-06, development data only)
 The owner asked for a detailed analysis of the false alarms, rule changes made on the development data only, a freeze, and one check on sealed data; and not to start the next stage. C and D could not serve any more (they were scored once with D2), so two new sealed datasets, E (seed 34000001) and F (seed 35000001), were made and are not opened until the rules are frozen, committed and pushed. The decision and all variants tried are in D-133.
 

@@ -1855,6 +1855,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Honest limits: each choice came from 3 stories per pattern per dataset and a few dozen ordinary customers, one value picked among two or three tried; the dev datasets are no longer clean tests; shell, real estate, luxury, cash-intensive and sanctions still flag many ordinary customers; trade look-alikes are not told apart; no rule was changed after any sealed score.
 - Who decided: Claude within the owner's approval of stage 6B.
 
+## D-138 - The nine patterns scored once each on the sealed datasets C and D
+- Date: 2026-12-06
+- Status: Accepted (point 6 of the owner's approval: evaluate each pattern independently)
+- Decision: The rules of D-136 and D-137 were committed, tested (1,631 tests passed on a clean copy) and pushed as `912443f`; only then were C and D scored for the nine patterns, once each, and A and B (development) for comparison. E and F were not used. No rule changed before or after.
+- Result: per pattern in docs/platform/PHASE6_DETECTION_PLAN.md. Pooled over C and D, any finding: hawala precision 0.217 and recall 0.833; trade-based 0.308 and 0.667; funnel 0.125 and 0.286; crypto 0.095 and 0.500; cash-intensive 0.066 and 0.571; shell 0.066 and 0.875; real estate 0.041 and 0.667; luxury 0.040 and 0.714; sanctions 0.021 and 1.000. All twelve together, combined risk score HIGH: C precision 0.153 and recall 0.463; D 0.126 and 0.434.
+- What it means: none of the nine is shown to work well; hawala and trade-based are usable as leads, shell, real estate, luxury and sanctions flag far too many ordinary customers, funnel and crypto miss most stories. Six stories per pattern make every number uncertain. The pattern values are month-end snapshots, so a pattern spread over two months can be missed.
+- Not claimed: that all twelve patterns are validated.
+- Trade-off we accept: wider coverage (twelve patterns) at the cost of a much larger HIGH queue (138 and 160 false alarms on C and D; D2 on the same datasets had 49 and 65, with three patterns).
+- Who decided: the owner asked; Claude ran it.
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals
