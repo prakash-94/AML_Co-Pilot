@@ -39,6 +39,22 @@ def confusion(flagged: set, positive: set, population: set) -> dict:
     }
 
 
+def truthy(value) -> bool:
+    """Input: a yes/no value as stored: a real boolean, or text such as "True", "false", "1", "0".
+
+    Raises ValueError for anything else. Text must not go through bool(): bool("False") is True,
+    which once made every innocent look-alike count as laundering (C-068).
+    """
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "t", "1", "yes", "y"):
+        return True
+    if text in ("false", "f", "0", "no", "n"):
+        return False
+    raise ValueError(f"cannot read {value!r} as yes or no")
+
+
 def day(value) -> date:
     """Input: a date or its text. Output: the date."""
     return date.fromisoformat(str(value)[:10])
@@ -69,7 +85,7 @@ class Truth:
         """Output: the stories of these patterns, this half and this kind."""
         return [
             name for name, s in self.stories.items()
-            if s["typology_code"] in typologies and bool(s["is_illicit"]) is illicit and split in ("ALL", s["data_split"])
+            if s["typology_code"] in typologies and truthy(s["is_illicit"]) is illicit and split in ("ALL", s["data_split"])
         ]
 
     @staticmethod

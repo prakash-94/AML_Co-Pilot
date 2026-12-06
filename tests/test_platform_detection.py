@@ -576,8 +576,8 @@ def test_the_version_changes_with_the_code_that_decides_and_not_with_line_ending
 
 # ── the scoring program, on a made-up answer key ──
 def story(name, typology="STRUCTURING", illicit=True, split="DEVELOPMENT", start="2026-05-01", end="2026-05-10"):
-    """Output: a made-up story."""
-    return {"scenario_id": name, "typology_code": typology, "is_illicit": illicit, "data_split": split, "start_date": start, "end_date": end}
+    """Output: a made-up story. The flag is text, as the answer key stores it."""
+    return {"scenario_id": name, "typology_code": typology, "is_illicit": str(illicit), "data_split": split, "start_date": start, "end_date": end}
 
 
 def part(scenario, kind, ident, role="SUBJECT"):
@@ -618,6 +618,24 @@ def test_scoring_counts_stories_customers_look_alikes_and_payments_by_half():
     held = metrics.score(truth, found, PEOPLE, OWNERS, ("STRUCTURING",), "HOLDOUT")
     assert held["customers"]["true_positives"] == 1 and held["stories"]["laundering"] == 1
     assert sum(held["customers"][k] for k in ("true_positives", "false_positives", "false_negatives", "true_negatives")) == len(PEOPLE) - 1
+
+
+@pytest.mark.parametrize("value, wanted", [(True, True), (False, False), ("True", True), ("False", False), ("true", True), ("0", False), ("1", True), (" no ", False)])
+def test_yes_and_no_are_read_from_text_as_they_are_stored(value, wanted):
+    assert metrics.truthy(value) is wanted
+
+
+def test_a_yes_or_no_that_cannot_be_read_stops_the_scoring():
+    with pytest.raises(ValueError, match="cannot read"):
+        metrics.truthy("maybe")
+    with pytest.raises(ValueError, match="cannot read"):
+        metrics.truthy(None)
+
+
+def test_an_innocent_look_alike_stored_as_the_text_false_is_not_laundering():
+    truth = metrics.Truth(*KEY, OWNERS)
+    assert truth.of(("STRUCTURING",), "ALL", True) == ["S1", "S2"]
+    assert truth.of(("STRUCTURING",), "ALL", False) == ["L1"]
 
 
 def test_a_shared_thing_is_not_a_laundering_customer():

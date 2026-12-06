@@ -1755,6 +1755,14 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## Challenge log
 
+### C-068 - The first scoring counted every innocent look-alike as laundering
+- Date: 2026-12-06
+- Symptom: The first scoring run printed 18 laundering stories for each pattern and "0 of 0" look-alikes, where the data should hold far fewer laundering stories and many look-alikes. The whole table was wrong and was not used.
+- Cause: The answer key stores its yes/no flag as text. The scoring code turned the text "False" into yes, because any non-empty text counts as yes in Python. The test answer key used real booleans, so no test could see it.
+- Fix: The flag is read strictly: the usual text forms are accepted and anything else stops the scoring (`metrics.truthy`). The test answer key now stores text, as the real one does; the old code fails three tests and the new code passes. The detection rules, limits and findings were not touched, so the saved findings stay valid. The wrong output was set aside, not deleted.
+- Lesson: A made-up answer key in tests must be stored the way the real one is.
+- Related: D-123
+
 ### C-067 - A busy account took 5 seconds to decide
 - Date: 2026-12-06
 - Symptom: The test data's accounts are quiet, and decisions took under a millisecond. A made-up account with 10,000 payments in 30 days took 5.3 seconds for the first decision of a day; with 3,000 it took 0.3 seconds.
