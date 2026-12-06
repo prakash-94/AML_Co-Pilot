@@ -29,7 +29,7 @@ from pathlib import Path
 
 from aml_platform import model
 from aml_platform.generator.batches import LANDING, build_batch
-from aml_platform.generator.config import GENERATOR_VERSION, ConfigError, GeneratorConfig
+from aml_platform.generator.config import ConfigError, GeneratorConfig, version_for
 from aml_platform.generator.storage import (
     Layout,
     ParquetSink,
@@ -44,6 +44,8 @@ __all__ = ["Layout", "OutputError", "generate", "parquet_bytes", "read_rows", "w
 PACKAGE = Path(__file__).resolve().parents[1]
 CHECKPOINTS = "_checkpoints"
 ACCEPTED = "_accepted"
+MANIFEST_NAME = "dataset_manifest.json"  # what a locked dataset holds, file by file (see manifest.py)
+LOCK_NAME = "DATASET_LOCK.json"  # present only when the dataset is locked
 SAVE_BY = ("batch", "part")
 
 
@@ -66,7 +68,7 @@ def run_identity(cfg: GeneratorConfig, save_by: str = "batch") -> dict:
         "save_by": save_by,
         "settings": cfg.as_dict(),
         "code": code_fingerprint(),
-        "generator_version": GENERATOR_VERSION,
+        "generator_version": version_for(cfg),
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
     }
 
@@ -91,9 +93,11 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def columns_for(area: str, name: str) -> list[str]:
-    """Input: an area and a feed or table name. Output: its columns from the approved model."""
-    return model.feed_columns()[name] if area == LANDING else model.answer_columns(name)
+def columns_for(area: str, name: str, data_model: str = "DM1") -> list[str]:
+    """Input: an area, a feed or table name and the data model (DM1, the original, by default). Output: its columns from the approved model."""
+    if area == LANDING:
+        return model.feed_columns(data_model)[name]
+    return model.answer_columns(name, data_model)
 
 
 def receipt_path(place, batch: int) -> Path:
@@ -267,6 +271,75 @@ def verify_dataset(place, cfg: GeneratorConfig, parts: int | None = None) -> Non
         )
 
 
+def read_lock(place) -> dict | None:
+    """Input: a dataset folder or Layout. Output: its lock record, or None when the dataset is not locked. Raises OutputError when a lock file exists but cannot be read."""
+    path = Layout.of(place).private / LOCK_NAME
+    if not path.is_file():
+        return None
+    try:
+        lock = json.loads(path.read_text(encoding="utf-8"))
+        lock["manifest_sha256"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise OutputError(f"{path} is not a readable lock file. Nothing was changed.") from error
+    return lock
+
+
+def lock_problems(place, lock: dict, code: str, cfg: GeneratorConfig | None = None) -> list[str]:
+    """Input: a dataset, its lock, the generator's code fingerprint now and (optionally) the settings now.
+
+    Output: every way the dataset or the code differs from what was locked (empty when nothing does): changed
+    code identity, changed settings, a changed manifest, a changed run identity, and every missing, modified or
+    unlisted data file. It only reads.
+    """
+    layout = Layout.of(place)
+    problems = []
+    if lock.get("code_fingerprint") != code:
+        problems.append(f"the generator code is not the code that made this dataset (locked with {lock.get('code_fingerprint')}, now {code})")
+    if cfg is not None:
+        if lock.get("config_hash") != cfg.fingerprint():
+            problems.append(f"the settings differ from the locked settings (locked {lock.get('config_hash')}, now {cfg.fingerprint()})")
+        if lock.get("generator_version") != version_for(cfg):
+            problems.append(f"the generator version differs (locked {lock.get('generator_version')}, now {version_for(cfg)})")
+    manifest_path = layout.private / MANIFEST_NAME
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        files = manifest["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return [*problems, f"{MANIFEST_NAME} is missing or unreadable"]
+    if hashlib.sha256(manifest_bytes).hexdigest() != lock["manifest_sha256"]:
+        problems.append(f"{MANIFEST_NAME} changed after the lock")
+    try:
+        if sha256_file(layout.private / "run_config.json") != manifest.get("identity_sha256"):
+            problems.append("run_config.json changed after the lock")
+    except OSError:
+        problems.append("run_config.json is missing")
+    for relative, facts in files.items():
+        file = layout.path(relative)
+        if not file.is_file():
+            problems.append(f"missing: {relative}")
+        elif sha256_file(file) != facts["sha256"]:
+            problems.append(f"changed after the lock: {relative}")
+    listed = set(files)
+    problems.extend(f"not in the manifest: {layout.relative(f)}" for f in sorted(layout.data_files()) if layout.relative(f) not in listed)
+    return problems
+
+
+def refuse_if_locked(place, cfg: GeneratorConfig, identity: dict) -> None:
+    """Raises OutputError when the folder holds a locked dataset. A locked dataset is read-only: it is never written to,
+    resumed, extended or repaired, whatever the settings. The message says why this run differs, if it does.
+    """
+    lock = read_lock(place)
+    if lock is None:
+        return
+    problems = lock_problems(place, lock, identity["code"], cfg)
+    detail = "".join(f"\n  {p}" for p in problems) or " (this code and these settings match the lock, but a locked dataset is still never written to)"
+    raise OutputError(
+        f"{Layout.of(place).private} is a locked dataset and is read-only. Nothing was written. "
+        f"Make a new, empty output folder, or check this one with the verify command.{detail}"
+    )
+
+
 def prepare_folder(place, identity: dict) -> None:
     """Creates the output folders or confirms they belong to this exact run.
 
@@ -345,6 +418,8 @@ def accept_parts(place, cfg: GeneratorConfig, parts: int, check_run_id: str) -> 
     layout = Layout.of(place)
     verify_dataset(layout, cfg, parts)
     done, new = accepted_parts(layout), []
+    if read_lock(layout) is not None and any(part not in done for part in range(1, parts + 1)):
+        raise OutputError(f"{layout.private} is a locked dataset and is read-only: no part can be accepted now.")
     for part in range(1, parts + 1):
         if part in done:
             continue
@@ -420,7 +495,7 @@ def write_unit(
         folder = f"{area}/{name}/batch={first:04d}"
         written = 0
         clock = time.perf_counter()
-        saved = sink.write(layout, folder, rows, columns_for(area, name))
+        saved = sink.write(layout, folder, rows, columns_for(area, name, cfg.data_model))
         saving += time.perf_counter() - clock
         clock = time.perf_counter()
         for relative in saved:
@@ -540,6 +615,7 @@ def generate(
     if save_by not in SAVE_BY:
         raise ConfigError(f"save_by must be one of {', '.join(SAVE_BY)}")
     layout, identity = Layout.of(place), run_identity(cfg, save_by)
+    refuse_if_locked(layout, cfg, identity)
     prepare_folder(layout, identity)
     protect_finished_parts(layout, cfg, identity, parts)
     run_id, started, clock = (

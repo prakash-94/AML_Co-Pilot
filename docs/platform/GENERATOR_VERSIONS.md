@@ -11,7 +11,7 @@ The data maker (the "generator") and the written design of its tables (the "data
 | Version | Data model | Profile | Status | Marked by |
 |---|---|---|---|---|
 | `0.1.0` | `DM1` | default (called `v1` in the plan) | **Built, frozen.** Made the pilot, the half-size set and the "normal" datasets | Git tag `gen-v0.1.0-pilot` (annotated), commit `5b1440e598b69e7113469b222c23480590f4db46` |
-| `0.2.0` | `DM2` | `c6` | **Approved design, not built.** Stage 6C step 2 onward. Makes the 6C development datasets `c6_a` and `c6_b` and the sealed datasets `6C-C` and `6C-D` | Nothing yet |
+| `0.2.0` | `DM2` | `c6` | **Profile, recipes, manifest and lock built (step 2).** The profile's data are, for now, the existing scenarios plus EMPTY DM2 fields; the DM2 content itself (templates, identifiers, price history, late arrival) arrives in steps 4 to 6. Will make the 6C development datasets `c6_a` and `c6_b` and the sealed datasets `6C-C` and `6C-D` | No tag yet |
 
 ## Baseline of version 0.1.0 / DM1 (measured in step 0A)
 
@@ -65,11 +65,32 @@ The run records the Python major and minor version in its identity, so a differe
 2. The default profile keeps writing `generator_version` `0.1.0` into the planted-scenario rows of the answer key. Those rows are part of what the fingerprint covers, so raising the global version number would silently change the pilot fingerprint (C-071). Only the `c6` profile reports `0.2.0`.
 3. New settings fields are left out of the saved settings while they hold their default values, so the old configuration hashes do not change.
 4. The data model keeps a DM1 view. DM2 adds nullable columns and new tables; it removes, renames or retypes nothing in DM1. The DM1 view hash above and every DM1 table's column list are pinned by a test (step 1).
-5. A dataset is made only into a new, empty folder. The generator already refuses a folder made by other code or settings. Step 2 adds a lock file for finished datasets that refuses a changed configuration, a changed code identity, a missing file or a changed checksum.
+5. A dataset is made only into a new, empty folder. The generator refuses a folder made by other code or settings. A finished dataset can be **locked** (`python -m aml_platform.generator lock --out <folder>`): its manifest and a lock file are written, and from then on the dataset is read-only. The generator will not write to it, resume it, add a part to it or repair it, whatever the settings, and the verify command (`... verify --out <folder>`, read-only) reports a changed code identity, changed settings, a missing file, a modified checksum, an unlisted file, a changed manifest or a changed run identity. A dataset is locked only from a clean, known commit.
 6. The tag is never moved or deleted without the owner's permission.
 
-## What is not built yet
+## Recipes and their hashes (measured in step 2)
 
-**Built in step 1 (design only):** data model DM2 exists in `docs/design/model_spec.py` and is read through `aml_platform/model.py` only when a caller asks for it (`model.model("DM2")`); DM1 stays the default. DM2 is DM1 plus 4 tables and 31 columns (listed in `docs/design/DM2_ADDITIONS.md`). Nothing uses DM2 yet: the generator, Bronze and Silver still read DM1. The DM1 view hash, the DM1 full-model hash, the three DM1 documents and every DM1 column list are pinned by `tests/test_platform_versions.py` and `tests/dm1_baseline.json`.
+The four original recipes keep their saved settings and hashes exactly; `profile` is left out of the saved settings while it is the default (`v1`).
 
-**Not built yet:** the `c6` profile, generator version `0.2.0`, the dataset manifest and the dataset lock (step 2), and the Bronze and Silver support for the DM2 fields (step 3). Each step needs the owner's separate approval.
+| Recipe | Profile | Data model | Reports | Configuration hash |
+|---|---|---|---|---|
+| `pilot` | v1 | DM1 | 0.1.0 | `78035eab9cc2085a` (unchanged) |
+| `half` | v1 | DM1 | 0.1.0 | `bb35f77e7a7cb884` (unchanged) |
+| `normal` | v1 | DM1 | 0.1.0 | `c075ff236f940477` (unchanged) |
+| `normal-half` | v1 | DM1 | 0.1.0 | `bfce4e4bc54b245c` (unchanged) |
+| `c6-dev` | c6 | DM2 | 0.2.0 | `2f21eae192a949f4` (seed 61000001, normal-half sizes: **provisional**) |
+| `c6-dry` | c6 | DM2 | 0.2.0 | `45fc99dc9c330012` (seed 60000001, half-size: **provisional**) |
+
+`c6-dev` is three parts for each development dataset: 6C-A with the default seed and `--seed 62000001` for 6C-B (`... run --out local_data/c6_a --recipe c6-dev --parts 3`). The sizes are provisional: the real scenario counts, the 12-month period and the capacity come from the capacity worksheet (step 4) and the dry-run (step 9). The sealed datasets are never made from these recipes; their seeds are in the vault.
+
+## Manifest and lock
+
+A manifest (`dataset_manifest.json`, in the dataset's private folder) records: generator version, data model, profile, Git commit, seed (for a sealed dataset the vault's commitment id instead, never the seed), configuration hash, the saved settings, the generator's code fingerprint, the versions of Python and pyarrow, the number of parts, the dataset fingerprint, the checksum of `run_config.json`, and the row count, size and SHA-256 of every data file. It holds no time, so making it twice from the same files gives the same bytes. The lock file (`DATASET_LOCK.json`) holds the manifest's own checksum, the code fingerprint, the configuration hash, the version, the commit and the lock time.
+
+## Built and not built
+
+**Built in step 1 (design only):** data model DM2 exists in `docs/design/model_spec.py` and is read through `aml_platform/model.py` only when a caller asks for it (`model.model("DM2")`); DM1 stays the default. DM2 is DM1 plus 4 tables and 31 columns (listed in `docs/design/DM2_ADDITIONS.md`). The DM1 view hash, the DM1 full-model hash, the three DM1 documents and every DM1 column list are pinned by `tests/test_platform_versions.py` and `tests/dm1_baseline.json`.
+
+**Built in step 2:** generator version `0.2.0` for the `c6` profile and `version_for(cfg)` (the default profile keeps writing `0.1.0` into the answer key); the recipes `c6-dev` and `c6-dry`; under the `c6` profile the generator writes the DM2 columns (empty) and the four DM2-only tables (no rows); `aml_platform/generator/manifest.py` (manifest, lock, verify) and the `lock` and `verify` commands; the refusal to write to a locked dataset. The default profile still writes exactly the DM1 columns and feeds; the pinned pilot and half-size fingerprints and every earlier recipe's configuration and identity hashes are unchanged (`tests/test_platform_generator_versions.py`).
+
+**Not built yet:** Bronze and Silver support for the DM2 fields (step 3); any real DM2 content such as templates, identifiers, price history and late arrival (steps 4 to 6); the leakage checks (step 7); the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.

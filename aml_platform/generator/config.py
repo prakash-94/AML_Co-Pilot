@@ -6,6 +6,13 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 
 GENERATOR_VERSION = "0.1.0"
+# The c6 profile (stage 6C, D-144) reports 0.2.0; every other recipe keeps reporting 0.1.0. The version is written into the
+# planted-scenario rows of the answer key, and the dataset fingerprint covers those rows, so raising GENERATOR_VERSION itself
+# would silently change the pilot's fingerprint (C-071). Always ask version_for(cfg).
+GENERATOR_VERSION_C6 = "0.2.0"
+# "v1" is the original behaviour and data model DM1 (the default). "c6" is stage 6C and data model DM2.
+PROFILES = ("v1", "c6")
+DEFAULT_PROFILE = "v1"
 # party mix -> the number of outside parties its fixed list needs in every batch
 MINIMUM_PARTIES = {"standard": 150, "lean": 125}
 
@@ -48,6 +55,9 @@ class GeneratorConfig:
     neighbour_share: float = 0.2  # with "neighbour": how often the other side is in the part before
     exact_business_quota: bool = False  # True: every batch has exactly business_share companies
     party_mix: str = "standard"  # "lean": fewer outside parties, few of them with company records
+    # "c6": stage 6C, data model DM2 (D-144). Left out of as_dict while it is "v1", so the saved settings and the
+    # configuration hash of every earlier recipe stay exactly as they were.
+    profile: str = DEFAULT_PROFILE
 
     def validate(self) -> None:
         """Raise ConfigError when the sizes do not divide into equal batches or cannot work together."""
@@ -82,6 +92,13 @@ class GeneratorConfig:
             )
         if self.locations < 20:
             raise ConfigError("locations must be at least 20")
+        if self.profile not in PROFILES:
+            raise ConfigError(f"profile must be one of {', '.join(PROFILES)}")
+
+    @property
+    def data_model(self) -> str:
+        """The data model this recipe writes: DM2 for the c6 profile, DM1 (the frozen original) for every other."""
+        return "DM2" if self.profile == "c6" else "DM1"
 
     @property
     def batches(self) -> int:
@@ -144,7 +161,10 @@ class GeneratorConfig:
 
     def as_dict(self) -> dict:
         """Output: the settings as plain values that can be saved as JSON."""
-        return {**asdict(self), "period_start": self.period_start.isoformat()}
+        values = {**asdict(self), "period_start": self.period_start.isoformat()}
+        if self.profile == DEFAULT_PROFILE:
+            del values["profile"]  # keeps every earlier recipe's saved settings and hash unchanged
+        return values
 
     @classmethod
     def from_dict(cls, values: dict) -> "GeneratorConfig":
@@ -156,6 +176,11 @@ class GeneratorConfig:
     def fingerprint(self) -> str:
         """Output: a short code that changes when any setting changes."""
         return hashlib.sha256(json.dumps(self.as_dict(), sort_keys=True).encode()).hexdigest()[:16]
+
+
+def version_for(cfg: GeneratorConfig) -> str:
+    """Input: a recipe. Output: the generator version it reports: 0.2.0 for the c6 profile, 0.1.0 for every other recipe (C-071)."""
+    return GENERATOR_VERSION_C6 if cfg.profile == "c6" else GENERATOR_VERSION
 
 
 # Half the pilot, with the same amount of everything per group of 250 customers. Two of these parts are
@@ -200,9 +225,18 @@ NORMAL_HALF = replace(
     past_cases=100,
     legacy_alerts=300,
 )
+# Stage 6C recipes (D-144). PROVISIONAL sizes: the real counts per scenario, the 12-month period and the capacity come
+# from the capacity worksheet (step 4) and the dry-run (step 9). In step 2 the c6 profile is a distinct, versioned profile whose
+# data are the existing scenarios plus EMPTY DM2 fields: the DM2 content itself arrives in steps 4 to 6. The development
+# datasets are three parts of c6-dev: 6C-A with seed 61000001 (the default) and 6C-B with --seed 62000001. The sealed
+# datasets are never made from here: their seeds are in the vault.
+C6_DEV = replace(NORMAL_HALF, name="c6-dev", seed=61000001, profile="c6")
+C6_DRY = replace(HALF_PART, name="c6-dry", seed=60000001, profile="c6")  # a small run-through only; its seed is not a dataset's
 RECIPES = {
     "pilot": GeneratorConfig(),
     "half": HALF_PART,
     "normal": NORMAL,
     "normal-half": NORMAL_HALF,
+    "c6-dev": C6_DEV,
+    "c6-dry": C6_DRY,
 }

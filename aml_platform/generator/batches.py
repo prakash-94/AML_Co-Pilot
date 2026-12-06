@@ -143,17 +143,28 @@ def _shuffled(cfg: GeneratorConfig, batch: int, name: str, rows: list[dict]) -> 
     return rows
 
 
-def _ordered(rows: list[dict], columns: list[str], name: str) -> list[dict]:
-    """Output: rows with exactly the approved columns. Raises ValueError when a row has missing or extra columns."""
+def _ordered(
+    rows: list[dict], columns: list[str], name: str, optional: frozenset = frozenset()
+) -> list[dict]:
+    """Output: rows with exactly the approved columns. Input: rows, the model's columns, the table name and the columns a row may leave out.
+
+    A left-out optional column is written empty. For data model DM1 `optional` is empty, so nothing changes there.
+    Raises ValueError when a row has missing or extra columns.
+    """
     result = []
     for row in rows:
         public = {k: v for k, v in row.items() if not k.startswith("_")}
-        if set(public) != set(columns):
+        if not set(public) <= set(columns) or not set(columns) - set(public) <= optional:
             raise ValueError(
                 f"{name}: columns differ from the model: {sorted(set(public) ^ set(columns))}"
             )
-        result.append({column: public[column] for column in columns})
+        result.append({column: public.get(column) for column in columns})
     return result
+
+
+def _added(columns: list[str], original: list[str] | None) -> frozenset:
+    """Input: a table's columns in this data model and in DM1 (None when DM1 has no such table). Output: the columns DM2 added."""
+    return frozenset(columns) - frozenset(original or ())
 
 
 def build_batch(
@@ -170,14 +181,19 @@ def build_batch(
         raise ValueError(f"batch must be 0 to {cfg.batches * parts}")
     typologies = model.typologies()
     ref = reference.build(cfg, typologies)
-    feeds, answers = model.feed_columns(), {}
+    # DM1 is the default and gives exactly the columns it always did. Under DM2 (the c6 profile) the optional DM2
+    # columns are written empty and the DM2-only tables are written with no rows: the DM2 content itself comes later (D-144).
+    original_feeds = model.feed_columns()
+    feeds, answers = model.feed_columns(cfg.data_model), {}
+    new_feeds = {name: [] for name in feeds if name not in original_feeds}
     if batch == 0:
-        landing = ref.rows
+        landing = {**ref.rows, **new_feeds}
     else:
         cell = build_cell(cfg, ref, batch)
         ledger = Ledger(cell)
         part = cfg.locate(batch)[0] + 1
         answers = plant(ledger, plan(cfg, [code for code, _ in typologies], part)[batch])
+        answers = {**answers, **{n: [] for n in model.answer_tables(cfg.data_model) if n not in answers}}
         add_background(ledger, cfg.payments_per_batch)
         history = add_history(ledger)
         landing = {
@@ -193,7 +209,10 @@ def build_batch(
         }
     output = {}
     for name, rows in landing.items():
-        output[(LANDING, name)] = _shuffled(cfg, batch, name, _ordered(rows, feeds[name], name))
+        optional = _added(feeds[name], original_feeds.get(name))
+        output[(LANDING, name)] = _shuffled(cfg, batch, name, _ordered(rows, feeds[name], name, optional))
     for name, rows in answers.items():
-        output[(ANSWERS, name)] = _ordered(rows, model.answer_columns(name), name)
+        columns = model.answer_columns(name, cfg.data_model)
+        original = model.answer_columns(name) if name in model.ANSWER_TABLES else None
+        output[(ANSWERS, name)] = _ordered(rows, columns, name, _added(columns, original))
     return output

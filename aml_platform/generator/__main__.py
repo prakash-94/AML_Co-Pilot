@@ -7,6 +7,13 @@ Adding a part (two "half" parts together are the size of the pilot):
 python -m aml_platform.generator run --out local_data/two_parts --recipe half --parts 1
 python -m aml_platform.generator run --out local_data/two_parts --recipe half --parts 2
 
+Stage 6C (D-144): the c6 profile has its own recipes, for example
+python -m aml_platform.generator run --out local_data/c6_a --recipe c6-dev --parts 3        (6C-A, seed 61000001)
+python -m aml_platform.generator run --out local_data/c6_b --recipe c6-dev --seed 62000001 --parts 3   (6C-B)
+Lock a finished dataset (needs a clean, committed tree) and check a lock; a locked dataset is read-only:
+python -m aml_platform.generator lock   --out local_data/c6_a
+python -m aml_platform.generator verify --out local_data/c6_a
+
 Making more than 1,000 customers in all needs the owner's approval.
 """
 
@@ -16,8 +23,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from aml_platform.generator.activity import GenerationError
-from aml_platform.generator.config import RECIPES, ConfigError
-from aml_platform.generator.writer import OutputError, accepted_parts, generate
+from aml_platform.generator.config import RECIPES, ConfigError, GeneratorConfig
+from aml_platform.generator.manifest import lock_dataset, verify_lock
+from aml_platform.generator.writer import OutputError, accepted_parts, generate, read_identity
 
 
 def say(message: str) -> None:
@@ -44,6 +52,11 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--stop-after", type=int, help="stop after writing this many batches, to try restarting"
     )
+    lock = commands.add_parser("lock", help="lock a finished dataset: write its manifest and make it read-only")
+    lock.add_argument("--out", type=Path, required=True)
+    lock.add_argument("--sealed-commitment", help="a sealed dataset's commitment id (its manifest then holds no seed)")
+    verify = commands.add_parser("verify", help="check a locked dataset against its lock (reads only)")
+    verify.add_argument("--out", type=Path, required=True)
     check = commands.add_parser("check", help="validate a complete dataset")
     check.add_argument("--out", type=Path, required=True)
     check.add_argument(
@@ -76,6 +89,19 @@ def main(argv: list[str] | None = None) -> int:
             if summary["fingerprint"]:
                 say(f"dataset fingerprint {summary['fingerprint'][:16]}")
             return 0
+        if args.command == "lock":
+            cfg = GeneratorConfig.from_dict(read_identity(args.out)["settings"])
+            record = lock_dataset(args.out, cfg, sealed_commitment=args.sealed_commitment)
+            say(f"locked: {record['profile']} / {record['data_model']} / generator {record['generator_version']}, commit {record['git_commit']}, {record['parts']} part(s)")
+            say(f"manifest sha256 {record['manifest_sha256']}")
+            return 0
+        if args.command == "verify":
+            cfg = GeneratorConfig.from_dict(read_identity(args.out)["settings"])
+            problems = verify_lock(args.out, cfg)
+            for problem in problems:
+                say(f"PROBLEM: {problem}")
+            say("the dataset matches its lock" if not problems else f"{len(problems)} problem(s): the dataset does not match its lock")
+            return 1 if problems else 0
         from aml_platform.quality.report import render, run_checks, save_results
 
         outcome = run_checks(args.out)

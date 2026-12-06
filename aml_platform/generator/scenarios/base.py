@@ -11,7 +11,7 @@ from datetime import datetime
 
 from aml_platform.generator import names
 from aml_platform.generator.activity import ATM_DEPOSIT_SHARE, GenerationError, Ledger
-from aml_platform.generator.config import GENERATOR_VERSION, GeneratorConfig
+from aml_platform.generator.config import GeneratorConfig, version_for
 from aml_platform.generator.population import (
     Account,
     Business,
@@ -340,7 +340,7 @@ class Context:
             "data_split": SPLIT_BY_VARIANT[self.slot.variant],
             "start_date": self.cfg.day(min(days)).isoformat(),
             "end_date": self.cfg.day(max(days)).isoformat(),
-            "generator_version": GENERATOR_VERSION,
+            "generator_version": version_for(self.cfg),
             "random_seed": str(self.cfg.seed),
         }
         return row, self.entities, records
