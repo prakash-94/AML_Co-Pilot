@@ -1808,6 +1808,15 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Final check: two new sealed datasets, E (seed 34000001) and F (seed 35000001), made after the plan was approved and not opened until the rules are frozen, committed and pushed. Each is scored once.
 - Who decided: the owner asked for the analysis and the one-time check; Claude chose the changes within it.
 
+## D-134 - Detector D3 scored once on the sealed datasets E and F
+- Date: 2026-12-06
+- Status: Accepted (the owner: freeze the rules, then evaluate once on sealed data)
+- Decision: The rules of D-133 were committed, tested (1,609 tests passed on a clean copy) and pushed as `3e00c5b`; only then were E and F opened. Each was scored once. No rule changed before or after.
+- Result (customers right / false alarms / missed, combined risk score HIGH): E 12 / 11 / 10 (precision 0.522, recall 0.545); F 4 / 15 / 18 (0.210, 0.182); together 16 / 26 / 28 (0.381, 0.364). False-positive rate 0.002. The development datasets A and B: 10 / 12 / 11 (0.455, 0.476) and 4 / 20 / 17 (0.167, 0.191). By pattern, in docs/platform/PHASE6_DETECTION_PLAN.md.
+- What it means: precision of the HIGH queue about 2.3 times that of D2 on the earlier sealed pair (0.381 against 0.162), recall lower (0.364 against 0.478). The two sealed sets differ widely (F is much worse than E), so the result is a range. The money mule rule found 3 of 3 stories on E and 1 of 3 on F.
+- Trade-off we accept: fewer false alarms cost recall again; a business that structures cash and a mule that pays three or more payees are not caught; E and F are spent for D3, so any further change needs new sealed datasets and the owner's approval for making them.
+- Who decided: the owner asked; Claude ran it.
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals

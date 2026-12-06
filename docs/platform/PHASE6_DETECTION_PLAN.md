@@ -214,3 +214,41 @@ The owner asked for a detailed analysis of the false alarms, rule changes made o
 
 Label-free: findings on A 164 to 76, at HIGH 74 to 23; payments held by the fast path 232 to 36 (B: 188 to 37). Fast path and Gold still agree on every compared fact. Not changed: structuring look-alikes cannot be told apart with the facts Gold holds (Gold has no near-limit count for a shorter window than 90 days; adding it needs approval). Only the three patterns have a detector, so results can be given for three typologies; the other nine are Not measured yet.
 
+**Scores of D3 (saved and pushed code `3e00c5b`, detector `D3-efe5fac6d15a`; each sealed dataset scored once, 2026-12-06).** Customers right / false alarms / missed; fast path equals Gold on every compared fact (A 2,243,126; B 2,221,691; E 2,231,508; F 2,228,154).
+| Dataset | View | Stories found | Customers | Precision | Recall | F1 | False-positive rate |
+|---|---|---|---|---|---|---|---|
+| A (development), D2 before | combined score HIGH | - | 8 / 57 / 13 | 0.123 | 0.381 | 0.186 | 0.009 |
+| A (development) | any finding | 8 of 9 | 10 / 60 / 11 | 0.143 | 0.476 | 0.220 | 0.010 |
+| A (development) | combined score HIGH | - | 10 / 12 / 11 | 0.455 | 0.476 | 0.465 | 0.002 |
+| B (development), D2 before | combined score HIGH | - | 6 / 69 / 15 | 0.080 | 0.286 | 0.125 | 0.011 |
+| B (development) | any finding | 7 of 9 | 7 / 67 / 14 | 0.095 | 0.333 | 0.147 | 0.011 |
+| B (development) | combined score HIGH | - | 4 / 20 / 17 | 0.167 | 0.191 | 0.178 | 0.003 |
+| **E (sealed)** | any finding | 9 of 9 | 15 / 56 / 7 | 0.211 | 0.682 | 0.323 | 0.009 |
+| **E (sealed)** | findings at HIGH | 7 of 9 | 13 / 11 / 9 | 0.542 | 0.591 | 0.565 | 0.002 |
+| **E (sealed)** | combined score HIGH | - | 12 / 11 / 10 | 0.522 | 0.545 | 0.533 | 0.002 |
+| **F (sealed)** | any finding | 6 of 9 | 6 / 61 / 16 | 0.090 | 0.273 | 0.135 | 0.010 |
+| **F (sealed)** | findings at HIGH | 4 of 9 | 4 / 15 / 18 | 0.210 | 0.182 | 0.195 | 0.003 |
+| **F (sealed)** | combined score HIGH | - | 4 / 15 / 18 | 0.210 | 0.182 | 0.195 | 0.003 |
+| E and F together, combined score HIGH | | | 16 / 26 / 28 | 0.381 | 0.364 | 0.373 | 0.002 |
+| C and D together under D2, combined score HIGH (before) | | | 22 / 114 / 24 | 0.162 | 0.478 | 0.242 | 0.010 |
+
+**Each pattern, on the sealed datasets** (customers right / false alarms / missed; precision; recall; false-positive rate). Only three of the 12 typologies have a detector; the other nine are Not measured yet (stage 6B).
+| Pattern | Dataset | Any finding | Findings at HIGH |
+|---|---|---|---|
+| Structuring | E | 3 / 15 / 0; 0.167; 1.000; 0.003 | 1 / 4 / 2; 0.200; 0.333; 0.001 |
+| Structuring | F | 2 / 15 / 1; 0.118; 0.667; 0.003 | 0 / 2 / 3; 0.000; 0.000; 0.000 |
+| Layering | E | 4 / 38 / 6; 0.095; 0.400; 0.006 | 4 / 3 / 6; 0.571; 0.400; 0.001 |
+| Layering | F | 3 / 42 / 6; 0.067; 0.333; 0.007 | 3 / 8 / 6; 0.273; 0.333; 0.001 |
+| Money mule | E | 7 / 5 / 2; 0.583; 0.778; 0.001 | 7 / 5 / 2; 0.583; 0.778; 0.001 |
+| Money mule | F | 1 / 6 / 9; 0.143; 0.100; 0.001 | 1 / 6 / 9; 0.143; 0.100; 0.001 |
+
+Fast path, laundering payments held before they went / other payments held: A 10 of 72 and 26 of 118,387; B 6 of 67 and 31 of 118,315; E 13 of 79 and 10 of 118,367; F 5 of 75 and 46 of 118,331.
+
+**What this shows, plainly:**
+- On the two sealed datasets together, the HIGH queue is right for 0.381 of its customers (D2 on the earlier sealed pair: 0.162): false alarms fell from 114 to 26 customers of about 12,000. Recall fell from 0.478 to 0.364. The two pairs are different datasets, so this is a comparison of two measurements, not a controlled one.
+- The two sealed datasets disagree widely: E 0.522 precision and 0.545 recall, F 0.210 and 0.182. With 9 stories and about 22 laundering customers per dataset, one story moves a result by a third. Treat the result as "somewhere between F and E".
+- Development data A improved the most (0.123 to 0.455), then B (0.080 to 0.167), then the sealed ones (0.38 together). The size of that order is some sign of fitting to A and B, which the rules were refined on, as expected.
+- False negatives: 28 of 44 laundering customers are missed in the HIGH queue on E and F together. The money mule rule is the unstable one: all 3 stories on E and 1 of 3 on F (it needs 2 or fewer payees, and a mule that pays 3 is missed). Structuring at HIGH missed 2 of 3 and 3 of 3 stories; its look-alikes are still not separable with the facts Gold holds.
+- The cost named in D-133 is real and not measured separately: a business that structures cash is no longer caught until stage 6B.
+- No rule was changed after seeing any sealed score. E and F are now used up for D3.
+
