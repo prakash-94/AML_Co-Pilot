@@ -214,7 +214,7 @@ Approved design (profiles inside the existing generator; declarative held-out te
 |---|---|---|
 | 0A | Verify the baseline, run the full suite once on a clean copy, record fingerprints and hashes, create and push only the annotated tag `gen-v0.1.0-pilot` | **Done 2026-12-06** (1,688 passed, 0 skipped) |
 | 0B | Documents and board only: version register, test baseline, access-control record, withdrawn drafts, decisions | **Done 2026-12-06** (this step; no code changed) |
-| 1 | DM2 design and the pinned DM1 view (`model_spec.py`, `model.py`, `tests/test_platform_versions.py`) | Not started |
+| 1 | DM2 design and the pinned DM1 view (`model_spec.py`, `model.py`, `tests/test_platform_versions.py`, `tests/dm1_baseline.json`, `DM2_ADDITIONS.md`) | **Done 2026-12-06** (design only; nothing reads DM2 yet) |
 | 2 | Profile `c6`, version `0.2.0`, dataset manifest and lock (`config.py`, `writer.py`, `__main__.py`) | Not started |
 | 3 | Bronze and Silver contracts accept the DM2 fields; list identifiers become tokens (local stand-in only) | Not started |
 | 4 | Template vocabulary, validator, interpreter, development templates 1 to 4 and families 1 to 5, capacity worksheet | Not started |

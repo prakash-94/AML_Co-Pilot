@@ -274,14 +274,15 @@ flowchart LR
     FOUND --> VAULT["built: sealed seed vault outside the project; only fingerprints published (D-140)"]
     FOUND --> G1{{"gate G1: accepted by the owner"}}
     G1 --> TAG["built (step 0A): baseline tag gen-v0.1.0-pilot at 5b1440e; 1,688 tests passed, 0 skipped"]
-    TAG --> S2["planned: 6C-2 steps 1 to 10 (DM2, profile c6, contracts, templates, independent agent workspace, capacity test); step 0B documents done"]
+    TAG --> DM2["tested, not integrated (step 1): data model DM2 = DM1 plus 4 tables and 31 columns; DM1 pinned byte for byte; read by nothing yet"]
+    DM2 --> S2["planned: 6C-2 steps 2 to 10 (profile c6, contracts, templates, independent agent workspace, capacity test)"]
     S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
     G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
     DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
     classDef tested fill:#fff4c2,stroke:#a08000
     classDef built fill:#d9f2d9,stroke:#2e7d32
     classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
-    class MIG,CON,STATE,SBP tested
+    class MIG,CON,STATE,SBP,DM2 tested
     class VAULT,TAG built
     class S2,G2,DATA,D6 planned
 ```

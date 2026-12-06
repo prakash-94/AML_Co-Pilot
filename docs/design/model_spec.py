@@ -1,13 +1,13 @@
 """The AML platform data model (Phase 1 DESIGN). This file is the single source of truth.
 
 It creates no data and no database tables. Running it checks the design and rewrites data_model.json,
-DATA_DICTIONARY.md and ER_DIAGRAMS.md:
+DATA_DICTIONARY.md and ER_DIAGRAMS.md (the frozen data model DM1) and DM2_ADDITIONS.md (what data model DM2 adds):
 
     python docs/design/model_spec.py
 
 Column line format:  name | TYPE | flags | description
   flags: pk, null (may be empty), uq (unique), fk=schema.table.column, pii=DIRECT|QUASI|SENSITIVE, untrusted
-Decisions behind the design: D-039 to D-052 in DECISIONS.md.
+Decisions behind the design: D-039 to D-052 in DECISIONS.md. DM2 (stage 6C, D-144) only adds to DM1; see the DM2 section.
 """
 
 import copy
@@ -36,9 +36,8 @@ def in_words(values: tuple[str, ...]) -> str:
     return ", ".join(values[:-1]) + " or " + values[-1]
 
 
-def table(schema, name, group, grain, columns, *, checks=(), cluster=(), unique=(), rows=None, source=None, restricted=False,
-          append_only=False):
-    """Register one table. Input: its schema, name, area, one-row meaning and column lines. Raises ValueError on an unknown flag."""
+def _parse_columns(name, columns):
+    """Input: a table name and its column lines. Output: the column dicts. Raises ValueError on a bad line or an unknown flag."""
     cols = []
     for line in columns.strip().splitlines():
         parts = [p.strip() for p in line.split("|")]
@@ -62,9 +61,20 @@ def table(schema, name, group, grain, columns, *, checks=(), cluster=(), unique=
             else:
                 raise ValueError(f"{name}: unknown flag {flag}")
         cols.append(col)
-    TABLES.append({"schema": schema, "name": name, "group": group, "grain": grain, "columns": cols, "checks": list(checks),
-                   "cluster_by": list(cluster), "unique": [list(u) for u in unique], "rows_at_full_scale": rows,
-                   "source_feed": source, "restricted": restricted, "append_only": append_only})
+    return cols
+
+
+def _make_table(schema, name, group, grain, columns, *, checks=(), cluster=(), unique=(), rows=None, source=None, restricted=False,
+                append_only=False):
+    """Input: a table's schema, name, area, one-row meaning and column lines. Output: the table dict. Raises ValueError on an unknown flag."""
+    return {"schema": schema, "name": name, "group": group, "grain": grain, "columns": _parse_columns(name, columns),
+            "checks": list(checks), "cluster_by": list(cluster), "unique": [list(u) for u in unique], "rows_at_full_scale": rows,
+            "source_feed": source, "restricted": restricted, "append_only": append_only}
+
+
+def table(schema, name, group, grain, columns, **options):
+    """Register one DM1 table. Input: its schema, name, area, one-row meaning and column lines (options as _make_table). Raises ValueError on an unknown flag."""
+    TABLES.append(_make_table(schema, name, group, grain, columns, **options))
 
 
 # ───────────────────────────── silver: reference ─────────────────────────────
@@ -681,6 +691,100 @@ rows_returned | BIGINT | null | How much came back
 """, checks=["decision IN ('ALLOWED','DENIED')"], append_only=True)
 
 # ───────────────────────────── typology coverage ─────────────────────────────
+# ───────────────────────────── DM2 additions (stage 6C; D-144) ─────────────────────────────
+# DM1 (everything above) is frozen: nothing in it changes. DM2 is DM1 plus ONLY what is listed here. Every added column is
+# optional (it may be empty), so data made under DM1 stays valid. A DM1 reader never sees any of this: build_model("DM1")
+# is the default and returns exactly what it always returned (pinned by tests/test_platform_versions.py).
+DATA_MODEL_VERSIONS = ("DM1", "DM2")
+LIST_IDENTIFIER_TYPES = ("NATIONAL_ID", "COMPANY_REGISTRATION")  # the only kinds that can make an authoritative match (SBP-1)
+ALIAS_KINDS = ("ALIAS", "SPELLING_VARIANT", "FORMER_NAME")
+PRICE_PROVENANCE = ("SYNTHETIC_BASELINE", "SYNTHETIC_SHOCK")
+TEMPLATE_SETS = ("DEVELOPMENT_TEMPLATE", "HELDOUT_TEMPLATE", "DEVELOPMENT_FAMILY", "HELDOUT_FAMILY")
+LINK_ENTITY_TYPES = ("BUSINESS", "COUNTERPARTY", "DEVICE", "WALLET")  # never CUSTOMER or ACCOUNT: a customer is in one scenario only
+DM2_EXTENSIONS: dict[str, dict] = {}  # 'schema.table' -> {"columns": [...], "checks": [...]} added to a DM1 table
+DM2_TABLES: list[dict] = []  # tables that exist only in DM2
+# The raw feed name of each new protected column (Silver keeps the token, Bronze holds the value as the feed sent it).
+RAW_NAMES_DM2 = {"identifier_token": "identifier_value", "registration_id_token": "registration_identifier"}
+
+
+def extend_dm1(full, columns, checks=()):
+    """Add optional columns (and CHECK rules) to a DM1 table in DM2 only. Input: 'schema.table', column lines, rules. Raises ValueError on a bad line."""
+    DM2_EXTENSIONS[full] = {"columns": _parse_columns(full, columns), "checks": list(checks)}
+
+
+def table_dm2(schema, name, group, grain, columns, **options):
+    """Register a table that exists only in DM2. Input: as table(). Raises ValueError on an unknown flag."""
+    DM2_TABLES.append(_make_table(schema, name, group, grain, columns, **options))
+
+
+extend_dm1("silver.watchlist_entry", """
+identifier_type | STRING | null | NATIONAL_ID or COMPANY_REGISTRATION: the only kinds of identifier that can make an authoritative match (empty when the entry has none)
+identifier_token | STRING | null pii=QUASI | Keyed token of the listed identifier (not readable); the feed sends it as identifier_value
+alias_group_id | STRING | null | Entries for the same listed party share this id
+program_code | STRING | null | Made-up sanctions program code
+program_name | STRING | null | Made-up sanctions program name
+""", checks=["identifier_type IS NULL OR " + one_of("identifier_type", LIST_IDENTIFIER_TYPES),
+             "(identifier_type IS NULL) = (identifier_token IS NULL)", "(program_code IS NULL) = (program_name IS NULL)"])
+
+extend_dm1("silver.business", """
+registration_id_token | STRING | null pii=QUASI | Keyed token of the company registration number (not readable); the feed sends it as registration_identifier
+""")
+
+extend_dm1("eval.scenario_record", """
+arrived_late | BOOLEAN | null | True when the bank recorded the event days after it happened (empty for events that are not payments)
+late_days | INT | null | Days between the event and the bank's record of it (empty for events that are not payments)
+""", checks=["late_days IS NULL OR late_days >= 0", "(arrived_late IS NULL) = (late_days IS NULL)"])
+
+table_dm2("silver", "watchlist_alias", "watchlist", "one other name or spelling of a listed party", """
+alias_id | STRING | pk | Opaque id
+watchlist_entry_id | STRING | fk=silver.watchlist_entry.watchlist_entry_id | The list entry this name belongs to
+alias_name | STRING | | Made-up other name or spelling of the listed party (never a real person or company)
+alias_kind | STRING | | ALIAS, SPELLING_VARIANT or FORMER_NAME
+""", checks=[one_of("alias_kind", ALIAS_KINDS)], unique=[("watchlist_entry_id", "alias_name")], rows="about 10,000 (assumption)",
+           source="watchlist_alias")
+
+table_dm2("silver", "commodity_price_history", "trade", "one price range of one goods type over a period", """
+price_history_id | STRING | pk | Opaque id
+hs_code | STRING | fk=silver.commodity.hs_code | Goods type the range is for
+effective_from | DATE | | First day this price range applies
+effective_to | DATE | null | Last day it applies; empty while it is the current range
+currency_code | STRING | | Currency the prices are quoted in
+price_low | DECIMAL(18,4) | | Low end of the normal range, in that currency
+price_typical | DECIMAL(18,4) | | Typical price per unit, in that currency
+price_high | DECIMAL(18,4) | | High end of the normal range, in that currency
+source | STRING | | Made-up name of the price source
+provenance | STRING | | SYNTHETIC_BASELINE (an ordinary range) or SYNTHETIC_SHOCK (a made-up market move)
+""", checks=["price_low >= 0", "price_low <= price_typical AND price_typical <= price_high",
+             "effective_to IS NULL OR effective_to >= effective_from", "length(currency_code) = 3", one_of("provenance", PRICE_PROVENANCE)],
+           unique=[("hs_code", "effective_from")], rows="about 5,000 (assumption)", source="commodity_price_history")
+
+table_dm2("eval", "scenario_template", "ground_truth", "which template or look-alike family a scenario was made from", """
+scenario_id | STRING | pk fk=eval.scenario.scenario_id | Scenario
+template_code | STRING | | Template or look-alike family it came from (for example T3 or L2)
+template_set | STRING | | DEVELOPMENT_TEMPLATE, HELDOUT_TEMPLATE, DEVELOPMENT_FAMILY or HELDOUT_FAMILY
+signature | STRING | | The template's signature (shape, speed, number of accounts, how it hides) as JSON text
+""", checks=[one_of("template_set", TEMPLATE_SETS)], restricted=True)
+
+table_dm2("eval", "scenario_link", "ground_truth", "one entity shared on purpose by two scenarios of different patterns", """
+link_id | STRING | pk | Id
+scenario_id | STRING | fk=eval.scenario.scenario_id | One scenario of the pair
+linked_scenario_id | STRING | fk=eval.scenario.scenario_id | The other scenario of the pair
+link_entity_type | STRING | | BUSINESS, COUNTERPARTY, DEVICE or WALLET: what the two share
+link_entity_id | STRING | | Which one
+""", checks=[one_of("link_entity_type", LINK_ENTITY_TYPES), "scenario_id <> linked_scenario_id"],
+           unique=[("scenario_id", "linked_scenario_id", "link_entity_type", "link_entity_id")], restricted=True)
+
+PIPELINE_RULES_DM2 = {
+    "silver.watchlist_entry": ["identifier_token is made with the same key and method as customer_pii.national_id_token and business.registration_id_token, so equal identifiers give equal tokens; Silver keeps only the token (Bronze holds the value as the feed sent it)"],
+    "silver.commodity_price_history": ["Price ranges of one goods type never overlap in time"],
+    "eval.scenario_template": ["One row per scenario; never read by detection, Gold or any model input (D-045, D-145)"],
+    "eval.scenario_link": ["The two scenarios differ in pattern and both exist; the shared entity exists; at most 10% of a dataset's scenarios take part in a link, counting both sides (D-147); never read by detection, Gold or any model input"],
+}
+DIAGRAMS_DM2 = [
+    ("6. List aliases and commodity price history (DM2)", ["silver.watchlist_entry", "silver.watchlist_alias", "silver.commodity", "silver.commodity_price_history"]),
+    ("7. Scenario templates and links (DM2, answer key only)", ["eval.scenario", "eval.scenario_template", "eval.scenario_link"]),
+]
+
 T = "silver.payment_transaction."
 COVERAGE = [
     ("STRUCTURING", "Structuring and smurfing", "good", [T + "amount_usd", T + "location_id", T + "conductor_token", "silver.account_holder.customer_id", "gold.account_features_daily.distinct_cash_conductors_30d", "gold.customer_features_daily.near_threshold_cash_count_90d"], "Shops and market traders who deposit cash often, including amounts near the limit"),
@@ -791,8 +895,9 @@ def full_name(table_dict: dict) -> str:
     return f"{table_dict['schema']}.{table_dict['name']}"
 
 
-def bronze_feeds(tables: list[dict]) -> dict[str, list[str]]:
-    """Input: table definitions. Output: feed name -> the raw column names that feed must deliver (all stored as text)."""
+def bronze_feeds(tables: list[dict], raw_names: dict | None = None) -> dict[str, list[str]]:
+    """Input: table definitions and (for DM2) the raw-name map to use. Output: feed name -> the raw column names that feed must deliver (all stored as text)."""
+    names = RAW_NAMES if raw_names is None else raw_names
     feeds: dict[str, list[str]] = {}
     for t in tables:
         if not t["source_feed"]:
@@ -801,26 +906,49 @@ def bronze_feeds(tables: list[dict]) -> dict[str, list[str]]:
         for c in t["columns"]:
             if c["name"] in DERIVED_COLUMNS.get(full_name(t), set()):
                 continue
-            raw = RAW_NAMES_BY_TABLE.get((full_name(t), c["name"]), RAW_NAMES.get(c["name"], c["name"]))
+            raw = RAW_NAMES_BY_TABLE.get((full_name(t), c["name"]), names.get(c["name"], c["name"]))
             if raw not in columns:
                 columns.append(raw)
     return dict(sorted(feeds.items()))
 
 
-def build_model() -> dict:
-    """Output: the whole design as plain data (a fresh copy each call, safe to change in tests)."""
+def _apply_dm2(tables: list[dict]) -> list[dict]:
+    """Input: copies of the DM1 tables. Output: the DM2 tables: DM1's columns and rules first and unchanged, then only what DM2 adds."""
+    by_name = {full_name(t): t for t in tables}
+    for full, extra in DM2_EXTENSIONS.items():
+        base = by_name[full]
+        base["columns"] = base["columns"] + copy.deepcopy(extra["columns"])
+        base["checks"] = base["checks"] + list(extra["checks"])
+    added = copy.deepcopy(DM2_TABLES)
+    for t in added:
+        if full_name(t) in by_name:
+            raise ValueError(f"DM2 table {full_name(t)} already exists in DM1")
+    return tables + added
+
+
+def build_model(version: str = "DM1") -> dict:
+    """Input: the data model version, DM1 (the default, frozen) or DM2. Output: the whole design as plain data (a fresh copy each call, safe to change in tests). Raises ValueError for another version."""
+    if version not in DATA_MODEL_VERSIONS:
+        raise ValueError(f"unknown data model version {version!r}; choose one of {DATA_MODEL_VERSIONS}")
     tables = copy.deepcopy(TABLES)
+    raw_names = RAW_NAMES
+    if version == "DM2":
+        tables = _apply_dm2(tables)
+        raw_names = {**RAW_NAMES, **RAW_NAMES_DM2}
     for t in tables:
-        t["pipeline_rules"] = PIPELINE_RULES.get(full_name(t), [])
-    return {
+        t["pipeline_rules"] = PIPELINE_RULES.get(full_name(t), []) + (PIPELINE_RULES_DM2.get(full_name(t), []) if version == "DM2" else [])
+    model = {
         "status": "DESIGN ONLY - nothing has been created", "phase": 1, "version": "0.3",
         "global_pipeline_rules": GLOBAL_PIPELINE_RULES,
         "bronze": {"rule": "every source column as STRING, plus metadata columns", "metadata_columns": [m[0] for m in LINEAGE_BRONZE],
-                   "feeds": {f"bronze.{feed}_raw": cols for feed, cols in bronze_feeds(tables).items()}},
+                   "feeds": {f"bronze.{feed}_raw": cols for feed, cols in bronze_feeds(tables, raw_names).items()}},
         "silver_lineage_columns": [m[0] for m in LINEAGE_SILVER], "tables": tables,
         "typology_coverage": [{"code": c, "name": n, "visibility": v, "needs": needs, "innocent_look_alikes": look} for c, n, v, needs, look in COVERAGE],
         "required_entities": REQUIRED,
     }
+    if version == "DM2":
+        model["data_model_version"] = "DM2"
+    return model
 
 
 def check_model(model: dict) -> list[str]:
@@ -1000,7 +1128,8 @@ def render_er(model: dict) -> str:
            "Links that go to different tables depending on a type column (subject, evidence, network node and eval member ids) cannot be drawn as fixed links; the pipeline rules in the dictionary cover them. The exchange-rate lookup uses three columns and is not drawn."]
     drawn: set[tuple[str, str]] = set()
     shown: set[str] = set()
-    for title, members in DIAGRAMS:
+    diagrams = DIAGRAMS + (DIAGRAMS_DM2 if model.get("data_model_version") == "DM2" else [])
+    for title, members in diagrams:
         links = [(full, c) for full in members for c in by_name[full]["columns"] if c["fk"] and c["fk"].rsplit(".", 1)[0] in members]
         drawn.update((child, c["name"]) for child, c in links)
         shown.update(members)
@@ -1009,7 +1138,7 @@ def render_er(model: dict) -> str:
     if rest:
         boxes = sorted({full for full, _ in rest} | {c["fk"].rsplit(".", 1)[0] for _, c in rest})
         shown.update(boxes)
-        out += ["", f"## {len(DIAGRAMS) + 1}. Links between the areas above", ""] + _er_block(by_name, boxes, rest)
+        out += ["", f"## {len(diagrams) + 1}. Links between the areas above", ""] + _er_block(by_name, boxes, rest)
     missing = sorted(set(by_name) - shown)
     if missing:
         raise ValueError(f"tables not in any diagram: {missing}")
@@ -1022,24 +1151,76 @@ def render_json(model: dict) -> str:
 
 
 def outputs(model: dict) -> dict[str, str]:
-    """Input: the model. Output: file name -> file text for every generated file."""
+    """Input: the DM1 model. Output: file name -> file text for every generated DM1 file."""
     return {"data_model.json": render_json(model), "DATA_DICTIONARY.md": render_dictionary(model), "ER_DIAGRAMS.md": render_er(model)}
+
+
+def _size(model: dict) -> tuple[int, int, int]:
+    """Input: a model. Output: its number of tables, columns and Bronze feeds."""
+    return len(model["tables"]), sum(len(t["columns"]) for t in model["tables"]), len(model["bronze"]["feeds"])
+
+
+def render_dm2_additions(base: dict, extended: dict) -> str:
+    """Input: the DM1 and the DM2 model. Output: Markdown that lists exactly what DM2 adds to DM1 and nothing else."""
+    by_base = {full_name(t): t for t in base["tables"]}
+    by_ext = {full_name(t): t for t in extended["tables"]}
+    new_tables = [t for full, t in by_ext.items() if full not in by_base]
+    out = ["# DM2_ADDITIONS.md - what data model DM2 adds to DM1 (DESIGN ONLY)", "",
+           "Generated by `model_spec.py`. Do not edit by hand. DM1 (DATA_DICTIONARY.md, ER_DIAGRAMS.md, data_model.json) is frozen and unchanged; DM2 is DM1 **plus only what is listed here** (stage 6C, D-144). Every added column is optional, so data made under DM1 stays valid. Nothing here has been created in any database.",
+           "", "**Totals:** DM1 has {} tables, {} columns and {} Bronze feeds; DM2 has {} tables, {} columns and {} Bronze feeds.".format(*_size(base), *_size(extended)),
+           "", "## Columns added to existing tables (all optional; appended after DM1's columns)", "",
+           "| Table | Column | Type | Required | Personal data | Meaning |", "|---|---|---|---|---|---|"]
+    for full, t in by_ext.items():
+        if full in by_base:
+            for c in t["columns"][len(by_base[full]["columns"]):]:
+                out.append(f"| {full} | {c['name']} | `{c['type']}` | {'no' if c['nullable'] else 'yes'} | {c['pii'] or ''} | {c['description']} |")
+    out += ["", "## CHECK rules added to existing tables", ""]
+    for full, t in by_ext.items():
+        if full in by_base and len(t["checks"]) > len(by_base[full]["checks"]):
+            out.append(f"- `{full}`: " + "; ".join(f"`{x}`" for x in t["checks"][len(by_base[full]["checks"]):]))
+    out += ["", "## New tables"]
+    for t in new_tables:
+        out += _render_table(t)
+    out += ["", "## Bronze feed changes", "", "| Feed | Change |", "|---|---|"]
+    for feed, cols in extended["bronze"]["feeds"].items():
+        old = base["bronze"]["feeds"].get(feed)
+        if old is None:
+            out.append(f"| `{feed}` | new feed: {', '.join(cols)} |")
+        elif cols != old:
+            out.append(f"| `{feed}` | adds {', '.join(cols[len(old):])} after the DM1 columns |")
+    out += ["", "A feed that is not listed is unchanged. The raw value of a protected identifier is sent in the feed column named above; Silver keeps only its token.",
+            "", "## What DM2 does not change", "",
+            "No DM1 table loses, renames or retypes a column; no DM1 CHECK rule changes; no DM1 table is dropped. The default data model stays DM1."]
+    by_name = by_ext
+    for title, members in DIAGRAMS_DM2:
+        links = [(full, c) for full in members for c in by_name[full]["columns"] if c["fk"] and c["fk"].rsplit(".", 1)[0] in members]
+        out += ["", f"## Picture {title}", ""] + _er_block(by_name, members, links)
+    return "\n".join(out) + "\n"
+
+
+def outputs_dm2(base: dict, extended: dict) -> dict[str, str]:
+    """Input: the DM1 and the DM2 model. Output: file name -> file text for every generated DM2 file."""
+    return {"DM2_ADDITIONS.md": render_dm2_additions(base, extended)}
 
 
 def main() -> int:
     """Check the design and rewrite the generated files. Returns 1 (and writes nothing) if a check fails."""
     model = build_model()
-    errors = check_model(model)
+    extended = build_model("DM2")
+    errors = check_model(model) + [f"DM2: {e}" for e in check_model(extended)]
     if errors:
         sys.stdout.write("\n".join(errors) + f"\n{len(errors)} design error(s); nothing written\n")
         return 1
     folder = pathlib.Path(__file__).resolve().parent
-    for name, text in outputs(model).items():
+    for name, text in {**outputs(model), **outputs_dm2(model, extended)}.items():
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
     tables = model["tables"]
     sys.stdout.write(f"OK: {len(tables)} tables, {sum(len(t['columns']) for t in tables)} columns, "
                      f"{sum(1 for t in tables for c in t['columns'] if c['fk'])} foreign keys, "
-                     f"{sum(len(t['checks']) for t in tables)} CHECK rules, {len(model['bronze']['feeds'])} bronze feeds\n")
+                     f"{sum(len(t['checks']) for t in tables)} CHECK rules, {len(model['bronze']['feeds'])} bronze feeds\n"
+                     f"DM2 adds {len(extended['tables']) - len(tables)} tables and "
+                     f"{sum(len(t['columns']) for t in extended['tables']) - sum(len(t['columns']) for t in tables)} columns "
+                     f"(of which {sum(len(t['columns']) for t in extended['tables'] if full_name(t) not in {full_name(x) for x in tables})} are in new tables)\n")
     return 0
 
 

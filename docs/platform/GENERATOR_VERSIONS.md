@@ -70,4 +70,6 @@ The run records the Python major and minor version in its identity, so a differe
 
 ## What is not built yet
 
-The `c6` profile, the DM2 columns and tables, the dataset manifest and the dataset lock do not exist yet. They are steps 1 and 2 of Stage 6C-2 and each needs the owner's separate approval.
+**Built in step 1 (design only):** data model DM2 exists in `docs/design/model_spec.py` and is read through `aml_platform/model.py` only when a caller asks for it (`model.model("DM2")`); DM1 stays the default. DM2 is DM1 plus 4 tables and 31 columns (listed in `docs/design/DM2_ADDITIONS.md`). Nothing uses DM2 yet: the generator, Bronze and Silver still read DM1. The DM1 view hash, the DM1 full-model hash, the three DM1 documents and every DM1 column list are pinned by `tests/test_platform_versions.py` and `tests/dm1_baseline.json`.
+
+**Not built yet:** the `c6` profile, generator version `0.2.0`, the dataset manifest and the dataset lock (step 2), and the Bronze and Silver support for the DM2 fields (step 3). Each step needs the owner's separate approval.
