@@ -224,6 +224,12 @@ class LocalSpark:
                 self.db.execute(f'ALTER TABLE "{found[1]}" ADD COLUMN "{name}" {self.KINDS.get(kind.split("(")[0], "TEXT")}')
                 self.columns[found[1]].append((name, kind))
             return []
+        if found := re.fullmatch(r"DROP TABLE IF EXISTS (\S+)", statement):
+            if found[1] in self.columns:
+                self.db.execute(f'DROP TABLE "{found[1]}"')
+                del self.columns[found[1]]
+                self.rules.pop(found[1], None)
+            return []
         if found := re.fullmatch(r"DESCRIBE TABLE (\S+)", statement):
             return [{"col_name": n, "data_type": k.lower()} for n, k in self.columns[found[1]]]
         if found := re.match(r"INSERT INTO (\S+) ", statement):

@@ -1875,6 +1875,48 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off we accept: more tables, state and code, and a longer path before the next sealed result, in exchange for findings that name their proof, for patterns that span accounts and months, and for a fairer test.
 - Who decided: the owner (direction and requirements); Claude (the design, for approval).
 
+## D-140 - The owner approved the Stage 6C design package, with conditions; seed, folder and agent arrangements
+- Date: 2026-12-06
+- Status: Accepted (the owner's approval message of 2026-12-06 and "use your naming and seed proposals"); this replaces the proposed status of D-139.
+- Decided by the owner: the four documents are the approved Stage 6C baseline; four new datasets (6C-A and 6C-B for development, 6C-C and 6C-D sealed; 6,000 customers; 12 months; 20 laundering and 40 look-alike scenarios per typology per dataset); a separate independent agent writes the held-out templates; additive data additions with migration, rollback and compatibility tests; income bands as context, PEP never as independent evidence, no age bands, no raw date of birth; case candidates in 6C, separate from confirmed investigations; a fuzzy name match never blocks and the stage 6B name-based block is replaced; local work only, no Databricks, no deploy, no `main`, no Stage 6D without separate approval.
+- Arrangements made (Claude's proposals, accepted): dataset names 6C-A to 6C-D; development seeds 61000001 and 62000001; sealed seeds drawn at random into a vault folder outside the repository and never printed, with SHA-256 commitments published in docs/platform/SEALED_COMMITMENTS.md; seeds of earlier datasets can never be reused; the vault hands out a sealed seed only after a freeze manifest is committed and pushed; sealed data is generated after the freeze; the independent agent works in a separate workspace from the specification only, its output goes into the vault and is unread until the final evaluation, and its tool calls are audited afterwards.
+- Amendments to the baseline documents: "Amendment 1" appended to each of the four (naming, seeds, folders, agent, blocking wording, case boundary, data additions, migrations, the invoice-feature finding).
+- Trade-off we accept: the vault and the agent's isolation rest on procedure and automated checks because this environment cannot sandbox an agent or hide a file from its own operator; the commitments let the owner verify afterwards that the seeds were fixed in advance.
+- Who decided: the owner; Claude proposed the arrangements.
+
+## D-141 - Versioned additive migrations
+- Date: 2026-12-06
+- Status: Accepted, built (aml_platform/migrations).
+- Decision: Every table or column stage 6C adds goes through an ordered registry of migrations. A migration creates new tables and adds nullable columns and nothing else. Applying is idempotent; a checksum stops anyone changing a migration after it was applied; only the last applied migration can be rolled back, and only the tables it created are dropped (added columns stay, empty and unread, because an old table cannot safely lose a column); the history in `schema_migration` is append-only.
+- Options considered: editing the Gold schema in place (rejected: changes existing definitions); ad hoc `add_missing_columns` calls (kept as the tool, but only inside migrations); a third-party migration tool (rejected: the stand-in and Databricks both need the same small, testable logic).
+- Evidence: tests/test_platform_migrations.py (9 tests): applying once, no existing Gold table changes by a row or a column, a changed migration is refused, only the last is rolled back, rollback drops only its own tables, the frozen rules find identical findings before and after.
+- Not done: nothing is applied in Databricks.
+- Who decided: Claude within the owner's approval of versioned migrations.
+
+## D-142 - The finding contract, processing state, and the stage 6C practice world
+- Date: 2026-12-06
+- Status: Accepted, built (migrations M001 and M002; detection/contract.py, processing.py, practice6c.py).
+- Decision: A finding must name a primary subject, customers or accounts, at least one cited record that the bank had recorded by the detection day, at least one reason (signal, kind of evidence, bundle, strength, points counted and not counted, the base facts read), and timestamps; shell-company findings must also cite a relationship. An incomplete finding is refused before anything is written. A case candidate has no owner, review status or decision; detection never writes to the investigation-case tables. Processing state is append-only; the watermark moves only when a run succeeds; a late payment (recorded more than a day after it happened) is LATE within a 30-day horizon (proposed, to be measured) and a BACKFILL beyond it, never dropped. A small practice world holds hand-worked answers (late arrivals, a reversal, a ring sharing a device and a destination, ownership chains and a circle, a crypto chain with a mixer, invoices with partial shipment, a third-party payer, overpayment, a duplicate and a below-range price); Gold's existing values match the hand-worked ones.
+- Evidence: tests/test_platform_contract.py (21), test_platform_processing.py (10), test_platform_practice6c.py (8).
+- Who decided: Claude within D-139 and D-140.
+
+## D-143 - A fuzzy name match never blocks; the stage 6B name-based block is replaced (detector D5)
+- Date: 2026-12-06
+- Status: Accepted, built in step 6C-1 (moved forward from 6C-5 because it corrected a rule violation).
+- Decision: Automatic blocking needs an authoritative identifier match under policy SBP-1 (docs/platform/SANCTIONS_BLOCKING_POLICY.md). The fast path accepts only a `BlockList`, which can be built only from `AuthoritativeMatch` records (list entry, party, kind of identifier, days in force); a set of ids, a score or a name comparison is refused by type. A block records the policy version, entry, party, identifier kind, payment and day. A reviewer's decision follows the compliance workflow and is not an automatic block. The data holds no identifiers yet, so no automatic block can come from the list until step 6C-2 adds them; that is intended.
+- What was removed: `Links.confirmed_customers` and the blocking on a name closeness of 0.97 (D-136). Test removed with it: `test_only_a_confirmed_watch_list_match_is_blocked...`, replaced by tests that state the new rule; `test_a_confirmed_name_blocks_the_payments_of_that_customer_on_the_fast_path` replaced by `test_a_close_or_identical_name_never_blocks_but_an_identifier_match_does`; the joint-holder test now uses an identifier match.
+- Regression tests (tests/test_platform_detection.py): a block list and the engine refuse names, scores and ids that are not identifier matches (TypeError); an identifier kind that is a name (NAME, ALIAS, FUZZY_NAME, SIMILARITY) is refused (ValueError); a party is blocked only on the days the entry was in force; nothing that compares names appears in the blocking code; on the practice world, a reordered, an exact and a close name never block, an identifier match does (customer, company and outside party), a token of the wrong kind does not, an entry taken off the list does not.
+- Effect measured: with the new code the slow-path findings on development datasets A and B are identical to the recorded D4 runs (711 and 679 findings, same payments); the fast path differs only on the 29 and 12 payments that D4 had blocked on names (now held or allowed); the two paths still agree on every compared fact (2,243,126 and 2,221,691).
+- Options considered: keeping the block for an exact name (rejected: an identical name is still a name); blocking on a reviewer confirmation (rejected: that is a human decision for the workflow); removing blocking altogether (rejected: authoritative matches need an automatic path).
+- Who decided: the owner (the rule); Claude (the build).
+
+### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
+- Date: 2026-12-06
+- Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
+- Cause: the generated data contains no overpaid or underpaid invoice (553 invoices, each paid exactly in full) and no price below its range (47 are above). Gold counts them correctly: the new practice world has an overpaid invoice and a below-range invoice and Gold counts both. While testing, a weakness appeared: an invoice is left out silently when the exchange-rate table has no row for its issue date, even in dollars. Dataset A has a row for every invoice date, so it was not hit.
+- Fix: none to Gold (it is F1). The 6C invoice reconciliation will treat dollars as rate 1 and mark a missing rate incomplete; the generator must produce overpaid, underpaid and below-range invoices (an acceptance check).
+- Lesson: a feature that is always zero needs a test on made-up rows before it is called a defect or accepted.
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals
