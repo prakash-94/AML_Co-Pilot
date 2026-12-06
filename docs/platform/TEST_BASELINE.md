@@ -40,3 +40,14 @@ Earlier baselines recorded in `CLAUDE.md` (for example 1,688 passed in 20 min 45
 **What every step report must contain:** a table of collected, passed, skipped, failed and errors; the ids added and the ids removed (against this baseline and against the previous step); any skip that is new or whose reason changed; every pre-existing test file that was edited, with the reason; and, for each module changed, the tests that exercise it. A removed test needs a written reason in `DECISIONS.md`.
 
 **A count is not proof of coverage.** The number of tests must never fall below 1,688, but the same number could hide a removed test replaced by a weaker one. That is why the id lists are compared, not only the totals. No line-coverage tool is installed in the project's environment, so line coverage is not measured.
+
+## Step history
+
+Each row is one full run on a clean temporary copy of the commit, with the command above.
+
+| Step | Commit | Collected | Passed | Skipped | Failed or errors | Test ids added | Test ids removed | Duration |
+|---|---|---|---|---|---|---|---|---|
+| 0A (baseline) | `5b1440e` | 1,688 | 1,688 | 0 | 0 | | | 28 min 10 s (other checks ran at the same time) |
+| 1 | `ad61d80` | 1,710 | 1,710 | 0 | 0 | 22, all in `tests/test_platform_versions.py` | 0 | 20 min 53 s |
+
+**Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
