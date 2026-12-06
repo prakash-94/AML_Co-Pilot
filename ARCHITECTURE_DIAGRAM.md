@@ -1,6 +1,8 @@
 # ARCHITECTURE_DIAGRAM.md
 
-Last updated: speed test in Databricks (step C), 2026-11-27. Section 1 is **the existing system** (from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**: its data design is approved, but of it only the data generator is built, and only on a laptop (section 2a).
+Last updated: 2026-12-06 (documentation corrections after the review of stage 6C step 1). Section 1 is **the existing system** (the first app, from the code on branch `production-hardening`; FLOW.md has the file-by-file detail). Section 2 is the **target**. Built so far: the data generator, Bronze, Silver and Gold (the last three ran in Databricks), and detection stages 6A and 6B (this computer only). Sections 3 to 5 are historical (written in November 2026).
+
+**How to read the status words in this file.** *Built and used*: it ran, and its results are real. *Tested, not integrated*: its tests pass, but no detection run uses it yet, so it is not operational. *Planned*: not built. A test on the local SQLite stand-in is not a test on Databricks (Delta) and not a test on full-size data.
 The diagrams are written in Mermaid, a text format that GitHub draws as a picture.
 
 ## 1. Existing architecture (one account at a time)
@@ -42,7 +44,7 @@ flowchart TB
 
 What this means: every run **asks three systems about one account**. Nothing scans all customers, and nothing creates alerts.
 
-## 2. Target architecture (data design approved; of this picture the generator and the Bronze load are built)
+## 2. Target architecture (data design approved; built: generator, Bronze, Silver, Gold, and detection stages 6A and 6B)
 Data design details: [docs/design/PHASE1_DATA_ARCHITECTURE.md](docs/design/PHASE1_DATA_ARCHITECTURE.md). Table links: [ER_DIAGRAMS.md](docs/design/ER_DIAGRAMS.md).
 
 ```mermaid
@@ -152,11 +154,11 @@ flowchart LR
     JOB -->|"summary with timings: a failed or missing result is not a success"| LAUNCH
 ```
 
-Test place for the normal data: catalog `aml_platform_dev3_normal` (three parts, 6,000 customers, 244,062 rows, all accepted). The catalogs of earlier tests (`aml_platform_dev`, `aml_platform_dev2_parts`, `aml_platform_dev2_whole`) exist and are retired: kept, never written (D-073, D-087). The first pilot's monitoring tables still hold facts about the answers. Bronze was added to the same catalog (section 2c). Not built: Silver and Gold, and everything else in the target picture above.
+Test place for the normal data: catalog `aml_platform_dev3_normal` (three parts, 6,000 customers, 244,062 rows, all accepted). The catalogs of earlier tests (`aml_platform_dev`, `aml_platform_dev2_parts`, `aml_platform_dev2_whole`) exist and are retired: kept, never written (D-073, D-087). The first pilot's monitoring tables still hold facts about the answers. Bronze, Silver and Gold were added to the same catalog (sections 2c to 2e). Not built: the cases, the AI investigation agents, the tools for them and the dashboards in the target picture above.
 
 ### 2c. Bronze (Phase 3): ran in Databricks on 2026-11-29 UTC
 
-All arrows but the dashed one ran in Databricks: 25 tables, 240,363 rows, 327 checks passed in each loading run and 352 in the `verify` run. That run compared all 240,363 stored rows with their source files: no differences (D-095).
+All arrows ran in Databricks (the last one, to Silver, was built afterwards, in section 2d): 25 tables, 240,363 rows, 327 checks passed in each loading run and 352 in the `verify` run. That run compared all 240,363 stored rows with their source files: no differences (D-095).
 
 ```mermaid
 flowchart LR
@@ -176,14 +178,14 @@ flowchart LR
     LV -->|"every stored row compared with its file"| CHK
     CHK --> DQ[("monitoring.data_quality_result")]
     BAD["practice files, broken on purpose"] --> PRAC["the same loader and checks, in schema bronze_test"]
-    BR -.->|"later, not built"| SILVER["Silver"]
+    BR --> SILVER["Silver (section 2d): built after this section"]
 ```
 
 The loader and checks never read the answer key (D-090). The practice runs first: if it does not report exactly the planted faults, no real data is loaded (D-093).
 
 ### 2d. Silver (Phase 4): ran in Databricks on 2026-12-03 UTC
 
-Approved on 2026-12-01; ran in Databricks on 2026-12-03 (run 621145220350437, after one failed run): 240,363 Bronze rows became 249,387 Silver rows in 27 tables, none rejected, 388 checks passed, Bronze unchanged, and the practice caught every planted fault. The same numbers as the rehearsal on this computer. The `verify` step then compared every Silver value with its Bronze text: 249,387 rows, no differences (D-104). The dashed arrow to Gold is not started and needs its own approval. The secret key box is something the owner creates; the code only reads it and never prints it.
+Approved on 2026-12-01; ran in Databricks on 2026-12-03 (run 621145220350437, after one failed run): 240,363 Bronze rows became 249,387 Silver rows in 27 tables, none rejected, 388 checks passed, Bronze unchanged, and the practice caught every planted fault. The same numbers as the rehearsal on this computer. The `verify` step then compared every Silver value with its Bronze text: 249,387 rows, no differences (D-104). Gold was built afterwards (section 2e). The secret key box is something the owner creates; the code only reads it and never prints it.
 
 ```mermaid
 flowchart LR
@@ -198,7 +200,7 @@ flowchart LR
     CHK --> DQ[("monitoring.data_quality_result")]
     BUILD --> AUD[("audit.platform_event: its own chain, silver_build")]
     PRAC["practice rows, broken on purpose"] --> PRACB["the same build and checks, in schema silver_test"]
-    SIL -.->|"later, not started"| GOLD["Gold"]
+    SIL --> GOLD["Gold (section 2e): built after this section"]
 ```
 
 A row is never dropped silently: it is in a Silver table or in the quarantine with a rule and a reason. A row waiting for a parent is looked at again on the next run. The practice runs first: if it does not report exactly the planted faults, the real build does not start (D-100). The build and checks never read the answer key.
@@ -215,52 +217,81 @@ flowchart LR
     BB --> GS[("gold_sensitive: public-office flag, occupation, income, source of funds")]
     PRAC["hand-calculated practice cases"] --> BA
     PROOF["second calculator and rebuild-without-the-future proof"] --> G
-    G -.->|"later, needs approval"| DET["Phase 6: detection and scores"]
+    G --> DET["Phase 6: detection and scores (section 2f)"]
 ```
 
-How these values serve the twelve patterns: docs/platform/PHASE5_HOW_GOLD_SUPPORTS_AML.md. Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S). Dashed arrows: planned, not built.
+How these values serve the twelve patterns: docs/platform/PHASE5_HOW_GOLD_SUPPORTS_AML.md. Gold reads only a fixed list of Silver tables (22), never the answer key, the raw layers, the restricted names or the watch list. Who may read `gold_sensitive` is not yet restricted (stage 5S); the owner chose to change nothing for now.
 
-### 2f. Detection (Phase 6): stage 6A built and run on this computer
+### 2f. Detection (Phase 6): stages 6A and 6B built and scored on this computer (nothing in Databricks)
+
+Stage 6A built three patterns (structuring, layering, money mule); stage 6B added nine (funnel account, shell company, trade-based, cash-intensive, crypto cycling, real estate, luxury assets, hawala, sanctions evasion). The slow path judges all twelve. The fast path judges only the three original ones.
 
 ```mermaid
 flowchart LR
-    G[("Gold (section 2e)")] --> SLOW["slow path: rules on each account and customer day"]
-    PAY["each payment, in recorded order"] --> FAST["fast path: facts held in memory; allow, hold or block"]
+    G[("Gold (section 2e)")] --> SLOW["slow path: all 12 patterns, rules on each account and customer day"]
+    PAY["each payment, in recorded order"] --> FAST["fast path: 3 original patterns; facts held in memory; allow, hold or block"]
     RULES["one set of rule definitions"] --> SLOW
     RULES --> FAST
+    NAME["name screening (6B): the only code that reads names; a name can raise a finding or a hold, never a block"] --> SLOW
     SLOW --> F[("findings, evidence and scores")]
     FAST --> D["decisions and their times"]
-    G -.-> CMP["comparison: memory equals Gold"]
-    FAST -.-> CMP
-    F -.-> EVAL["separate scoring program: the only reader of the answer key"]
-    D -.-> EVAL
-    LIST["confirmed watch-list matches (stage 6B)"] -.-> FAST
+    G --> CMP["comparison: memory equals Gold (0 differences on A and B)"]
+    FAST --> CMP
+    F --> EVAL["separate scoring program: the only reader of the answer key"]
+    D --> EVAL
+    IDL["official-ID block list (SBP-1, detector D5): intended, but no ID columns exist in the current data, so the list is empty"] -.->|"not operational"| FAST
 ```
 
-The machine blocks only a confirmed watch-list match, holds high risk for a person, and files nothing (D-124). Solid arrows: built and run on this computer, for structuring, layering and money mules. Dashed arrows: checks run after the fact, or not built (6B). Nothing here runs in Databricks.
+Solid arrows: built and run on this computer. The dashed arrow: built and tested, but it cannot take effect, because the current datasets hold no official identifiers. Until the data has them (stage 6C-2 is planned to add them), the machine blocks nothing. Rule D5 (official ID only; a name never blocks, D-143) replaced the name-based block of stage 6B. The machine holds high risk for a person and files nothing (D-124).
 
-### 2g. Detection (Phase 6): stages 6A and 6B built on this computer; stage 6C step 1 built, waiting for the owner's review (gate G1)
+Scores, each with its stage, rule version and dataset (precision / recall of the combined HIGH queue; made-up data, about 6 stories per pattern, the same author wrote the data and the rules):
 
-6B added nine more patterns and name screening (12 patterns in all, rule version D5). Stage 6C is split into ten steps (6C-1 to 6C-10), each ending at a gate the owner must approve. Only step 6C-1 is built and pushed (1,688 tests passed). Nothing here runs in Databricks; the sections below are designed but not started.
+| Status | Stage and rule version | Dataset | Precision | Recall |
+|---|---|---|---|---|
+| Latest measured | 6B, 12 patterns, D4 | C (scored once, now used up) | 0.153 | 0.463 |
+| Latest measured | 6B, 12 patterns, D4 | D (scored once, now used up) | 0.126 | 0.434 |
+| Historical | D3, 3 original patterns | E and F together (each scored once) | 0.381 | 0.364 |
+| Historical | D2, 3 original patterns | first development dataset | 0.123 | 0.381 |
+| **Not scored** | **D5** | none | n/a | n/a |
+
+D5 changed fast-path verdicts only: 29 on dataset A and 12 on dataset B, all of them earlier name-based blocks that became holds or allowed. Slow-path findings on A and B are identical to the recorded runs (711 and 679). So the 6B numbers above still describe the slow path, but the 6B fast-path counts do not describe D5.
+
+Dataset status: A and B are development datasets. C and D were used up by the 6B scoring. E and F were scored once, for the three original patterns (D3). None of A to F may be reused as fresh sealed data for stage 6C; the new sealed datasets 6C-C and 6C-D do not exist yet.
+
+### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; waiting for the owner's review (gate G1)
+
+Nothing in this section runs in Databricks, and nothing in it is used by a detection run yet. "Tested" means: the tests pass on the local SQLite stand-in, using the small made-up practice Gold. Not tested on Databricks (Delta), and not applied to a full-size Gold. The full suite of 1,688 tests passed on commit `f8e57df`; later commits changed only documents.
 
 ```mermaid
 flowchart LR
-    G[("Gold (section 2e)")] --> FOUND["6C-1 built: foundations"]
-    FOUND --> SBP["blocking rule SBP-1: only an official ID match blocks; a name never does (D-143)"]
-    FOUND --> MIG["versioned database changes with undo; old tables proved unchanged (D-141)"]
-    FOUND --> CON["finding contract: who, which records, why, when; refused if incomplete (D-142)"]
-    FOUND --> STATE["daily processing state: late arrivals, backfill"]
-    FOUND --> VAULT["sealed seed vault outside the project; only fingerprints published (D-140)"]
+    G[("Gold (section 2e)")] --> FOUND["6C-1 foundations"]
+    FOUND --> MIG["tested, not integrated: versioned database changes M001 and M002 with undo (D-141)"]
+    FOUND --> CON["tested, not integrated: finding contract, a finding must say who, which records, why, when (D-142)"]
+    FOUND --> STATE["tested, not integrated: daily processing state for late arrivals and backfill"]
+    FOUND --> SBP["built; not operational: blocking rule SBP-1, official ID match only (D-143)"]
+    FOUND --> VAULT["built: sealed seed vault outside the project; only fingerprints published (D-140)"]
     FOUND --> G1{{"gate G1: owner reviews PHASE6C_G1_REPORT.md"}}
-    G1 -.->|"approval needed"| S2["6C-2: generator v2, independent agent workspace, capacity test"]
-    S2 -.-> G2{{"gate G2: before any dataset is made"}}
-    G2 -.-> DATA["6C-3 to 6C-10: datasets A and B (build), C and D (sealed); new rules; sealed run"]
-    DATA -.->|"separate approval"| D6["6D: Databricks"]
+    G1 -.->|"approval needed"| S2["planned: 6C-2 generator v2, independent agent workspace, capacity test"]
+    S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
+    G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
+    DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
+    classDef tested fill:#fff4c2,stroke:#a08000
+    classDef built fill:#d9f2d9,stroke:#2e7d32
+    classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
+    class MIG,CON,STATE,SBP tested
+    class VAULT built
+    class S2,G2,DATA,D6 planned
 ```
 
-Solid arrows: built. Dashed arrows: not started, each needs the owner's approval. No dataset has been generated for 6C. The case candidates planned for 6C carry no human decision; people decide in Phase 7.
+- **Undo.** Rolling back a migration drops only the tables that migration made. The seven columns it added to `typology_result` stay in place, empty and unread, because an existing table cannot safely lose a column. No existing Gold table changed by a row or a column (checked by a hash before and after).
+- **Blocking rule SBP-1.** Official identifier match only; a name never blocks. It is not operational because the current data has no identifier columns.
+- **Case candidates** planned for 6C carry no human decision; people decide in Phase 7.
+- No dataset has been generated for 6C.
 
-## 3. Existing versus proposed
+## 3. Existing versus proposed (HISTORICAL: as written on 2026-11-19 to 27)
+
+This table describes the first app and the November plan. Its figures (for example the old app's "2 rule detectors") are the November ones, not today's. Today the platform's detection has 12 patterns (section 2f).
+
 | Component | Existing | Proposed | Change |
 |---|---|---|---|
 | Scope | One account per run | Millions of customers, many accounts each | New |
@@ -280,7 +311,10 @@ Solid arrows: built. Dashed arrows: not started, each needs the owner's approval
 | Web | One page: start, read, compare, decide | Investigator and supervisor dashboards | Redesign |
 | Deployment | One Asset Bundle target (`prod`) | Separate targets, containers where useful | Extend |
 
-## 4. Reusable components (keep and adapt)
+## 4. Reusable components (keep and adapt) (HISTORICAL: as written in November 2026)
+
+The "577 passing tests" below was the count of the first app on 2026-11-19. The suite now has 1,688 tests (section 2g).
+
 | What | Where | Why it can be reused | Change needed |
 |---|---|---|---|
 | "Model writes, code checks" guards | `agents/checks.py`, `finalize_assessment`, `finalize_narrative` | The main safety design | New id formats in the checks (patterns assume `TXN`, `CASE`, `ACC`) |
@@ -295,7 +329,10 @@ Solid arrows: built. Dashed arrows: not started, each needs the owner's approval
 | Detector rules | `detection/` | A clear, explainable starting point and a source of tests | Rewrite for Spark; see below |
 | Tests and CI | `tests/`, `.github/workflows/` | 577 passing tests | Tests for each new layer; run checks on the branch |
 
-## 5. Components that need redesign
+## 5. Components that need redesign (HISTORICAL: as written in November 2026)
+
+These are the problems seen in the first app in November. Several were addressed by the new platform; the list was not re-checked in this correction.
+
 | Component | Reason (seen in the code or measured today) |
 |---|---|
 | Account id format and `ids.py` | The family letter reveals the answer to the model. Five digits allow 100,000 ids per letter, far below 2 million accounts |
