@@ -1917,12 +1917,50 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Options considered: keeping the block for an exact name (rejected: an identical name is still a name); blocking on a reviewer confirmation (rejected: that is a human decision for the workflow); removing blocking altogether (rejected: authoritative matches need an automatic path).
 - Who decided: the owner (the rule); Claude (the build).
 
+## D-144 - Generator and data-model versioning for stage 6C: profiles, a tag, a lock
+- Date: 2026-12-06
+- Status: Accepted as a design by the owner; step 0A done (the tag exists); the profile, manifest and lock are NOT built yet (steps 1 and 2).
+- Decision: The existing generator gets versioned profiles instead of a second copy of the package. The original (generator `0.1.0`, data model `DM1`, default profile) is preserved; Stage 6C adds generator `0.2.0`, data model `DM2` and profile `c6`, with development datasets `c6_a` and `c6_b` and sealed datasets `6C-C` and `6C-D`. The exact baseline is the Git tag `gen-v0.1.0-pilot` (annotated, at commit `5b1440e598b69e7113469b222c23480590f4db46`), whose message records the fingerprints, the DM1 hashes, the environment and the measured test result. Both original dataset fingerprints stay as permanent tests. DM1 output must stay fingerprint-identical and its table column lists unchanged; the default profile keeps writing `0.1.0` into the answer key (C-071). Each dataset gets a manifest (generator version, Git commit, data-model version, profile, seed, configuration hash, dependency versions, a checksum per output file) and a lock that refuses a changed code identity, a changed configuration, a missing file or a changed checksum. Only a clean commit can be locked; a sealed dataset's manifest holds the commitment id, never the seed.
+- Options considered: copying the whole generator into a `generator_v2` package (rejected: duplicates about 4,900 lines of generator and scenario code and the data model would still need a DM1 and a DM2 view; kept as the fallback); raising the global version number (rejected: C-071); resuming old folders with new code (rejected: the generator already refuses it).
+- Trade-off we accept: one code base carries two behaviours, so the pinned fingerprints and the DM1 view hash must be tested at every step.
+- Evidence (step 0A, measured on a clean copy of the baseline commit): 1,688 passed, 0 failed, 0 skipped, 1 warning from a third-party package; code fingerprint `57dd3d3444157ba5`; DM1 view hash `c5eec662...9ef9`; details in docs/platform/GENERATOR_VERSIONS.md and TEST_BASELINE.md.
+- Who decided: the owner (the direction and the tag); Claude (the details).
+
+## D-145 - Independent writer and reviewer for the held-out templates; the drafts are withdrawn
+- Date: 2026-12-06
+- Status: Accepted as a design; nothing built; no agent has been started.
+- Decision: A separate writer agent writes templates 5 and 6 and look-alike families 6 and 7 as declarative data files in a fixed vocabulary, which a generator-side interpreter turns into data. A second, separate reviewer agent session judges overlap with the development templates. Neither sees the detection rules, thresholds, answer keys, development results or sealed seeds, and the reviewer does not disclose held-out content to the development author. The development author's one-line drafts of templates 5 and 6 and families 6 and 7 in PHASE6C_DATASET_SPEC.md are withdrawn: they are not held-out templates, because the development author wrote them and the repository is public. Their text is kept as history, they are never generated, and the writer never receives them. The scenario signature and template metadata live only in the answer-key tables and never enter production detection inputs or Gold features.
+- What is enforced: only code and tests that exist or are planned for later steps (see PHASE6C_ACCESS_CONTROL.md, which separates technical controls from procedural ones). The separation of the agents is procedural, not technical isolation: this environment cannot restrict file access at the operating-system level.
+- Options considered: the same author writes the held-out templates (rejected: not truly unseen); the owner judges overlap (the owner chose a second agent); a template format that is Python code (rejected: a data format needs no knowledge of the generator).
+- Who decided: the owner.
+
+## D-146 - Evaluation margins, the leakage protocol and the test baseline for stage 6C-2
+- Date: 2026-12-06
+- Status: Accepted by the owner; nothing built yet (steps 7 and 9).
+- Decision: Margins are fixed before any dry-run and changed only by a new recorded decision. Payments per customer, ordinary versus scenario customers: mean within 10%, median within 10%, p90 within 15%, p99 within 25%, each with a 95% bootstrap range. Posting-delay mixture within 3 points of 85% same day, 12% in 1 to 3 days, 3% in 4 to 15 days. Referential integrity: zero violations. Exact search for scenario ids, template codes, planted labels and generator-version strings in any production column or value: zero tolerance. Payment count, start day and posting delay are tested as realism and distribution checks, not as metadata. The AUC leakage test uses only non-behavioural clues (customer type, customer-id and account-id format, row position, customer-id numeric rank), in two comparisons (scenario versus ordinary customers; laundering versus look-alike customers). Customers are grouped (a scenario plus everything sharing a device, address, household, owner, company group or declared link) so that no group is in both training and test parts; 20 fixed 70/30 splits (seeds 1 to 20); at least 10 of each class in every test part (otherwise the split is reported as not evaluable, and more than 2 of 20 not evaluable makes the result inconclusive); the model is frozen and learned on training data only; the number of groups, the largest group and the groups per split are reported with class balance, AUC and a bootstrap interval; the limit is a mean held-out AUC of 0.60 and never changes. If it is exceeded the step stops for investigation: the threshold is not tuned and no clue is removed to force a pass. The existing rank-AUC function is verified for ties, class imbalance and edge cases in step 7.
+- Test baseline: the measured full run of commit `5b1440e` is the authority (1,688 passed, 0 skipped). Every step reports the test ids added and removed against it, new or changed skips, and the pre-existing test files edited; a count alone is never treated as proof of coverage.
+- Who decided: the owner (the margins and protocol); Claude (the proposal).
+
+## D-147 - A cap on cross-typology sharing in the 6C datasets
+- Date: 2026-12-06
+- Status: Accepted by the owner; nothing built yet (steps 4, 5 and 9).
+- Decision: A customer still takes part in at most one scenario. Outside entities (counterparties, wallets, devices, addresses, directors, companies) may be shared on purpose, but no more than 10% of the 720 scenarios of a dataset (72) may take part in intentional cross-typology sharing; a scenario on either side of a link counts. Links are recorded only in the answer-key table `scenario_link`, every referenced entity is validated, and the report names the affected scenarios, shared entities, entity types and connected typologies. This is a stated exception to the independence rule of the dataset specification.
+- Not measured yet: how many customers the 720 scenarios need; the capacity worksheet (step 4) computes it before the dry-run.
+- Who decided: the owner.
+
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
 - Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
 - Cause: the generated data contains no overpaid or underpaid invoice (553 invoices, each paid exactly in full) and no price below its range (47 are above). Gold counts them correctly: the new practice world has an overpaid invoice and a below-range invoice and Gold counts both. While testing, a weakness appeared: an invoice is left out silently when the exchange-rate table has no row for its issue date, even in dollars. Dataset A has a row for every invoice date, so it was not hit.
 - Fix: none to Gold (it is F1). The 6C invoice reconciliation will treat dollars as rate 1 and mark a missing rate incomplete; the generator must produce overpaid, underpaid and below-range invoices (an acceptance check).
 - Lesson: a feature that is always zero needs a test on made-up rows before it is called a defect or accepted.
+
+### C-071 - Raising the global generator version would have changed the pilot fingerprint
+- Date: 2026-12-06
+- Symptom: Found while planning step 6C-2, before any code changed. `GENERATOR_VERSION` is written into the planted-scenario rows of the answer key (`generator/scenarios/base.py`), and the dataset fingerprint covers those rows.
+- Cause: The version text is data, so changing the constant to `0.2.0` would silently change the pilot and half-size fingerprints.
+- Fix (planned, step 2): a helper `version_for(cfg)` returns `0.1.0` for the default profile and `0.2.0` only for the `c6` profile; new settings fields are left out of the saved settings while they hold their default values.
+- Lesson: a version string stored in the data is part of the data; check what a fingerprint covers before changing a constant.
 
 ## Challenge log
 

@@ -543,6 +543,8 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 **Dataset status (2026-12-06):** A and B are development datasets. C and D were used up (D2 in D-132, the twelve patterns in D-138). E and F were scored once, for the three original patterns (D3, D-134). None of A to F may be reused as fresh sealed data for stage 6C; the sealed sets 6C-C and 6C-D do not exist yet.
 
+**Stage 6C step 6C-2 (2026-12-06, D-144 to D-147): approved, carried out one step at a time.** Step 0A (done): the baseline commit `5b1440e` was verified, the full suite run once on a clean copy (1,688 passed, 0 skipped), and the annotated tag `gen-v0.1.0-pilot` created and pushed; its message holds the fingerprints, the DM1 hashes and the environment. Step 0B (done, documents and board only): GENERATOR_VERSIONS.md, TEST_BASELINE.md with the sorted test ids, PHASE6C_ACCESS_CONTROL.md, and the withdrawal of the development author's drafts of templates 5 and 6 and families 6 and 7. Nothing in the code changed: no generator profile `c6`, no DM2 data model, no manifest or dataset lock, no template vocabulary, no agent and no dataset exist yet (steps 1 to 10). The independent writer and reviewer will be separated procedurally, not technically; see PHASE6C_ACCESS_CONTROL.md.
+
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 
 **Not built:** anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). (The other nine patterns and name screening were built in stage 6B, on the slow path.) No real payment system is connected.

@@ -107,11 +107,15 @@ The templates are written from public descriptions, not from the existing genera
 
 ### 4.2 Which templates are held out
 
+> **WITHDRAWN DRAFTS (2026-12-06, Amendment 2).** Every row below numbered T5 or T6, and the columns L6 and L7 of section 5, are one-line drafts written by the development author before the independent-writer decision (D-140, D-145). They are **not held-out templates**: the development author wrote and knows them and this repository is public. They are withdrawn, kept here only as history, never generated and never given to the independent writer. They are **replaced by independently authored templates** that the writer agent will produce (see PHASE6C_ACCESS_CONTROL.md). The words "sealed only" in the original text described the earlier plan.
+
 Templates 1 to 4 are in development and in sealed data. **Templates 5 and 6 (and look-alike families 6 and 7) appear only in the sealed data.** They test whether detection still works on a way of laundering it was not built against. Results are reported separately for seen and unseen templates. With 8 unseen scenarios per typology in each sealed dataset (16 across both), the unseen-template range is wide (a measured 70% has a range of 46% to 87%); it is reported as indicative.
 
 Who writes templates 5 and 6 matters: if the same author who writes the detection also writes them, they are not truly unseen. Two options (decision 4 in section 12): (a) the same author, with the rule that those templates are written first, kept in a separate module and never opened while the detection is built; (b) **recommended:** a separate agent writes them from this specification alone, without seeing detection code or development results. Option (b) needs your approval to start a separate agent.
 
 ### 4.3 The catalogue
+
+> **WITHDRAWN DRAFTS (2026-12-06, Amendment 2).** Every row below numbered T5 or T6, and the columns L6 and L7 of section 5, are one-line drafts written by the development author before the independent-writer decision (D-140, D-145). They are **not held-out templates**: the development author wrote and knows them and this repository is public. They are withdrawn, kept here only as history, never generated and never given to the independent writer. They are **replaced by independently authored templates** that the writer agent will produce (see PHASE6C_ACCESS_CONTROL.md). The words "sealed only" in the original text described the earlier plan.
 
 Column "Hides by" gives the evasion: none, slow (spreads over time), split (spreads over accounts or people), blend (mixes with normal activity).
 
@@ -123,8 +127,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Rotating places | The same pattern across 3 to 6 branches and machines | split | dev, sealed |
 | T3 | Several depositors | 3 to 6 different people hand in cash for one account | split | dev, sealed |
 | T4 | Own accounts | Deposits spread over 2 to 4 of the customer's own accounts | split | dev, sealed |
-| T5 | Smurf network | A group of unrelated people's accounts receive cash, then pass it to one collecting account | split, blend | sealed only |
-| T6 | Slow drip | Amounts vary from 6,500 to 9,900 dollars over 10 to 14 weeks, mixed with small ordinary cash, with periodic transfers out | slow, blend | sealed only |
+| T5 | Smurf network | A group of unrelated people's accounts receive cash, then pass it to one collecting account | split, blend | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Slow drip | Amounts vary from 6,500 to 9,900 dollars over 10 to 14 weeks, mixed with small ordinary cash, with periodic transfers out | slow, blend | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **2. Layering (moving money through accounts to blur its trail)**
 
@@ -134,8 +138,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Scatter-gather | One account sends to 4 to 8 intermediaries, who all pay one account | split | dev, sealed |
 | T3 | Round trip | Money returns to its source through 3 to 4 accounts | none | dev, sealed |
 | T4 | Cross-border hop | Domestic account, a foreign company, back to a domestic account | split | dev, sealed |
-| T5 | Stack | 6 or more accounts with varied delays; hops staggered over weeks | slow, split | sealed only |
-| T6 | Gather-scatter with invoices | Several payers into one company account, then split to many payees with invoice references | blend | sealed only |
+| T5 | Stack | 6 or more accounts with varied delays; hops staggered over weeks | slow, split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Gather-scatter with invoices | Several payers into one company account, then split to many payees with invoice references | blend | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **3. Money mules**
 
@@ -145,8 +149,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Ring | 5 to 12 accounts opened within 30 days, sharing a device or address, all forwarding to one hub | split | dev, sealed |
 | T3 | Job-scam mule | Many small inbound payments, then outbound to a crypto exchange or money-service business | blend | dev, sealed |
 | T4 | Two-tier | Mule to mule to hub | split | dev, sealed |
-| T5 | Woken account | An old dormant account suddenly active for 2 to 3 weeks, then quiet | slow | sealed only |
-| T6 | Slow mule | Forwards weekly, keeps a share, mixes with ordinary-looking spending | slow, blend | sealed only |
+| T5 | Woken account | An old dormant account suddenly active for 2 to 3 weeks, then quiet | slow | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Slow mule | Forwards weekly, keeps a share, mixes with ordinary-looking spending | slow, blend | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **4. Funnel accounts**
 
@@ -156,8 +160,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Two-level funnel | Collector accounts pay an intermediate account, which pays the destination | split | dev, sealed |
 | T3 | Online funnel | Many small online payers (not cash) into a collector, then abroad | blend | dev, sealed |
 | T4 | Scheduled cash-out | Weekly collection and weekly transfer | slow | dev, sealed |
-| T5 | Funnel network | Several funnels sharing one destination, staggered in time | split | sealed only |
-| T6 | Household group | A funnel run through several accounts of one household or business group | split, blend | sealed only |
+| T5 | Funnel network | Several funnels sharing one destination, staggered in time | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Household group | A funnel run through several accounts of one household or business group | split, blend | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **5. Shell companies**
 
@@ -167,8 +171,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Nominee chain | Ownership through 2 to 3 holding companies to a hidden owner (nominee) | split | dev, sealed |
 | T3 | Circular group | 3 to 5 companies own each other and trade invoices | split | dev, sealed |
 | T4 | Shared registered group | Companies sharing an address and a director; money fans across them | split | dev, sealed |
-| T5 | Aged shell | A company over 7 years old, reactivated, no payroll-like payments, large irregular flows | slow | sealed only |
-| T6 | Threshold ownership | Owners each hold just under 25% through a foreign agent | split | sealed only |
+| T5 | Aged shell | A company over 7 years old, reactivated, no payroll-like payments, large irregular flows | slow | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Threshold ownership | Owners each hold just under 25% through a foreign agent | split | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **6. Trade-based laundering**
 
@@ -178,8 +182,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Under-invoiced export | Price below the band, with a side payment | none | dev, sealed |
 | T3 | Phantom shipment | Invoice paid, no shipment or much less quantity | none | dev, sealed |
 | T4 | Duplicate invoicing | The same shipment invoiced and paid twice | split | dev, sealed |
-| T5 | Third-party payer and carousel | Payment by a company that is not the buyer; goods traded round related companies | split | sealed only |
-| T6 | Mixed pricing | Normal invoices with occasional outliers and quantity manipulation | blend | sealed only |
+| T5 | Third-party payer and carousel | Payment by a company that is not the buyer; goods traded round related companies | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Mixed pricing | Normal invoices with occasional outliers and quantity manipulation | blend | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **7. Cash-intensive businesses**
 
@@ -189,8 +193,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Ramp-up | Cash rises gradually over 8 to 12 weeks | slow | dev, sealed |
 | T3 | Commingled | Illicit cash mixed with real takings | blend | dev, sealed |
 | T4 | To the owner | Cash passes to the owner's personal accounts or abroad | split | dev, sealed |
-| T5 | Several outlets | Cash split over several outlets and accounts under one owner | split | sealed only |
-| T6 | Near-limit deposits | Deposits rotate places and stay near the reporting limit | split, slow | sealed only |
+| T5 | Several outlets | Cash split over several outlets and accounts under one owner | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Near-limit deposits | Deposits rotate places and stay near the reporting limit | split, slow | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **8. Crypto cycling**
 
@@ -200,8 +204,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Peel chain | Many hops, each passing most of the coins on | split | dev, sealed |
 | T3 | Chain hopping | Swaps across several assets between hops | blend | dev, sealed |
 | T4 | Small deposits | Many small deposits to several wallets, then consolidation | split | dev, sealed |
-| T5 | Over-the-counter desk | Coins pass through an over-the-counter service with cross-border cash-out | split | sealed only |
-| T6 | Shared wallets | Wallets owned by several customers feed one wallet | split | sealed only |
+| T5 | Over-the-counter desk | Coins pass through an over-the-counter service with cross-border cash-out | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Shared wallets | Wallets owned by several customers feed one wallet | split | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **9. Real estate**
 
@@ -211,8 +215,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Through a company | Purchase made by a shell company | split | dev, sealed |
 | T3 | Flip with related loans | Rapid resale with loans from related parties | blend | dev, sealed |
 | T4 | New customer, all cash | A recently onboarded customer pays all cash | none | dev, sealed |
-| T5 | Family nominee | A relative pays for the buyer | split | sealed only |
-| T6 | Staged payments | Deposit and instalments from foreign accounts | slow | sealed only |
+| T5 | Family nominee | A relative pays for the buyer | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Staged payments | Deposit and instalments from foreign accounts | slow | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **10. Luxury assets**
 
@@ -222,8 +226,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Several dealers | Many purchases at several dealers in a short time, then resale | split | dev, sealed |
 | T3 | Paid by third parties | Others pay the seller | split | dev, sealed |
 | T4 | Art through an agent | Overpayment through an intermediary | blend | dev, sealed |
-| T5 | Crypto-funded | Purchase paid from crypto proceeds | blend | sealed only |
-| T6 | Quick refund | Purchase then a refund to a different account | split | sealed only |
+| T5 | Crypto-funded | Purchase paid from crypto proceeds | blend | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Quick refund | Purchase then a refund to a different account | split | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **11. Hawala**
 
@@ -233,8 +237,8 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Mirror payments | Matched amounts in and out across two countries | split | dev, sealed |
 | T3 | Community collective | A community account with periodic bulk transfers | blend | dev, sealed |
 | T4 | Trade settlement | Settlement through over-invoiced trade | blend | dev, sealed |
-| T5 | Dealer network | Several dealers settle with each other | split | sealed only |
-| T6 | Low and slow | Small regular remittances to many recipients | slow | sealed only |
+| T5 | Dealer network | Several dealers settle with each other | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Low and slow | Small regular remittances to many recipients | slow | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 **12. Sanctions evasion**
 
@@ -244,14 +248,14 @@ Column "Hides by" gives the evasion: none, slow (spreads over time), split (spre
 | T2 | Listed counterparty | The customer pays a company owned by a listed party | none | dev, sealed |
 | T3 | Identifier match | The customer's identifier equals a listed entry's identifier (authoritative match) | none | dev, sealed |
 | T4 | Alias or spelling variant | A listed person's alias or transliteration, with the same country and identifier | blend | dev, sealed |
-| T5 | Aggregated 50% rule | Two listed owners with 30% and 25% | split | sealed only |
-| T6 | Layered ownership | Listed owner, holding company, company, with payments via a third country | split | sealed only |
+| T5 | Aggregated 50% rule | Two listed owners with 30% and 25% | split | WITHDRAWN draft (was: sealed only); not a held-out template |
+| T6 | Layered ownership | Listed owner, holding company, company, with payments via a third country | split | WITHDRAWN draft (was: sealed only); not a held-out template |
 
 ## 5. Look-alike families (7 for each typology)
 
-A look-alike is an innocent customer built to share some signs with the laundering. Families 1 to 5 are in development and sealed data, **6 and 7 only in sealed data**. Each laundering scenario is paired with two look-alikes of the same typology, drawn from the same eligible customers (the fairness rule L4).
+A look-alike is an innocent customer built to share some signs with the laundering. Families 1 to 5 are in development and sealed data, **6 and 7 only in sealed data** (the L6 and L7 entries in this table are withdrawn drafts, see Amendment 2; the independent writer produces the real families 6 and 7). Each laundering scenario is paired with two look-alikes of the same typology, drawn from the same eligible customers (the fairness rule L4).
 
-| Typology | L1 | L2 | L3 | L4 | L5 | L6 (sealed only) | L7 (sealed only) |
+| Typology | L1 | L2 | L3 | L4 | L5 | L6 (WITHDRAWN draft; not held-out) | L7 (WITHDRAWN draft; not held-out) |
 |---|---|---|---|---|---|---|---|
 | Structuring | Market trader banking daily | Landlord taking cash rent | Club collections with several people | Seasonal cash shop | One-off large cash sale paid in pieces | Vending operator with fixed deposits | Charity cash collection |
 | Layering | Salary to rent to supplier | Parent and child transfers | Person moving own savings between own accounts | Payroll processor | Reseller passing money through | Broker settlement | Escrow payments |
@@ -382,3 +386,15 @@ The owner approved the four documents as the baseline with these decisions. Wher
 | 8 | **Versioned migrations.** All additive changes go through the migration registry (D-141): ordered, checksummed, applied once, rolled back only for the last one, history never edited. |
 | 9 | **Restricted data** as approved: income bands as context; PEP for enhanced due diligence and never as evidence by itself; no age bands in the first version; no raw date of birth as a detection feature. |
 | 10 | **A finding about the Gold invoice features (C-070).** In dataset A the overpaid and below-range invoice counts were 0 for every customer because the generated data has none (every invoice is paid exactly in full; none is priced below its range), not because Gold is wrong; Gold counts them correctly on made-up rows. A latent weakness was found: Gold leaves an invoice out silently when the exchange-rate table has no row for its issue date, even for dollars. The invoice reconciliation of 6C must treat dollars as rate 1 and flag a missing rate as incomplete (D-006). The generator must produce overpaid, underpaid and below-range invoices (acceptance check in the dataset specification). |
+
+## Amendment 2 (2026-12-06, Stage 6C-2 step 0B; D-144 to D-147)
+
+The owner approved the Stage 6C-2 design with these decisions. Where this section and the text above differ, this section governs (Amendment 1 still applies where Amendment 2 is silent).
+
+| No. | Change |
+|---|---|
+| 1 | **Withdrawn drafts.** The development author's one-line drafts of templates 5 and 6 and look-alike families 6 and 7 (sections 4.3 and 5) are withdrawn. They are not held-out templates, are never generated and are never given to the independent writer. They are replaced by independently authored templates. The original text stays as history. |
+| 2 | **Writer and reviewer.** A separate writer agent writes templates 5 and 6 and families 6 and 7 as declarative data files; a second, separate reviewer agent session judges overlap with the development templates. Neither sees the detection rules, thresholds, answer keys, development results or sealed seeds. The separation is procedural, not technical isolation (PHASE6C_ACCESS_CONTROL.md). The scenario signature and template metadata live only in the evaluation and answer-key tables and never enter production detection inputs or Gold features. |
+| 3 | **Independence rule (section 3.3 and the check in section 10).** Two scenarios are independent unless they are linked by an intentional cross-typology link. No more than 10% of the 720 scenarios of a dataset (72) may take part in such links; a scenario on either side of a link counts as taking part. Links are recorded only in the answer-key table `scenario_link`, every referenced entity is validated, and the report lists the affected scenarios, shared entities, entity types and connected typologies. A customer still takes part in at most one scenario. |
+| 4 | **Names.** DEV1 is 6C-A (folder `c6_a`, seed 61000001), DEV2 is 6C-B (folder `c6_b`, seed 62000001), SEAL1 is 6C-C and SEAL2 is 6C-D (sealed; random seeds in the vault; the seeds 71000001 and 72000001 of section 3.2 are not used). Generator version `0.2.0`, data model `DM2`, profile `c6`; the original generator `0.1.0` with `DM1` is preserved and tagged (GENERATOR_VERSIONS.md). |
+| 5 | **Evaluation checks** are fixed before the dry-run (D-146): payments per customer compared between ordinary and scenario customers (mean within 10%, median within 10%, p90 within 15%, p99 within 25%, with 95% bootstrap ranges); delay mixture within 3 points; zero tolerance for scenario ids, template codes, labels and version strings found in any production table; a grouped-split AUC test on genuinely non-behavioural clues (customer type, customer and account id format, row order) with a fixed 0.60 limit. Payment count, start day and posting delay are tested separately as realism checks, not as metadata. |

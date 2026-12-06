@@ -204,4 +204,25 @@ The owner approved the four documents as the baseline with these decisions. Wher
 
 ### Step 6C-1 as carried out (2026-12-06)
 
-Done, with evidence in PHASE6C_G1_REPORT.md: the migration registry; the finding-contract tables and their validator; processing state and late-arrival classification; the extended practice world with hand-worked answers; the invoice-feature check; the replacement of the name-based block (moved forward from 6C-5 because it corrected a rule violation); the seed vault and commitments. Waiting for the owner's review at gate G1 before 6C-2.
+Done, with evidence in PHASE6C_G1_REPORT.md: the migration registry; the finding-contract tables and their validator; processing state and late-arrival classification; the extended practice world with hand-worked answers; the invoice-feature check; the replacement of the name-based block (moved forward from 6C-5 because it corrected a rule violation); the seed vault and commitments. Gate G1 was accepted by the owner, who approved step 6C-2 to be carried out one step at a time (see "Step 6C-2 as approved" below).
+
+### Step 6C-2 as approved (2026-12-06; D-144 to D-147)
+
+Approved design (profiles inside the existing generator; declarative held-out templates written by a separate writer agent and reviewed for overlap by a separate reviewer agent; procedural separation, stated as such). **Each step needs the owner's separate approval and ends with a stop.** The baseline for the whole step is the measured full run of commit `5b1440e` (TEST_BASELINE.md).
+
+| Step | Work | Status |
+|---|---|---|
+| 0A | Verify the baseline, run the full suite once on a clean copy, record fingerprints and hashes, create and push only the annotated tag `gen-v0.1.0-pilot` | **Done 2026-12-06** (1,688 passed, 0 skipped) |
+| 0B | Documents and board only: version register, test baseline, access-control record, withdrawn drafts, decisions | **Done 2026-12-06** (this step; no code changed) |
+| 1 | DM2 design and the pinned DM1 view (`model_spec.py`, `model.py`, `tests/test_platform_versions.py`) | Not started |
+| 2 | Profile `c6`, version `0.2.0`, dataset manifest and lock (`config.py`, `writer.py`, `__main__.py`) | Not started |
+| 3 | Bronze and Silver contracts accept the DM2 fields; list identifiers become tokens (local stand-in only) | Not started |
+| 4 | Template vocabulary, validator, interpreter, development templates 1 to 4 and families 1 to 5, capacity worksheet | Not started |
+| 5 | Realism, referential-integrity checks, the 72-scenario sharing cap | Not started |
+| 6 | Late posting, late feeds, backfill release | Not started |
+| 7 | Hidden-clue and leakage checks with the margins pinned in code and the grouped-split AUC protocol | Not started |
+| 8 | Writer and reviewer workspaces, instructions, seal and audit tools (no agent started) | Not started |
+| 9 | Dry-run on a small recipe, measurements, small Gold compatibility check | Not started |
+| 10 | Gate G2 report | Not started |
+
+Gate G2 is as in the table above plus: the tag record can be verified from the tag message, the lock tests pass, the test-id comparison with the baseline is complete, and the AUC protocol result is reported. A small dry-run is not evidence of full-scale readiness.

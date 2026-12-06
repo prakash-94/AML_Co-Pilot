@@ -1,0 +1,42 @@
+# Test baseline for Stage 6C-2
+
+Recorded 2026-12-06 (Stage 6C-2, step 0A; written into the repository in step 0B). This is the authoritative baseline that every later step is compared with. It is the **measured** result of one full run on a clean temporary copy of the baseline commit, not a figure carried over from an earlier run.
+
+## The run
+
+| Item | Value |
+|---|---|
+| Commit | `5b1440e598b69e7113469b222c23480590f4db46` (tag `gen-v0.1.0-pilot`) |
+| Where | A clean temporary Git worktree of that commit; the working tree had no changes |
+| Command | `.venv\Scripts\python.exe -m pytest -q -rs -p no:cacheprovider`, run from the worktree root |
+| Started and ended (UTC) | 2026-12-06 20:47:11 to 21:15:25 |
+| Result | **1,688 passed, 0 failed, 0 errors, 0 skipped, 1 warning** |
+| Duration | 1,690.46 s (28 min 10 s) |
+| Why longer than earlier runs (about 21 minutes) | Other checks (collection, Ruff, hashing) ran at the same time. This is the likely cause. It was not measured |
+| Python, pytest, ruff | 3.11.9, 9.1.1, 0.16.8 |
+| Libraries | pyarrow 23.0.1, numpy 2.4.6 |
+| Ruff | `ruff check .` passed. `ruff check aml_copilot tests seed_high_risk_accounts.py` (the command CI uses) passed |
+
+**The one warning** is a `DeprecationWarning` raised inside a third-party package (`starlette/testclient.py`, line 53): "The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead." It comes from the web test client, not from project code.
+
+**Skipped tests:** none (the run used `-rs`, which would list every skip with its reason). **Failures and errors:** none.
+
+## The test list
+
+- `pytest --collect-only -q -p no:cacheprovider` collected **1,688** tests; all 1,688 ids are unique.
+- The sorted list of ids is `TEST_BASELINE_IDS.txt` (lines starting `tests/` and containing `::`, sorted with `LC_ALL=C`, Unix line endings).
+- sha256 of that file: `673c1cef81f44d00b274be91314acfd90c98b120b44a941bacecee12baf531a5`. The hash is of the file with Unix (LF) line endings. A Windows checkout may convert them to CRLF; compare after removing the carriage returns (`tr -d '\r' < docs/platform/TEST_BASELINE_IDS.txt | sha256sum`).
+- The raw output of the run is kept on the author's computer outside the repository, because it contains a local path. Its sha256 is `01d099e7c82d6df5f5ce1edd67cb896c81b5655bd11319ee10b0cdac845dfb9a` (the run log) and `72af15c76ceed3759b704fb3556ffab599c132bddc338998a8707216c5ca7eb0` (the raw collection output). Both are also summarised in the message of the tag.
+
+Earlier baselines recorded in `CLAUDE.md` (for example 1,688 passed in 20 min 45 s on commit `f8e57df`) were runs of the same code; this run replaces them as the authority.
+
+## How each later step is compared with this baseline
+
+1. Collect the ids: `.venv\Scripts\python.exe -m pytest --collect-only -q -p no:cacheprovider > ids_raw.txt`.
+2. Keep and sort the id lines: `grep -E "^tests/.*::" ids_raw.txt | LC_ALL=C sort > ids_now.txt` (Git Bash).
+3. Tests removed since the baseline: `LC_ALL=C comm -23 docs/platform/TEST_BASELINE_IDS.txt ids_now.txt`. Tests added: `LC_ALL=C comm -13 docs/platform/TEST_BASELINE_IDS.txt ids_now.txt`.
+4. Run the full suite with the same command as above and read the skipped list.
+
+**What every step report must contain:** a table of collected, passed, skipped, failed and errors; the ids added and the ids removed (against this baseline and against the previous step); any skip that is new or whose reason changed; every pre-existing test file that was edited, with the reason; and, for each module changed, the tests that exercise it. A removed test needs a written reason in `DECISIONS.md`.
+
+**A count is not proof of coverage.** The number of tests must never fall below 1,688, but the same number could hide a removed test replaced by a weaker one. That is why the id lists are compared, not only the totals. No line-coverage tool is installed in the project's environment, so line coverage is not measured.

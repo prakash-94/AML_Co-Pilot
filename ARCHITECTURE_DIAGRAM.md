@@ -260,7 +260,7 @@ D5 changed fast-path verdicts only: 29 on dataset A and 12 on dataset B, all of 
 
 Dataset status: A and B are development datasets. C and D were used up by the 6B scoring. E and F were scored once, for the three original patterns (D3). None of A to F may be reused as fresh sealed data for stage 6C; the new sealed datasets 6C-C and 6C-D do not exist yet.
 
-### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; waiting for the owner's review (gate G1)
+### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; gate G1 accepted; step 6C-2 approved step by step (steps 0A and 0B done, 1 to 10 not started)
 
 Nothing in this section runs in Databricks, and nothing in it is used by a detection run yet. "Tested" means: the tests pass on the local SQLite stand-in, using the small made-up practice Gold. Not tested on Databricks (Delta), and not applied to a full-size Gold. The full suite of 1,688 tests passed on commit `f8e57df`; later commits changed only documents.
 
@@ -272,8 +272,9 @@ flowchart LR
     FOUND --> STATE["tested, not integrated: daily processing state for late arrivals and backfill"]
     FOUND --> SBP["built; not operational: blocking rule SBP-1, official ID match only (D-143)"]
     FOUND --> VAULT["built: sealed seed vault outside the project; only fingerprints published (D-140)"]
-    FOUND --> G1{{"gate G1: owner reviews PHASE6C_G1_REPORT.md"}}
-    G1 -.->|"approval needed"| S2["planned: 6C-2 generator v2, independent agent workspace, capacity test"]
+    FOUND --> G1{{"gate G1: accepted by the owner"}}
+    G1 --> TAG["built (step 0A): baseline tag gen-v0.1.0-pilot at 5b1440e; 1,688 tests passed, 0 skipped"]
+    TAG --> S2["planned: 6C-2 steps 1 to 10 (DM2, profile c6, contracts, templates, independent agent workspace, capacity test); step 0B documents done"]
     S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
     G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
     DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
@@ -281,7 +282,7 @@ flowchart LR
     classDef built fill:#d9f2d9,stroke:#2e7d32
     classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
     class MIG,CON,STATE,SBP tested
-    class VAULT built
+    class VAULT,TAG built
     class S2,G2,DATA,D6 planned
 ```
 
