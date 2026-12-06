@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 
 from aml_platform.detection import HIGH, batch
 from aml_platform.detection.evaluation import metrics
-from aml_platform.detection.rules import ALL_RULES
+from aml_platform.detection.rules import EVERY_RULE
 
 ROOT = Path(__file__).resolve().parents[3]
 DECIDING = ("aml_platform/detection", "aml_platform/gold")
@@ -63,7 +63,7 @@ def evaluate(run: Path, data: Path, run_git=git) -> dict:
         raise NotAllowed("the findings were made by other code than is committed")
     scoring = json.loads((run / "for_scoring.json").read_text(encoding="utf-8"))
     truth = metrics.Truth(read(data, "scenario"), read(data, "scenario_entity"), read(data, "scenario_record"), scoring["owners"])
-    typologies = tuple(dict.fromkeys(rule.typology for rule in ALL_RULES))
+    typologies = tuple(dict.fromkeys(rule.typology for rule in EVERY_RULE))
     fast = run / "fast_decisions.json"
     held = None
     if fast.exists():

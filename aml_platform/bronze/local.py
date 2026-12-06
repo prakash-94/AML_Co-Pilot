@@ -219,6 +219,11 @@ class LocalSpark:
         if found := re.fullmatch(r"ALTER TABLE (\S+) ADD CONSTRAINT (\S+) CHECK \((.*)\)", statement):
             self.rules[found[1]][found[2]] = found[3]
             return []
+        if found := re.fullmatch(r"ALTER TABLE (\S+) ADD COLUMNS \((.*)\)", statement):
+            for name, kind in re.findall(r"`(\w+)` ([A-Z]+(?:\([0-9,]+\))?)", found[2]):
+                self.db.execute(f'ALTER TABLE "{found[1]}" ADD COLUMN "{name}" {self.KINDS.get(kind.split("(")[0], "TEXT")}')
+                self.columns[found[1]].append((name, kind))
+            return []
         if found := re.fullmatch(r"DESCRIBE TABLE (\S+)", statement):
             return [{"col_name": n, "data_type": k.lower()} for n, k in self.columns[found[1]]]
         if found := re.match(r"INSERT INTO (\S+) ", statement):

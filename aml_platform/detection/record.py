@@ -22,7 +22,7 @@ EXTRA = (
     ("supporting_indicators", "STRING", False),
     ("gold_build", "INT", False),
 )
-TABLES = ("typology_result", "typology_evidence", "risk_score")
+TABLES = ("typology_result", "typology_evidence", "risk_score", "screening_match")
 RECORDS = ("pipeline_run", "data_quality_result")
 
 

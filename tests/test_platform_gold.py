@@ -1241,9 +1241,45 @@ def test_a_run_still_going_is_watched_longer_than_other_runs(tmp_path):
     assert go(tmp_path, client) == 1 and client.count("/runs/get") == launch.POLLS > shared.MAX_POLLS
 
 
+def test_near_limit_deposits_are_counted_over_7_30_and_90_days_by_hand(copy):
+    _, run_sql, build = copy
+    # A1 had an 8,000 cash deposit on 1 May and a 7,500 one on 12 May: both just under the limit
+    ask = lambda day: run_sql(
+        "SELECT `near_cash_count_7d` AS d7, `near_cash_count_30d` AS d30, `near_cash_count_90d` AS d90 "
+        f"FROM {PRACTICE.table('account_window')} WHERE `account_id` = 'A1' AND `as_of_date` = '{day}' "
+        f"AND `_gold_build` = {build}"
+    )[0]
+    assert dict(ask("2026-05-01")) == {"d7": 1, "d30": 1, "d90": 1}
+    assert dict(ask("2026-05-02")) == {"d7": 1, "d30": 1, "d90": 1}
+    assert dict(ask("2026-05-12")) == {"d7": 1, "d30": 2, "d90": 2}
+    assert dict(ask("2026-05-31")) == {"d7": 0, "d30": 1, "d90": 2}  # 1 May is exactly 30 days back: out; 12 May is 19 days back: out of 7
+
+
+def test_adding_a_column_to_an_existing_gold_table_keeps_its_rows_and_columns(copy):
+    spark, run_sql, _ = copy
+    full = PRACTICE.table("account_window")
+    before = run_sql(f"SELECT count(*) AS n FROM {full}")[0]["n"]
+    names = [n for n, _ in spark.columns[full]]
+    # a table as an earlier version made it: without the new columns
+    spark.db.execute(f'ALTER TABLE "{full}" RENAME COLUMN "near_cash_count_30d" TO "old_30d"')
+    spark.columns[full] = [(n if n != "near_cash_count_30d" else "old_30d", k) for n, k in spark.columns[full]]
+    wanted = schema.description("account_window")[0]
+    assert tables.add_missing_columns(run_sql, full, wanted) == 1
+    assert run_sql(f"SELECT count(*) AS n FROM {full}")[0]["n"] == before  # no row lost
+    assert {n for n, _ in spark.columns[full]} == {*names, "old_30d"}  # nothing dropped, one column added
+    assert tables.add_missing_columns(run_sql, full, wanted) == 0  # nothing more to add the second time
+
+
+def test_the_recorded_run_keeps_its_numbers_and_the_new_step_differs_only_by_the_added_columns():
+    old, new = STEPS["gold2"]["rows"], STEPS["gold3"]["rows"]
+    assert old["feature_catalog"] == 434  # what the run that succeeded in Databricks measured
+    assert {k: v for k, v in new.items() if k != "feature_catalog"} == {k: v for k, v in old.items() if k != "feature_catalog"}
+    assert new["feature_catalog"] - old["feature_catalog"] == 6  # two counts in each window table and in the pattern values
+
+
 def test_the_pass_marks_are_those_measured_in_the_rehearsal():
-    assert STEPS["gold2"]["tables"] == len(schema.tables())
-    rows = STEPS["gold2"]["rows"]
+    assert STEPS["gold3"]["tables"] == len(schema.tables())
+    rows = STEPS["gold3"]["rows"]
     assert set(rows) == {t.name for t in schema.tables()} and rows["feature_catalog"] == len(schema.catalog_rows())
     assert rows["customer_profile"] == rows["customer_sensitive_profile"]
     assert rows["transaction_indicator"] < rows["account_activity"]

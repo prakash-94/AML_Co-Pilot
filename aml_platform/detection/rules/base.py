@@ -69,6 +69,9 @@ class Rule:
     # What must back the main signals up with a kind of evidence they do not use (D-131):
     # "HIGH" - without it the score stays below HIGH; "FINDING" - without it there is no finding.
     corroboration: str = "HIGH"
+    # Where its facts come from: "WINDOW" (the daily window totals of an account or a customer, judged
+    # on both paths) or "INDICATOR" (a customer's pattern values at each month end, slow path only).
+    feed: str = "WINDOW"
 
     @property
     def conditions(self) -> tuple[Condition, ...]:

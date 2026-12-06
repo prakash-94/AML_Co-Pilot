@@ -86,6 +86,10 @@ def fields() -> list[Field]:
         Field("cash_in_usd_30d", MONEY, False, "Cash deposited, 30 days", 30, "STRUCTURING, HAWALA", money_if(f"{DEPOSIT} AND {within(30)}")),
         Field("cash_usd_30d", MONEY, False, "Cash in and out, 30 days", 30, "CASH_INTENSIVE", money_if(f"a.`is_cash` AND {within(30)}")),
         Field("near_cash_count_90d", "INT", False, "Cash deposits just under the reporting threshold, 90 days", 90, "STRUCTURING", count_if(f"{near} AND {within(90)}")),
+        # Added after D-133 found that 90 days is too long to tell a burst of near-limit deposits from a
+        # shop's routine ones. Same definition over shorter windows; nothing existing changes (D-135).
+        Field("near_cash_count_30d", "INT", False, "Cash deposits just under the reporting threshold, 30 days", 30, "STRUCTURING, CASH_INTENSIVE", count_if(f"{near} AND {within(30)}")),
+        Field("near_cash_count_7d", "INT", False, "Cash deposits just under the reporting threshold, 7 days", 7, "STRUCTURING", count_if(f"{near} AND {within(7)}")),
         Field("cash_places_30d", "INT", False, "Places used for cash, 30 days", 30, "STRUCTURING, FUNNEL_ACCOUNT", distinct_if(f"a.`is_cash` AND {within(30)}", "a.`location_id`")),
         Field("cash_conductors_30d", "INT", True, "Different people who handed in cash, 30 days", 30, "STRUCTURING", _conductors()),
         Field("senders_30d", "INT", False, "Different payers, 30 days", 30, "FUNNEL_ACCOUNT", distinct_if(f"{IN} AND NOT a.`is_cash` AND {within(30)} AND {other}", PARTY)),

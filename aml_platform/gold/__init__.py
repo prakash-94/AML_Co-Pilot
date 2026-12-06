@@ -112,7 +112,33 @@ STEPS = {
             "customer_sensitive_profile": 35_792,
             "feature_catalog": 434,  # one for each described column
         },
-    }
+    },
+    # The same build with the near-limit cash counts over 30 and 7 days added (D-135). It has NOT
+    # been run in Databricks: that needs the owner's separate approval. Existing tables get the new
+    # columns added (tables.add_missing_columns); only the description count changes.
+    "gold3": {
+        "tables": 18,
+        "rows": {
+            "account_activity": 130_150,
+            "network_edge_daily": 107_797,
+            "account_window": 185_258,
+            "account_features_daily": 185_258,
+            "account_behaviour_daily": 185_258,
+            "customer_window": 150_865,
+            "customer_features_daily": 150_865,
+            "customer_behaviour_daily": 150_865,
+            "transaction_indicator": 128_609,
+            "account_profile": 71_462,
+            "customer_profile": 35_792,
+            "counterparty_profile": 18_095,
+            "business_profile": 3_636,
+            "typology_indicator": 35_792,
+            "alert_analytics": 48,
+            "investigation_analytics": 40,
+            "customer_sensitive_profile": 35_792,
+            "feature_catalog": 440,
+        },
+    },
 }
 
 

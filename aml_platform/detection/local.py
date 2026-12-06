@@ -17,7 +17,7 @@ from pathlib import Path
 from aml_platform.bronze import audit
 from aml_platform.cloud import DATASETS
 from aml_platform.cloud import job as cloud_job
-from aml_platform.detection import batch
+from aml_platform.detection import batch, screening
 from aml_platform.detection.stream import replay
 from aml_platform.gold import Places, load, local, tables
 
@@ -96,7 +96,8 @@ def run(
     places = places or Places(CATALOG)
     build = latest_build(run_sql, places)
     began = time.time()
-    summary = {"slow_path": batch.run(spark, run_sql, places, build, audit.now(), say=say)}
+    summary = {"screening": screening.run(spark, run_sql, places, audit.now(), say=say)}  # reads names, saves ids
+    summary["slow_path"] = batch.run(spark, run_sql, places, build, audit.now(), say=say)
     summary["slow_path"]["seconds"] = round(time.time() - began, 1)
     say("slow path done")
     out.mkdir(parents=True)
@@ -106,7 +107,7 @@ def run(
     write("for_scoring.json", for_scoring(run_sql, places, build, batch.Reference(run_sql, places)))
     if fast:
         began = time.time()
-        summary["fast_path"] = replay.replay(run_sql, places, build)
+        summary["fast_path"] = replay.replay(run_sql, places, build, screening.confirmed_customers(run_sql, places))
         summary["fast_path"]["seconds"] = round(time.time() - began, 1)
         decided = {k: summary["fast_path"].pop(k) for k in ("stopped", "judged")}
         write("fast_decisions.json", {"detector_version": batch.LOADED, **decided})

@@ -44,11 +44,29 @@ def provision(run_sql, places: Places, practice_tables: tuple = ()) -> dict:
     wanted += [(places.record(name), bronze_tables.describe(name)) for name in RECORDS]
     wanted.append((places.events, bronze_tables.describe("platform_event")))
     wanted += [(places.silver_table(name), practice_silver(name)) for name in practice_tables]
-    present, created = {}, []
+    present, created, added = {}, [], 0
     for full, description in wanted:
         folder = full.rsplit(".", 1)[0]
         if folder not in present:
             present[folder] = {row.get("tableName") for row in run_sql(f"SHOW TABLES IN {folder}")}
         if bronze_tables.ensure(run_sql, full, description, present[folder]):
             created.append(full)
-    return {"tables": len(wanted), "created": len(created)}
+        else:
+            added += add_missing_columns(run_sql, full, description[0])
+    return {"tables": len(wanted), "created": len(created), "columns_added": added}
+
+
+def add_missing_columns(run_sql, full: str, columns: list[tuple[str, str, bool]]) -> int:
+    """Adds the columns a table lacks, and nothing else: a table made by an earlier version keeps
+    every column, row and rule it has (D-135).
+
+    Input: the table's full name and the columns it should have. Output: how many were added. A
+    column added to a table that already holds rows can only be empty for the old rows, so it is
+    added as nullable even where a new table would not allow that.
+    """
+    have = {str(r["col_name"]).lower() for r in run_sql(f"DESCRIBE TABLE {full}") if r.get("col_name")}
+    lacking = [(n, kind) for n, kind, _ in columns if n.lower() not in have]
+    if lacking:
+        listed = ", ".join(f"`{n}` {kind}" for n, kind in lacking)
+        run_sql(f"ALTER TABLE {full} ADD COLUMNS ({listed})")
+    return len(lacking)

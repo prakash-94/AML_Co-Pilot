@@ -354,6 +354,12 @@ class World:
                 "near_cash_count_90d": sum(
                     1 for s in deposits(every) if NEAR_THRESHOLD_LOW * 100 <= s.cents < REPORTING_THRESHOLD * 100
                 ),
+                "near_cash_count_30d": sum(
+                    1 for s in deposits(month) if NEAR_THRESHOLD_LOW * 100 <= s.cents < REPORTING_THRESHOLD * 100
+                ),
+                "near_cash_count_7d": sum(
+                    1 for s in deposits(week) if NEAR_THRESHOLD_LOW * 100 <= s.cents < REPORTING_THRESHOLD * 100
+                ),
                 "cash_places_30d": len({s.location for s in cash if s.location}),
                 "cash_conductors_30d": len(conductors) or None,
                 "senders_30d": parties(month, "IN"),

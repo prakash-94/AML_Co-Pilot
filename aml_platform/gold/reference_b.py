@@ -501,6 +501,8 @@ class More(World):
             **{name: window[name] for name in copied},
             "customer_type": window["customer_type"],
             "near_threshold_cash_count_90d": window["near_cash_count_90d"],
+            "near_threshold_cash_count_30d": window["near_cash_count_30d"],
+            "near_threshold_cash_count_7d": window["near_cash_count_7d"],
             "own_account_transfer_usd_30d": window["own_transfer_usd_30d"],
             "median_pass_through_hours_30d": window["median_dwell_hours_30d"],
             "rapid_out_share_30d": behaviour["rapid_out_share_30d"],

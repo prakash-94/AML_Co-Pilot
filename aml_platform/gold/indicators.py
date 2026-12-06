@@ -166,6 +166,8 @@ TYPOLOGY_CELLS = (
     cell("customer_type", "STRING", "w.`customer_type`", "INDIVIDUAL or BUSINESS", "customer", timing=NO_HISTORY, empty=True),
     # structuring
     cell("near_threshold_cash_count_90d", "INT", "w.`near_cash_count_90d`", "Cash deposits just under the reporting threshold", "customer_window", 90, STR),
+    cell("near_threshold_cash_count_30d", "INT", "w.`near_cash_count_30d`", "Cash deposits just under the reporting threshold, 30 days", "customer_window", 30, f"{STR}, {CASH}"),
+    cell("near_threshold_cash_count_7d", "INT", "w.`near_cash_count_7d`", "Cash deposits just under the reporting threshold, 7 days", "customer_window", 7, STR),
     cell("cash_in_count_7d", "INT", "w.`cash_in_count_7d`", "Cash deposits", "customer_window", 7, STR),
     cell("cash_places_30d", "INT", "w.`cash_places_30d`", "Places used for cash", "customer_window", 30, f"{STR}, {FUN}"),
     cell("cash_conductors_30d", "INT", "w.`cash_conductors_30d`", "Different people handing in cash", "customer_window", 30, STR, empty=True),

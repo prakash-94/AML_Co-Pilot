@@ -17,11 +17,11 @@ from datetime import timedelta
 from pathlib import Path
 
 from aml_platform.cloud import job as cloud_job
-from aml_platform.detection import batch
+from aml_platform.detection import batch, screening
 from aml_platform.detection import local as detection_local
 from aml_platform.detection.evaluation import metrics
 from aml_platform.detection.evaluation.program import NotAllowed, read
-from aml_platform.detection.rules import ALL_RULES
+from aml_platform.detection.rules import EVERY_RULE
 from aml_platform.detection.rules.base import MissingFact, evaluate
 from aml_platform.gold import Places
 from aml_platform.gold import local as gold_local
@@ -53,6 +53,7 @@ def findings_of(gold: Path) -> tuple[list, dict]:
     places = Places(detection_local.CATALOG)
     build = detection_local.latest_build(run_sql, places)
     reference = batch.Reference(run_sql, places)
+    screening.run(spark, run_sql, places, "2026-01-01T00:00:00Z")  # names are read here and nowhere else
     found, _ = batch.detect(run_sql, places, build, reference)
     context.update(run_sql=run_sql, places=places, build=build, reference=reference)
     owners = {
@@ -140,12 +141,15 @@ def misses(truth: metrics.Truth, run_sql, places: Places, build: int, reference)
     stories = sorted(n for n in truth.stories if truth.stories[n]["typology_code"] and metrics.truthy(truth.stories[n]["is_illicit"]))
     rows = list(batch.account_days(run_sql, places, build, reference))
     people = list(batch.customer_days(run_sql, places, build, reference))
+    month_ends = list(batch.indicator_days(run_sql, places, build, screening.scores(run_sql, places)))
     for number, name in enumerate(stories, 1):
         story = truth.stories[name]
         first = metrics.day(story["start_date"])
         last = metrics.day(story["end_date"]) + timedelta(days=metrics.LATE_DAYS)
-        for rule in (r for r in ALL_RULES if r.typology == story["typology_code"]):
-            if rule.subject == "ACCOUNT":
+        for rule in (r for r in EVERY_RULE if r.typology == story["typology_code"]):
+            if rule.feed == "INDICATOR":
+                seen = [facts for customer, day, facts, _ in month_ends if customer in truth.customers[name] and first <= day <= last]
+            elif rule.subject == "ACCOUNT":
                 seen = [facts for account, day, _, facts, _ in rows if account in truth.accounts[name] and first <= day <= last]
             else:
                 seen = [facts for customer, day, facts, _ in people if customer in truth.customers[name] and first <= day <= last]

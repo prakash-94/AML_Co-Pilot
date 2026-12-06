@@ -1,4 +1,4 @@
-"""The slow path: every rule on every account day and customer day of one Gold build.
+"""The slow path: every rule on every account day, customer day and customer month end of one Gold build.
 
 Gold's daily rows hold only what was known by the end of their day, so a finding first seen on a
 day used nothing later. The rules run here in plain Python, the same functions the fast path runs;
@@ -22,9 +22,18 @@ from aml_platform.detection import (
     SILVER_READ,
     STREAM,
     record,
+    screening,
 )
 from aml_platform.detection.findings import Day, Finding, combined, findings
-from aml_platform.detection.rules import ALL_RULES, EVIDENCE, MissingFact, derive, evaluate
+from aml_platform.detection.rules import (
+    ALL_RULES,
+    EVIDENCE,
+    INDICATOR_RULES,
+    MissingFact,
+    derive,
+    derive_indicator,
+    evaluate,
+)
 from aml_platform.gold import OWNING_ROLES, Places
 
 ACCOUNT_FACTS = (
@@ -44,9 +53,23 @@ ACCOUNT_FACTS = (
     "top_party_out_usd_30d",
 )
 CUSTOMER_FACTS = ("near_cash_count_90d", "cash_places_30d", "cash_conductors_30d", "active_account_count")
+# Facts of the pattern rules that are worked out from others or by screening, and what they come from.
+INDICATOR_WORKED_OUT = {
+    "crypto_two_way_usd_90d": ("crypto_bought_usd_90d", "crypto_sold_usd_90d"),
+    "money_service_flow_usd_30d": ("money_service_in_usd_30d", "money_service_out_usd_30d"),
+    "watchlist_match_score": (),
+}
+# The columns read from typology_indicator: every fact the pattern rules read, and what the worked-out
+# ones come from.
+INDICATOR_FACTS = tuple(sorted(
+    {f for rule in INDICATOR_RULES for f in rule.facts if f not in INDICATOR_WORKED_OUT}
+    | {s for sources in INDICATOR_WORKED_OUT.values() for s in sources}
+))
 # The files whose contents decide what is found and what the fast path does with a payment.
-DEFINING = ("__init__.py", "batch.py", "findings.py", "rules/__init__.py", "rules/base.py",
-            "rules/layering.py", "rules/money_mule.py", "rules/structuring.py", "stream/__init__.py",
+DEFINING = ("__init__.py", "batch.py", "findings.py", "screening.py", "rules/__init__.py", "rules/base.py",
+            "rules/assets.py", "rules/cash_business.py", "rules/crypto.py", "rules/funnel.py", "rules/hawala.py",
+            "rules/layering.py", "rules/money_mule.py", "rules/sanctions.py", "rules/shell.py",
+            "rules/structuring.py", "rules/trade.py", "stream/__init__.py",
             "stream/engine.py", "stream/replay.py", "stream/state.py")
 
 
@@ -162,11 +185,13 @@ def customer_days(run_sql, places: Places, build: int, reference: Reference):
         yield customer, day_of(text), facts, completeness.get((customer, text), (False, False))
 
 
-def judge(subject: str, facts: dict, day: date, customer, account, completeness: tuple, held: dict, unjudged: dict) -> None:
-    """Runs every rule for one kind of subject on one day; notes those that held, and counts those
-    that could not be judged because a fact was missing (never as clear, D-006).
+def judge(subject: str, facts: dict, day: date, customer, account, completeness: tuple, held: dict, unjudged: dict,
+          rules=ALL_RULES) -> None:
+    """Runs every rule (of the window rules unless others are given) for one kind of subject on one
+    day; notes those that held, and counts those that could not be judged because a fact was missing
+    (never as clear, D-006).
     """
-    for rule in ALL_RULES:
+    for rule in rules:
         if rule.subject != subject:
             continue
         try:
@@ -179,6 +204,22 @@ def judge(subject: str, facts: dict, day: date, customer, account, completeness:
             held[(rule.rule_id, account or customer)].append(Day(day, outcome, customer, account, complete))
 
 
+def indicator_days(run_sql, places: Places, build: int, listed: dict | None):
+    """Yields (customer, month end, pattern values, complete by window) for every customer month end.
+
+    listed: customer -> their screening matches, or None when screening has not run, in which case
+    the closeness-of-name fact is absent and the rules that read it cannot be judged (D-006).
+    """
+    columns = ", ".join(f"`{c}`" for c in ("customer_id", "as_of_date", "complete_90d", *INDICATOR_FACTS))
+    for row in gold(run_sql, places, "typology_indicator", build, columns):
+        day = day_of(row["as_of_date"])
+        facts = {name: row[name] for name in INDICATOR_FACTS}
+        if listed is not None:
+            facts["watchlist_match_score"] = screening.score_on(listed.get(row["customer_id"], []), day)
+        complete = bool(row["complete_90d"])
+        yield row["customer_id"], day, derive_indicator(facts), (complete, complete)
+
+
 def detect(run_sql, places: Places, build: int, reference: Reference) -> tuple[list[Finding], dict]:
     """Output: (every finding of this Gold build, rule -> days that could not be judged)."""
     held: dict = defaultdict(list)
@@ -187,6 +228,9 @@ def detect(run_sql, places: Places, build: int, reference: Reference) -> tuple[l
         judge("ACCOUNT", facts, day, customer, account, completeness, held, unjudged)
     for customer, day, facts, completeness in customer_days(run_sql, places, build, reference):
         judge("CUSTOMER", facts, day, customer, None, completeness, held, unjudged)
+    listed = screening.scores(run_sql, places) if screening.has_run(run_sql, places) else None
+    for customer, day, facts, completeness in indicator_days(run_sql, places, build, listed):
+        judge("CUSTOMER", facts, day, customer, None, completeness, held, unjudged, INDICATOR_RULES)
     return findings(held), dict(unjudged)
 
 
@@ -198,7 +242,8 @@ def payment_signs(run_sql, places: Places, build: int) -> dict[str, list[dict]]:
         if r["reversed_recorded_date"] is not None
     }
     columns = ("`transaction_id`, `account_id`, `direction`, `as_of_date`, `event_date`, `is_cash`, "
-               "`is_near_threshold_cash`, `is_rapid_out`")
+               "`is_near_threshold_cash`, `is_rapid_out`, `is_cross_border`, `is_high_risk_country`, "
+               "`other_party_type`, `other_party_category`")
     found = defaultdict(list)
     for r in gold(run_sql, places, "transaction_indicator", build, columns):
         key = (r["transaction_id"], r["account_id"], r["direction"])
@@ -226,8 +271,11 @@ def evidence(found: Finding, signs: dict, reference: Reference) -> list[str]:
     )
 
 
-def finding_rows(found: list[Finding], proof: dict, build: int, run_id: str, now: str, detector: str) -> tuple[list, list]:
-    """Output: (rows for typology_result, rows for typology_evidence)."""
+def finding_rows(found: list[Finding], proof: dict, build: int, run_id: str, now: str, detector: str,
+                 listed: dict | None = None) -> tuple[list, list]:
+    """Output: (rows for typology_result, rows for typology_evidence). A sanctions finding also cites the
+    list entries its customer's name is close to (evidence of type WATCHLIST).
+    """
     results, links = [], []
     for one in found:
         result_id = record.identifier("FND", one.rule_id, detector, one.subject_id, one.window_start, one.window_end, build)
@@ -262,6 +310,11 @@ def finding_rows(found: list[Finding], proof: dict, build: int, run_id: str, now
             {"result_id": result_id, "evidence_type": "TRANSACTION", "evidence_id": t, "evidence_role": one.rule_id}
             for t in proof[(one.rule_id, one.subject_id, one.window_end)]
         ]
+        if one.typology == "SANCTIONS_EVASION" and listed:
+            links += [
+                {"result_id": result_id, "evidence_type": "WATCHLIST", "evidence_id": entry, "evidence_role": one.rule_id}
+                for entry in screening.entries_on(listed.get(one.customer_id, []), one.window_end)
+            ]
     return results, links
 
 
@@ -329,7 +382,8 @@ def run(spark, run_sql, places: Places, build: int, now: str, say=lambda message
     signs = payment_signs(run_sql, places, build)
     proof = {(f.rule_id, f.subject_id, f.window_end): evidence(f, signs, reference) for f in found}
     last = gold(run_sql, places, "account_window", build, "max(`as_of_date`) AS `last`")[0]["last"]
-    results, links = finding_rows(found, proof, build, run_id, now, detector)
+    listed = screening.scores(run_sql, places) if screening.has_run(run_sql, places) else {}
+    results, links = finding_rows(found, proof, build, run_id, now, detector, listed)
     scores = score_rows(found, proof, day_of(last), run_id, scoring)
     # Evidence and scores first: a finding row is what says the run was recorded.
     new_links = unwritten(run_sql, places.table("typology_evidence"), "result_id", links)
