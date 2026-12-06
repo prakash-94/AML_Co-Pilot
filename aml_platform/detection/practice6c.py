@@ -195,6 +195,7 @@ def effective_ownership(links: list[dict], owner: str, company: str, depth: int 
     cannot add to a chain it is already on.
     """
     def walk(target: str, seen: tuple, left: int) -> float:
+        """Output: the owner's share of one company, adding up the chains below it."""
         total = 0.0
         for row in links:
             if row["business_id"] != target:

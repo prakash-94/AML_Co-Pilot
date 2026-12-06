@@ -326,6 +326,7 @@ def authoritative_matches(run_sql, places: Places) -> list[AuthoritativeMatch]:
     found: list[AuthoritativeMatch] = []
 
     def when(row) -> tuple[date | None, date | None]:
+        """Output: the day a list entry was listed and the day it came off, from its row."""
         return (
             date.fromisoformat(str(row["listed_date"])[:10]) if row["listed_date"] else None,
             date.fromisoformat(str(row["delisted_date"])[:10]) if row["delisted_date"] else None,

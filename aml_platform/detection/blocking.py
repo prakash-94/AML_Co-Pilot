@@ -68,6 +68,7 @@ class BlockList:
         self.matches = found
 
     def __len__(self) -> int:
+        """Output: how many authoritative matches the list holds."""
         return len(self.matches)
 
     def find(self, parties: Iterable[str], day: date) -> list[AuthoritativeMatch]:

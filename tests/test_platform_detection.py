@@ -887,7 +887,8 @@ def test_the_fast_path_code_is_part_of_the_version():
     assert {"stream/engine.py", "stream/replay.py", "stream/state.py"} <= set(batch.DEFINING)
     folder = shared.ROOT / "aml_platform" / "detection"
     deciding = {p.relative_to(folder).as_posix() for p in folder.rglob("*.py") if "evaluation" not in p.parts}
-    assert deciding - {"local.py", "record.py"} == set(batch.DEFINING)
+    # practice6c.py is a made-up world for tests: it decides nothing
+    assert deciding - {"local.py", "record.py", "practice6c.py"} == set(batch.DEFINING)
 
 
 def test_decisions_made_by_other_code_are_not_scored(tmp_path, capsys):

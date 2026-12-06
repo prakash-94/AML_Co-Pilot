@@ -28,6 +28,7 @@ class FindingRefused(ValueError):
     """A finding lacks something the contract requires. `problems` lists every missing piece."""
 
     def __init__(self, problems: list[str]):
+        """Input: every way the finding broke the contract."""
         super().__init__("; ".join(problems))
         self.problems = problems
 
