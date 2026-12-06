@@ -42,7 +42,7 @@ Before any new data or rules, the safe ground was laid: a way to add tables and 
 
 ## Tests
 
-1,688 tests collected, up from 1,631: 57 new (finding contract 21, practice world 8, processing 10, migrations 9, vault 6, detection blocking and tidying 3 net). The full run on a clean copy of the pushed commit is recorded in the commit message of the push and in the status documents. `ruff check` is clean.
+1,688 tests collected, up from 1,631: 57 new (finding contract 21, practice world 8, processing 10, migrations 9, vault 6, detection blocking and tidying 3 net). The full run on a clean copy of commit `f8e57df` passed: 1,688 passed, 0 failed (20 min 45 s). The first full run had found two failures (four functions without a docstring, and three new files not listed as version-defining); both were fixed and the whole suite was run again. `ruff check` is clean.
 
 ## Problems and corrections found on the way
 
