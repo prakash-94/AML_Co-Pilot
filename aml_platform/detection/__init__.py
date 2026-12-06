@@ -10,7 +10,7 @@ imports it (D-123).
 """
 
 STAGE = "6B"
-DETECTOR_VERSION = "D4"  # raised when a rule or a limit changes (D2: D-130; D3: D-133; D4 adds the other nine patterns: D-136)
+DETECTOR_VERSION = "D5"  # raised when a rule, a limit or a block rule changes (D2: D-130; D3: D-133; D4: D-136; D5 blocks only on identifier matches: D-143)
 SCORING_VERSION = "S1"
 
 # Scores and tiers.
@@ -35,7 +35,8 @@ SCREENING_READ = ("customer", "business", "watchlist_entry", "counterparty", "bu
 SCREENING_RESTRICTED_READ = ("customer_pii",)
 # Closeness of names, Jaro-Winkler from 0 to 1: a pair this close is saved by screening; a person's or company's
 # own name or an owner's name is "close" at CLOSE_NAME; an outside company's name, where nothing else is known
-# of it, at CLOSE_COMPANY; this close is treated as the same (D-136, D-137).
+# of it, at CLOSE_COMPANY; this close is treated as the same NAME (D-136, D-137). A name, however close,
+# never blocks a payment: only an identifier match does (D-143).
 POSSIBLE_MATCH, CLOSE_COMPANY, CLOSE_NAME, CONFIRMED_MATCH = 0.88, 0.92, 0.95, 0.97
 # `customer` is read only for customer_id and customer_type (a business and a person behave alike
 # only by accident); nothing from the restricted names or the KYC table (D-120, D-130).

@@ -1,7 +1,7 @@
 """Decides one payment: BLOCK, HOLD or ALLOW, with reasons, and measures how long that took.
 
-BLOCK only when a party is on the list of confirmed watch-list matches (filled by the screening step
-of stage 6B). HOLD for a person when a rule at HIGH level holds and this payment is itself one of
+BLOCK only when a party has an authoritative identifier match with a list entry that is in force (the
+blocking policy SBP-1, D-143): a name match of any kind never blocks. HOLD for a person when a rule at HIGH level holds and this payment is itself one of
 the payments the rule looks for, or when the rules could not be judged: missing facts never count
 as clear (D-006, D-124). Everything else is allowed and stays watched by the slow path. Nothing is
 filed and no account is closed.
@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 
 from aml_platform.detection import HOLD_SCORE
+from aml_platform.detection.blocking import POLICY_VERSION, BlockList
 from aml_platform.detection.rules import ALL_RULES, EVIDENCE, MissingFact, evaluate
 from aml_platform.detection.stream.state import CASH, Book, Payment
 from aml_platform.gold import RAPID_HOURS
@@ -28,25 +29,30 @@ class Decision:
     reasons: tuple[str, ...]
     complete: bool
     microseconds: float
+    audit: tuple = ()  # for a BLOCK: one record for each authoritative match, so it can be audited
 
 
 class Engine:
     """The fast path's decision maker."""
 
-    def __init__(self, book: Book, blocked: frozenset[str] = frozenset(), keep_held: bool = True):
-        """Input: the memory; ids of confirmed watch-list matches; keep_held: True when replaying
-        history (the payment happened anyway), False for live use, where a held or blocked payment
-        must not count until a person releases it.
+    def __init__(self, book: Book, blocked: BlockList | None = None, keep_held: bool = True):
+        """Input: the memory; the block list (authoritative identifier matches only, never names or
+        scores); keep_held: True when replaying history (the payment happened anyway), False for live
+        use, where a held or blocked payment must not count until a person releases it.
+        Raises TypeError when `blocked` is not a BlockList.
         """
-        self.book, self.blocked, self.keep_held = book, blocked, keep_held
+        if blocked is not None and not isinstance(blocked, BlockList):
+            raise TypeError("the fast path blocks only on a BlockList of authoritative matches")
+        self.book, self.blocked, self.keep_held = book, blocked or BlockList(), keep_held
 
-    def _listed(self, payment: Payment) -> list[str]:
-        """Output: the parties of a payment that are confirmed watch-list matches."""
+    def _listed(self, payment: Payment) -> list:
+        """Output: the authoritative matches for the parties of a payment on its day."""
         parties = [payment.originator, payment.beneficiary, payment.originator_party, payment.beneficiary_party]
+        day = payment.recorded or payment.day
         for account in (payment.originator, payment.beneficiary):
             if account:  # a listed joint holder counts as much as the primary one
-                parties += self.book.reference.owners(account, payment.recorded or payment.day)
-        return sorted({p for p in parties if p and p in self.blocked})
+                parties += self.book.reference.owners(account, day)
+        return self.blocked.find([p for p in parties if p], day)
 
     def _sign(self, payment: Payment, account: str, direction: str) -> dict:
         """Output: what the evidence filters read about this payment on one side."""
@@ -87,10 +93,19 @@ class Engine:
         """Input: a payment about to go. Output: the decision."""
         began = time.perf_counter_ns()
         listed = self._listed(payment)
-        verdict, reasons, score, complete = ALLOW, [], 0, True
+        verdict, reasons, score, complete, audit = ALLOW, [], 0, True, ()
         if listed:
             verdict, score = BLOCK, 100
-            reasons = [f"confirmed watch-list match: {', '.join(listed)}"]
+            reasons = [
+                f"authoritative identifier match ({POLICY_VERSION}): entry {m.entry_id}, {m.identifier_type}, "
+                f"{m.party_type} {m.party_id}" for m in listed
+            ]
+            audit = tuple(
+                {"policy": POLICY_VERSION, "entry_id": m.entry_id, "party_type": m.party_type, "party_id": m.party_id,
+                 "identifier_type": m.identifier_type, "transaction_id": payment.transaction_id,
+                 "day": str(payment.recorded or payment.day)}
+                for m in listed
+            )
         remove = None
         if not listed or self.keep_held:
             remove = self.book.add(payment)
@@ -110,4 +125,4 @@ class Engine:
             if verdict != ALLOW and not self.keep_held:
                 remove()
         taken = (time.perf_counter_ns() - began) / 1000
-        return Decision(payment.transaction_id, verdict, score, tuple(reasons), complete, taken)
+        return Decision(payment.transaction_id, verdict, score, tuple(reasons), complete, taken, audit)

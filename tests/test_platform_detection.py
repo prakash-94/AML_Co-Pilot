@@ -30,6 +30,7 @@ from aml_platform.detection import (
     screening,
     tier,
 )
+from aml_platform.detection.blocking import POLICY_VERSION, AuthoritativeMatch, BlockList
 from aml_platform.detection.evaluation import diagnose, metrics, program
 from aml_platform.detection.findings import Day, combined, episodes, findings
 from aml_platform.detection.rules import (
@@ -401,12 +402,54 @@ def test_a_payment_that_is_not_part_of_the_pattern_is_not_held_for_it():
     assert engine.decide(pay(3, 8, usd=20, src="A1")).verdict == ALLOW
 
 
-def test_only_a_confirmed_watch_list_match_is_blocked_and_it_leaves_no_trace_in_live_use():
-    engine = Engine(booked(), blocked=frozenset({"BAD"}), keep_held=False)
+def listed(party, kind="CUSTOMER", identifier="NATIONAL_ID", entry="W9", start=None, end=None):
+    """Output: an authoritative identifier match for a party."""
+    return AuthoritativeMatch(entry, kind, party, identifier, start, end)
+
+
+def test_only_an_authoritative_identifier_match_is_blocked_and_it_leaves_no_trace_in_live_use():
+    engine = Engine(booked(), blocked=BlockList([listed("BAD", "COUNTERPARTY")]), keep_held=False)
     found = engine.decide(pay(0, 8, usd=5, src="A1", beneficiary_party="BAD"))
-    assert found.verdict == BLOCK and "watch-list" in found.reasons[0] and engine.book.sides["A1"] == []
-    holder = Engine(booked(), blocked=frozenset({"C1"})).decide(pay(0, 8, usd=5, src="A1"))
+    assert found.verdict == BLOCK and "identifier match" in found.reasons[0] and engine.book.sides["A1"] == []
+    assert found.audit[0]["policy"] == POLICY_VERSION and found.audit[0]["entry_id"] == "W9"
+    assert found.audit[0]["identifier_type"] == "NATIONAL_ID" and found.audit[0]["transaction_id"] == found.transaction_id
+    holder = Engine(booked(), blocked=BlockList([listed("C1")])).decide(pay(0, 8, usd=5, src="A1"))
     assert holder.verdict == BLOCK
+
+
+def test_a_block_list_and_the_fast_path_refuse_names_scores_and_ids_that_are_not_identifier_matches():
+    """Regression for the blocking policy (D-143): a similarity result can never reach the blocking code."""
+    for wrong in (frozenset({"BAD"}), {"BAD": 0.99}, ["BAD"], [("BAD", 1.0)]):
+        with pytest.raises(TypeError):
+            BlockList(wrong)
+        with pytest.raises(TypeError):
+            Engine(booked(), blocked=wrong)
+    for name_kind in ("NAME", "ALIAS", "FUZZY_NAME", "SIMILARITY"):
+        with pytest.raises(ValueError):
+            listed("C1", identifier=name_kind)
+    with pytest.raises(ValueError):
+        listed("C1", kind="WALLET")
+    with pytest.raises(ValueError):
+        AuthoritativeMatch("", "CUSTOMER", "C1", "NATIONAL_ID")
+
+
+def test_a_party_is_blocked_only_on_the_days_the_list_entry_was_in_force():
+    window = BlockList([listed("C1", start=on(5), end=on(9))])
+    engine = Engine(booked(), blocked=window)
+    assert engine.decide(pay(4, 8, usd=5, src="A1")).verdict != BLOCK  # not yet listed
+    assert engine.decide(pay(5, 8, usd=5, src="A1")).verdict == BLOCK  # the first day
+    assert engine.decide(pay(8, 8, usd=5, src="A1")).verdict == BLOCK
+    assert engine.decide(pay(9, 8, usd=5, src="A1")).verdict != BLOCK  # the day it came off the list
+
+
+def test_nothing_that_compares_names_is_used_by_the_blocking_code():
+    folder = shared.ROOT / "aml_platform" / "detection"
+    for name in ("stream/engine.py", "stream/replay.py"):
+        text = (folder / name).read_text(encoding="utf-8")
+        assert not re.search(r"closeness|score_on|jaro|CLOSE_|CONFIRMED_MATCH|POSSIBLE_MATCH|match_score", text, re.IGNORECASE), name
+    blocking = (folder / "blocking.py").read_text(encoding="utf-8")
+    assert not re.search(r"import .*(screening|closeness)|score_on|jaro|similarity_score", blocking)
+    assert not hasattr(screening.Links, "confirmed_customers")  # the name-based list of D-136 is gone
 
 
 def test_in_live_use_a_held_payment_does_not_count_until_released():
@@ -861,7 +904,7 @@ def test_a_listed_joint_holder_is_blocked_too():
             """Output: two holders."""
             return [self.mine[account], "JOINT1"]
 
-    found = Engine(Book(Joint()), blocked=frozenset({"JOINT1"})).decide(pay(0, 8, usd=5, src="A1"))
+    found = Engine(Book(Joint()), blocked=BlockList([listed("JOINT1")])).decide(pay(0, 8, usd=5, src="A1"))
     assert found.verdict == BLOCK
 
 
@@ -1262,16 +1305,48 @@ def test_a_match_reaches_a_customer_by_their_own_name_their_owner_or_a_company_t
     assert links.facts("C2", date(2026, 9, 1))["listed_counterparty_usd_90d"] == 0  # more than 90 days ago
     assert links.entries("C2", month_end) == ["W1", "W3", "W5"]  # "BZ2" is also close to the entry for "BZ1"
     assert links.entries("C1", month_end) == ["W4"]
-    assert links.confirmed_customers() == frozenset({"C1", "C2", "CB1"})
 
 
-def test_a_confirmed_name_blocks_the_payments_of_that_customer_on_the_fast_path(session):
+def add_identifiers(spark, run_sql):
+    """Gives the practice list and some parties identifier tokens (made-up values, as keyed tokens would be)."""
+    full = lambda name: f"{CATALOG}.gold_test.{name}"
+    run_sql(f"ALTER TABLE {full('watchlist_entry')} ADD COLUMNS (`identifier_type` STRING, `identifier_token` STRING)")
+    run_sql(f"ALTER TABLE {full('customer_pii')} ADD COLUMNS (`national_id_token` STRING)")
+    run_sql(f"ALTER TABLE {full('business')} ADD COLUMNS (`registration_id_token` STRING)")
+    entries = {
+        "W1": ("NATIONAL_ID", "ID-LISTED-1"),  # the same name as C2, but another identifier
+        "W2": ("NATIONAL_ID", "ID-LISTED-2"),  # equal to C3's identifier; its name is only close
+        "W3": ("COMPANY_REGISTRATION", "REG-1"),  # the company BZ1 of customer CB1, listed on 15 May
+        "W4": ("COMPANY_REGISTRATION", "ID-OF-C1"),  # right token, wrong kind: C1's is a personal one
+        "W5": ("COMPANY_REGISTRATION", "REG-2"),  # the outside company CP2
+        "W6": ("NATIONAL_ID", "ID-LISTED-2"),  # the same token, but taken off the list in 2019
+    }
+    for entry, (kind, token) in entries.items():
+        spark.db.execute(f'UPDATE "{full("watchlist_entry")}" SET identifier_type = ?, identifier_token = ? WHERE watchlist_entry_id = ?', (kind, token, entry))
+    for customer, token in {"C1": "ID-OF-C1", "C2": "ID-OTHER", "C3": "ID-LISTED-2"}.items():
+        spark.db.execute(f'UPDATE "{full("customer_pii")}" SET national_id_token = ? WHERE customer_id = ?', (token, customer))
+    for business, token in {"BZ1": "REG-1", "BZ2": "REG-2"}.items():
+        spark.db.execute(f'UPDATE "{full("business")}" SET registration_id_token = ? WHERE business_id = ?', (token, business))
+
+
+def test_a_close_or_identical_name_never_blocks_but_an_identifier_match_does(session):
+    """Regression for the blocking policy (D-143), on the practice world."""
     spark, run_sql, number = session
     screening.run(spark, run_sql, PLACES, NOW)
-    blocked = screening.Links(run_sql, PLACES, batch.Reference(run_sql, PLACES)).confirmed_customers()
-    stopped = replay.replay(run_sql, PLACES, number, blocked)["stopped"]
-    assert any(v == BLOCK for v in stopped.values())  # payments of C2's accounts
-    assert replay.replay(run_sql, PLACES, number)["verdicts"].get(BLOCK) is None  # nothing is blocked without a list
+    # names alone: C2 is a reordered match (0.99), CB1 an exact one (1.0), C3 a close one; none is authoritative
+    assert screening.authoritative_matches(run_sql, PLACES) == []  # the data holds no identifiers yet
+    assert replay.replay(run_sql, PLACES, number, screening.authoritative_block_list(run_sql, PLACES))["verdicts"].get(BLOCK) is None
+    add_identifiers(spark, run_sql)
+    found = screening.authoritative_matches(run_sql, PLACES)
+    assert {(m.entry_id, m.party_type, m.party_id, m.identifier_type) for m in found} == {
+        ("W2", "CUSTOMER", "C3", "NATIONAL_ID"), ("W6", "CUSTOMER", "C3", "NATIONAL_ID"),
+        ("W3", "CUSTOMER", "CB1", "COMPANY_REGISTRATION"), ("W5", "COUNTERPARTY", "CP2", "COMPANY_REGISTRATION"),
+    }  # not C2 (same name, other identifier), not C1 (a token of the wrong kind)
+    stopped = replay.replay(run_sql, PLACES, number, screening.authoritative_block_list(run_sql, PLACES))["stopped"]
+    blocked = {t for t, v in stopped.items() if v == BLOCK}
+    assert {"T1", "T2", "T3", "S1", "S2", "S3", "M1"} <= blocked  # C3 (since 2020), CB1 (after 15 May), CP2's payment
+    assert not blocked & {"P05", "Q01", "Q02"}  # CB1's payments before its company was listed
+    assert not blocked & {"M2", "M3", "M4", "Y1", "Y2"}  # C2's other payments: a name, even identical, never blocks
 
 
 def test_only_the_screening_step_reads_names():

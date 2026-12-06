@@ -16,6 +16,7 @@ from aml_platform.detection.batch import (
     gold,
     silver,
 )
+from aml_platform.detection.blocking import BlockList
 from aml_platform.detection.stream.engine import ALLOW, Engine
 from aml_platform.detection.stream.state import Book, Payment
 from aml_platform.gold import Places
@@ -140,7 +141,7 @@ def timing(microseconds: list[float]) -> dict:
     }
 
 
-def replay(run_sql, places: Places, build: int, blocked: frozenset = frozenset(), parity: bool = True) -> dict:
+def replay(run_sql, places: Places, build: int, blocked: BlockList | None = None, parity: bool = True) -> dict:
     """Input: a SQL runner, the places and the Gold build to compare with.
 
     Output: the decisions counted, their times, and what the comparison with Gold found.

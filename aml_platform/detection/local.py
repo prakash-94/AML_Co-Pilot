@@ -107,7 +107,7 @@ def run(
     write("for_scoring.json", for_scoring(run_sql, places, build, batch.Reference(run_sql, places)))
     if fast:
         began = time.time()
-        summary["fast_path"] = replay.replay(run_sql, places, build, screening.Links(run_sql, places, batch.Reference(run_sql, places)).confirmed_customers())
+        summary["fast_path"] = replay.replay(run_sql, places, build, screening.authoritative_block_list(run_sql, places))
         summary["fast_path"]["seconds"] = round(time.time() - began, 1)
         decided = {k: summary["fast_path"].pop(k) for k in ("stopped", "judged")}
         write("fast_decisions.json", {"detector_version": batch.LOADED, **decided})

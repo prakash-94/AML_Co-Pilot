@@ -69,7 +69,7 @@ INDICATOR_FACTS = tuple(sorted(
     | {s for sources in INDICATOR_WORKED_OUT.values() for s in sources}
 ))
 # The files whose contents decide what is found and what the fast path does with a payment.
-DEFINING = ("__init__.py", "batch.py", "findings.py", "screening.py", "rules/__init__.py", "rules/base.py",
+DEFINING = ("__init__.py", "batch.py", "blocking.py", "findings.py", "screening.py", "rules/__init__.py", "rules/base.py",
             "rules/assets.py", "rules/cash_business.py", "rules/crypto.py", "rules/funnel.py", "rules/hawala.py",
             "rules/layering.py", "rules/money_mule.py", "rules/sanctions.py", "rules/shell.py",
             "rules/structuring.py", "rules/trade.py", "stream/__init__.py",

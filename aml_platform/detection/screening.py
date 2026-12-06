@@ -25,6 +25,7 @@ from aml_platform.detection import (
     STREAM,
     record,
 )
+from aml_platform.detection.blocking import AuthoritativeMatch, BlockList
 from aml_platform.gold import Places
 
 ENDINGS = {"LTD", "LLC", "INC", "CO", "CORP", "GMBH", "SA", "PLC", "LIMITED", "COMPANY", "CORPORATION", "AG", "BV"}
@@ -303,9 +304,57 @@ class Links:
         near, _ = self.counterparty_matches(customer, day)
         return sorted({*entries_on(self.own(customer), day), *entries_on(self.owner_matches(customer, day), day), *entries_on(near, day)})
 
-    def confirmed_customers(self) -> frozenset[str]:
-        """Output: the customers whose own name is treated as the same as one still on the list: the only
-        customers whose payments the fast path blocks (D-124).
-        """
-        people = {i for (kind, i) in self.matches if kind == "CUSTOMER"}
-        return frozenset(c for c in people | set(self.business_of) if any(m[0] >= CONFIRMED_MATCH and m[2] is None for m in self.own(c)))
+
+def has_columns(run_sql, full: str, names: tuple[str, ...]) -> bool:
+    """Input: a table's full name and column names. Output: whether the table has all of them."""
+    found = {str(r["col_name"]).lower() for r in run_sql(f"DESCRIBE TABLE {full}") if r.get("col_name")}
+    return all(n.lower() in found for n in names)
+
+
+def authoritative_matches(run_sql, places: Places) -> list[AuthoritativeMatch]:
+    """Output: every authoritative identifier match between the list and the parties of payments.
+
+    A match needs an identifier of the list entry (kind and token) that equals the party's token of
+    the same kind: a person's national identity token, or a company's registration token (for the
+    customer that is the company, and for outside parties that are that company). No name, no score,
+    no similarity is used (SBP-1, D-143). While the data has no identifiers the answer is empty,
+    which means: no automatic block can happen from the list. Only tokens are read, never the values.
+    """
+    at = tables_of(places)
+    if not has_columns(run_sql, at["list"], ("identifier_type", "identifier_token")):
+        return []
+    found: list[AuthoritativeMatch] = []
+
+    def when(row) -> tuple[date | None, date | None]:
+        return (
+            date.fromisoformat(str(row["listed_date"])[:10]) if row["listed_date"] else None,
+            date.fromisoformat(str(row["delisted_date"])[:10]) if row["delisted_date"] else None,
+        )
+
+    if has_columns(run_sql, at["pii"], ("national_id_token",)):
+        for r in run_sql(
+            "SELECT e.`watchlist_entry_id`, p.`customer_id`, e.`listed_date`, e.`delisted_date` "
+            f"FROM {at['list']} e JOIN {at['pii']} p ON p.`national_id_token` = e.`identifier_token` "
+            "WHERE e.`identifier_type` = 'NATIONAL_ID' AND p.`national_id_token` IS NOT NULL"
+        ):
+            start, end = when(r)
+            found.append(AuthoritativeMatch(r["watchlist_entry_id"], "CUSTOMER", r["customer_id"], "NATIONAL_ID", start, end))
+    if has_columns(run_sql, at["business"], ("registration_id_token",)):
+        for r in run_sql(
+            "SELECT e.`watchlist_entry_id`, c.`customer_id`, x.`counterparty_id`, e.`listed_date`, e.`delisted_date` "
+            f"FROM {at['list']} e JOIN {at['business']} b ON b.`registration_id_token` = e.`identifier_token` "
+            f"LEFT JOIN {at['customer']} c ON c.`business_id` = b.`business_id` "
+            f"LEFT JOIN {at['counterparty']} x ON x.`business_id` = b.`business_id` "
+            "WHERE e.`identifier_type` = 'COMPANY_REGISTRATION' AND b.`registration_id_token` IS NOT NULL"
+        ):
+            start, end = when(r)
+            if r["customer_id"]:
+                found.append(AuthoritativeMatch(r["watchlist_entry_id"], "CUSTOMER", r["customer_id"], "COMPANY_REGISTRATION", start, end))
+            if r["counterparty_id"]:
+                found.append(AuthoritativeMatch(r["watchlist_entry_id"], "COUNTERPARTY", r["counterparty_id"], "COMPANY_REGISTRATION", start, end))
+    return sorted(set(found), key=lambda m: (m.entry_id, m.party_type, m.party_id))
+
+
+def authoritative_block_list(run_sql, places: Places) -> BlockList:
+    """Output: the block list for the fast path: authoritative identifier matches and nothing else."""
+    return BlockList(authoritative_matches(run_sql, places))
