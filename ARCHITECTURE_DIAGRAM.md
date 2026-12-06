@@ -251,8 +251,10 @@ Scores, each with its stage, rule version and dataset (precision / recall of the
 | Latest measured | 6B, 12 patterns, D4 | C (scored once, now used up) | 0.153 | 0.463 |
 | Latest measured | 6B, 12 patterns, D4 | D (scored once, now used up) | 0.126 | 0.434 |
 | Historical | D3, 3 original patterns | E and F together (each scored once) | 0.381 | 0.364 |
-| Historical | D2, 3 original patterns | first development dataset | 0.123 | 0.381 |
+| Historical | D2, 3 original patterns | first development dataset (8 right, 57 false alarms, 13 missed) | 0.123 | 0.381 |
 | **Not scored** | **D5** | none | n/a | n/a |
+
+The D2 row is the combined HIGH queue, like every other row. For D2 on the same dataset, any finding gives precision 0.054 and recall 0.381 (8 right, 141 false alarms, 13 missed), and findings at HIGH only give 0.116 and 0.381; the 0.054 is not a HIGH-queue figure. Source: `PHASE6_DETECTION_PLAN.md`, table "Scores of D2 against the answer key", and the saved output of that scoring run (commit `99aa5e9`, detector `D2-e1c0b818760a`).
 
 D5 changed fast-path verdicts only: 29 on dataset A and 12 on dataset B, all of them earlier name-based blocks that became holds or allowed. Slow-path findings on A and B are identical to the recorded runs (711 and 679). So the 6B numbers above still describe the slow path, but the 6B fast-path counts do not describe D5.
 

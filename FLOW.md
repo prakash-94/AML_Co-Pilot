@@ -251,7 +251,7 @@ The work toward production-level practice (D-030) on the branch `production-hard
 - [ ] Job failures raise alerts, there is a separate test target if Free Edition allows it, library versions are fixed, and a runbook exists.
 - [ ] A small batch has been timed and the one-run-at-a-time rule (D-019) has been reviewed.
 - [ ] The outdated text listed in section 7 is fixed.
-- [ ] The full test suite and lint pass, with no fewer than 577 tests.
+- [ ] The full test suite and lint pass, with no fewer than 577 tests. (A first-app figure from November; the whole suite has had 1,688 tests since 2026-12-06.)
 
 ## 9. New platform: making the synthetic data (BUILT, runs on a laptop only)
 This is separate from the app in sections 1 to 7 (D-036, D-056). This section is the run on this computer; the Databricks run is section 10.
@@ -341,7 +341,7 @@ Each stage writes its time and the program's peak memory to the run's log as it 
 | The job ends normally but a check failed or no results came back | Recorded as `checks_failed` or `unverified`, exit code 1; all further runs refused |
 
 ## 11. Loading into Bronze (RAN in Databricks 2026-11-29 UTC: 240,363 rows in 25 tables)
-**Bronze** keeps the input as it arrived and records where each row came from. Cleaning is Silver's job (not built).
+**Bronze** keeps the input as it arrived and records where each row came from. Cleaning is Silver's job (built later: see the Silver section).
 
 ```
 step bronze1:  create bronze, audit and bronze_test objects -> practice on broken files (stop if wrong)
@@ -505,14 +505,14 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 | Step | Where | What and why |
 |---|---|---|
-| Rules | `rules/structuring.py`, `rules/layering.py`, `rules/money_mule.py` | One declaration each; every condition says where its limit comes from (D-126) and what kind of evidence it is; since detector D2 (D-130, D-131) layering and money mule need a second kind of evidence before any finding, a person's 10,000 and a business's 100,000 are the "material" sums, and a money mule is a person's account |
+| Rules (the three of stage 6A; the nine of stage 6B are under Stage 6B below) | `rules/structuring.py`, `rules/layering.py`, `rules/money_mule.py` | One declaration each; every condition says where its limit comes from (D-126) and what kind of evidence it is; since detector D2 (D-130, D-131) layering and money mule need a second kind of evidence before any finding, a person's 10,000 and a business's 100,000 are the "material" sums, and a money mule is a person's account |
 | Facts | `batch.account_days`, `batch.customer_days` | Gold's row for a day, so nothing later is used |
 | Judge | `batch.judge`, `rules.evaluate` | A missing fact means "could not judge" and is counted, never "clear" (D-006) |
 | Findings | `findings.episodes`, `findings.finding` | Days up to 30 apart are one finding; it keeps the day it was first seen |
 | Payments behind it | `batch.evidence` | Inside the window, known by its end, not reversed by then, of the kind the rule looks for |
 | Scores | `batch.score_rows`, `findings.combined` | Strongest pattern in full, 10 points for each further one, at most 100; 70 or more is HIGH; reasons are stored |
 | Save | `batch.run`, `record.append` | Same code on the same Gold build adds nothing; a half-finished run is completed without doubles (D-127) |
-| Fast decision | `Engine.decide` | BLOCK only a confirmed watch-list match; HOLD a payment that is evidence of a HIGH rule, or when facts are missing; else ALLOW (D-124, D-128) |
+| Fast decision | `Engine.decide` | BLOCK only an authoritative identifier match from the `BlockList` (policy SBP-1, D-143, since detector D5; the current data has no identifier columns, so the list is empty and nothing is blocked yet); HOLD a payment that is evidence of a HIGH rule, or when facts are missing; else ALLOW (D-124, D-128). The fast path judges only the three original patterns; the nine of stage 6B run on the slow path only |
 | Replay | `replay.replay` | Feeds recorded payments in the order the bank recorded them, times each decision |
 | Score | `evaluation/program.py`, `evaluation/metrics.py` | Refuses unless the deciding code is committed, pushed and is the code that made the findings; prints totals only (D-123); shows any finding, findings at HIGH only, and customers whose combined risk score is HIGH |
 
@@ -531,7 +531,7 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 **Detector D3 (2026-12-06, D-133):** after a root-cause analysis on the development datasets only (`detection/evaluation/diagnose.py`, which refuses every other dataset), money mule needs at most 2 payees and more than half passed on; layering needs money out of at most 1.5 times money in; structuring judges persons only (the customer's kind is now a fact of the customer rule on both paths). Findings on the first dataset 164 to 76; payments held 232 to 36; the two paths still agree. On the sealed datasets E and F the combined HIGH queue had precision 0.381 and recall 0.364 together (E 0.522 and 0.545, F 0.210 and 0.182; D-134).
 
-**Stage 6B (2026-12-06, D-135 to D-137, detector D4):** the nine other patterns. Gold gains the near-limit cash count over 30 and 7 days (tables made earlier get the new columns added, nothing else changes). Before detection runs, `detection/screening.py` (the one step that reads names) compares people, companies and outside companies with the made-up list and saves only ids and scores. The slow path then also reads each customer's pattern values at every month end (`gold.typology_indicator`) and judges the nine pattern rules (`rules/funnel.py`, `shell.py`, `trade.py`, `cash_business.py`, `crypto.py`, `assets.py`, `hawala.py`, `sanctions.py`) with the same frame; sanctions findings cite the list entries. The fast path still judges only the three old patterns, and blocks only a customer whose own name is a confirmed match.
+**Stage 6B (2026-12-06, D-135 to D-137, detector D4):** the nine other patterns. Gold gains the near-limit cash count over 30 and 7 days (tables made earlier get the new columns added, nothing else changes). Before detection runs, `detection/screening.py` (the one step that reads names) compares people, companies and outside companies with the made-up list and saves only ids and scores. The slow path then also reads each customer's pattern values at every month end (`gold.typology_indicator`) and judges the nine pattern rules (`rules/funnel.py`, `shell.py`, `trade.py`, `cash_business.py`, `crypto.py`, `assets.py`, `hawala.py`, `sanctions.py`) with the same frame; sanctions findings cite the list entries. The fast path still judges only the three old patterns, and (in detector D4) blocked only a customer whose own name is a confirmed match. [Superseded: detector D5 removed that name-based block; see stage 6C step 6C-1 below and D-143.]
 
 **Result of stage 6B:** the nine patterns on the sealed datasets C and D: hawala and trade-based are usable leads (precision 0.2 to 0.3), shell, real estate, luxury and sanctions flag many ordinary customers, funnel and crypto miss most stories; the combined HIGH queue of all twelve patterns has precision 0.13 to 0.15 and recall 0.43 to 0.46 (D-138). No pattern is called validated.
 
@@ -539,9 +539,13 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 **Stage 6C step 6C-1 (2026-12-06, D-140 to D-143, detector D5):** the foundations. `aml_platform/migrations/` applies additive changes in order with checksums and a history; M001 adds the finding-contract tables and nullable columns on `typology_result`, M002 the processing, late-arrival, backfill and data-quality tables. `detection/contract.py` refuses a finding that lacks subjects, cited records, reasons or timestamps. `detection/processing.py` keeps a watermark that moves only when a run succeeds and sorts payments into on time, late or backfill. The fast path now takes only a `BlockList` of authoritative identifier matches (`detection/blocking.py`, policy SBP-1): a name never blocks. `aml_platform/vault.py` keeps the sealed seeds outside the repository. Nothing is generated and nothing ran in Databricks; see docs/platform/PHASE6C_G1_REPORT.md.
 
+**What 6C-1 has and has not been tested on:** its tests (1,688 in the whole suite; full run on commit `f8e57df`) ran on the local SQLite stand-in with the small practice Gold. They were not run on Databricks (Delta) and not on a full-size Gold. The migrations, the finding contract and the processing state are tested but **not yet used by any detection run**. The blocking rule is **not operational**: the current data has no identifier columns, so the block list is empty and no automatic block can happen until step 6C-2 adds them. Rolling a migration back drops only its own tables and leaves the seven added columns in place. Detector D5 has **not been scored**: it changed fast-path verdicts only (29 on dataset A, 12 on B), and the slow-path findings on A and B are identical to the recorded runs.
+
+**Dataset status (2026-12-06):** A and B are development datasets. C and D were used up (D2 in D-132, the twelve patterns in D-138). E and F were scored once, for the three original patterns (D3, D-134). None of A to F may be reused as fresh sealed data for stage 6C; the sealed sets 6C-C and 6C-D do not exist yet.
+
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 
-**Not built:** the other patterns and name screening (6B), anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). No real payment system is connected.
+**Not built:** anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). (The other nine patterns and name screening were built in stage 6B, on the slow path.) No real payment system is connected.
 
 To run: `python -m aml_platform.detection.local --silver <saved Silver folder> --gold <Gold folder> --out <new folder>`. To score afterwards: `python -m aml_platform.detection.evaluation.program --run <that folder> --data <dataset folder>`.
 

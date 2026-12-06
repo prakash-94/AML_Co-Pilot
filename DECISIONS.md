@@ -1695,6 +1695,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 ## D-124 - The machine blocks only what a rule makes certain, holds high risk for a person, and files nothing
 - Date: 2026-12-06
 - Status: Accepted (the owner: "Approve the Phase 6 plan with both recommendations, start 6A")
+- Note (added 2026-12-06): the rule "block only a confirmed watch-list match" was narrowed by D-143. Since detector D5 only an authoritative identifier match can block, and a name never does. The current data holds no identifiers, so nothing is blocked yet.
 - The problem: The owner asked for suspected laundering to be stopped within milliseconds.
 - Options considered:
 1. Block every payment above a risk score - not chosen: innocent customers would be stopped on suspicion
@@ -1781,6 +1782,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 ## D-132 - The sealed datasets C and D were scored once with the frozen rules (detector D2)
 - Date: 2026-12-06
 - Status: Accepted (the owner: "Score C and D once now, then start 6B")
+- Note (added 2026-12-06): C and D are used up. They were scored here for D2 and again, for the twelve patterns, in D-138. They are not fresh evaluation data.
 - Decision: Score the two sealed datasets once each, on the committed and pushed code (`b834063`, detector `D2-e1c0b818760a`), with no change to any rule before or after.
 - Options considered: change the rules again first to win back recall - rejected: it would use up C and D, and the next test would no longer be unseen; never score them - rejected: a held-back test that is never run proves nothing.
 - Result (customers right / false alarms / missed; full table in docs/platform/PHASE6_DETECTION_PLAN.md): C, any finding 11 / 118 / 11 (precision 0.085, recall 0.500); C, combined score HIGH 9 / 49 / 13 (0.155, 0.409); D, any finding 15 / 139 / 9 (0.097, 0.625); D, combined score HIGH 13 / 65 / 11 (0.167, 0.542). Fast path held 7 of 73 and 10 of 81 laundering payments, and 146 and 219 other payments of about 118,000. It still equals Gold on every compared fact.
@@ -1811,6 +1813,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 ## D-134 - Detector D3 scored once on the sealed datasets E and F
 - Date: 2026-12-06
 - Status: Accepted (the owner: freeze the rules, then evaluate once on sealed data)
+- Note (added 2026-12-06): E and F were scored once, for the three original patterns (D3). They are not untouched data and may not be reused as fresh sealed data for stage 6C.
 - Decision: The rules of D-133 were committed, tested (1,609 tests passed on a clean copy) and pushed as `3e00c5b`; only then were E and F opened. Each was scored once. No rule changed before or after.
 - Result (customers right / false alarms / missed, combined risk score HIGH): E 12 / 11 / 10 (precision 0.522, recall 0.545); F 4 / 15 / 18 (0.210, 0.182); together 16 / 26 / 28 (0.381, 0.364). False-positive rate 0.002. The development datasets A and B: 10 / 12 / 11 (0.455, 0.476) and 4 / 20 / 17 (0.167, 0.191). By pattern, in docs/platform/PHASE6_DETECTION_PLAN.md.
 - What it means: precision of the HIGH queue about 2.3 times that of D2 on the earlier sealed pair (0.381 against 0.162), recall lower (0.364 against 0.478). The two sealed sets differ widely (F is much worse than E), so the result is a range. The money mule rule found 3 of 3 stories on E and 1 of 3 on F.
@@ -1829,6 +1832,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 ## D-136 - Stage 6B: rules for the other nine patterns, and name screening
 - Date: 2026-12-06
 - Status: Accepted as built (detector D4 = the frozen D3 rules plus the nine patterns)
+- Note (added 2026-12-06): the name-based block described below (a confirmed match of a customer's own name) was removed in detector D5; see D-143.
 - Decision: Each pattern has its own rules, judged on the slow path from the customer's pattern values at each month end (`gold.typology_indicator`), with the same frame as stage 6A (conditions, points, kinds of evidence, corroboration): FUN-I1 funnel accounts, SHE-I1 shell companies, TRA-I1 trade-based, CAS-I1 cash-intensive businesses, CRY-I1 crypto cycling, REA-I1 real estate, LUX-I1 luxury assets, HAW-I1 hawala, and four sanctions rules (SAN-N1 own name, SAN-O1 an owner's name, SAN-C1 a company the customer pays or is paid by, SAN-I1 money to high-risk countries). Limits were written from the typology notes and the general descriptions, before any scoring of these patterns (first commit `eeef7b6`).
 - Name screening (D-122) is a separate step (`detection/screening.py`): it is the only code that reads names, it compares people, companies and outside companies with the made-up list (Jaro-Winkler on cleaned names, also with the words put in order), and saves ids, a score and a kind (`screening_match`). No name is saved; two tests enforce both. A match reaches a customer by their own name, by an owner of their company, or by money to and from a listed outside company. Only a confirmed match of a customer's own name, still on the list, makes the fast path BLOCK; nothing else is blocked.
 - The fast path does not judge the nine patterns: they need month-end values that the payment-by-payment memory does not keep. Their findings feed the slow path only (Not built: handing risky customers to the fast path).
@@ -1858,6 +1862,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 ## D-138 - The nine patterns scored once each on the sealed datasets C and D
 - Date: 2026-12-06
 - Status: Accepted (point 6 of the owner's approval: evaluate each pattern independently)
+- Note (added 2026-12-06): C and D are used up (see D-132). These results were measured with detector D4; detector D5 has not been scored, and it changed only fast-path verdicts.
 - Decision: The rules of D-136 and D-137 were committed, tested (1,631 tests passed on a clean copy) and pushed as `912443f`; only then were C and D scored for the nine patterns, once each, and A and B (development) for comparison. E and F were not used. No rule changed before or after.
 - Result: per pattern in docs/platform/PHASE6_DETECTION_PLAN.md. Pooled over C and D, any finding: hawala precision 0.217 and recall 0.833; trade-based 0.308 and 0.667; funnel 0.125 and 0.286; crypto 0.095 and 0.500; cash-intensive 0.066 and 0.571; shell 0.066 and 0.875; real estate 0.041 and 0.667; luxury 0.040 and 0.714; sanctions 0.021 and 1.000. All twelve together, combined risk score HIGH: C precision 0.153 and recall 0.463; D 0.126 and 0.434.
 - What it means: none of the nine is shown to work well; hawala and trade-based are usable as leads, shell, real estate, luxury and sanctions flag far too many ordinary customers, funnel and crypto miss most stories. Six stories per pattern make every number uncertain. The pattern values are month-end snapshots, so a pattern spread over two months can be missed.
@@ -1891,6 +1896,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Options considered: editing the Gold schema in place (rejected: changes existing definitions); ad hoc `add_missing_columns` calls (kept as the tool, but only inside migrations); a third-party migration tool (rejected: the stand-in and Databricks both need the same small, testable logic).
 - Evidence: tests/test_platform_migrations.py (9 tests): applying once, no existing Gold table changes by a row or a column, a changed migration is refused, only the last is rolled back, rollback drops only its own tables, the frozen rules find identical findings before and after.
 - Not done: nothing is applied in Databricks.
+- Scope of the evidence (clarified 2026-12-06): the nine tests run on the local SQLite stand-in with the small practice Gold only. They were not run on Databricks (Delta) or on a full-size Gold, and no detection run uses the migrations yet.
 - Who decided: Claude within the owner's approval of versioned migrations.
 
 ## D-142 - The finding contract, processing state, and the stage 6C practice world
@@ -1898,6 +1904,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Status: Accepted, built (migrations M001 and M002; detection/contract.py, processing.py, practice6c.py).
 - Decision: A finding must name a primary subject, customers or accounts, at least one cited record that the bank had recorded by the detection day, at least one reason (signal, kind of evidence, bundle, strength, points counted and not counted, the base facts read), and timestamps; shell-company findings must also cite a relationship. An incomplete finding is refused before anything is written. A case candidate has no owner, review status or decision; detection never writes to the investigation-case tables. Processing state is append-only; the watermark moves only when a run succeeds; a late payment (recorded more than a day after it happened) is LATE within a 30-day horizon (proposed, to be measured) and a BACKFILL beyond it, never dropped. A small practice world holds hand-worked answers (late arrivals, a reversal, a ring sharing a device and a destination, ownership chains and a circle, a crypto chain with a mixer, invoices with partial shipment, a third-party payer, overpayment, a duplicate and a below-range price); Gold's existing values match the hand-worked ones.
 - Evidence: tests/test_platform_contract.py (21), test_platform_processing.py (10), test_platform_practice6c.py (8).
+- Scope of the evidence (clarified 2026-12-06): these tests run on the local SQLite stand-in only. The contract and the processing state are tested but not yet called by any detection run.
 - Who decided: Claude within D-139 and D-140.
 
 ## D-143 - A fuzzy name match never blocks; the stage 6B name-based block is replaced (detector D5)
