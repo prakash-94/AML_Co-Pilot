@@ -1,365 +1,411 @@
-# Stage 6C technical design: better detection quality
+# Stage 6C technical design (enhanced, version 2)
 
-Date: 2026-12-06. Status: **a design only. Nothing in it is built.** It waits for your approval. Nothing here changes a frozen rule, touches `main`, runs in Databricks, deploys anything or creates new data.
+Date: 2026-12-06. Status: **a design only. Nothing in it is built. No dataset has been generated.** It waits for your approval. It replaces the first draft of this file (commit `0d0bc49`, never pushed); section 13 lists what changed and what was corrected.
 
-How this was prepared: the analysis uses only the two development datasets A and B (their answer key is allowed for development, through the diagnosis program) and label-free counts from their detection runs. The sealed datasets C, D, E and F were not opened. The numbers quoted from them are the results already recorded in D-134 and D-138; nothing was recomputed or tuned on them.
+Companion documents: [dataset-generation specification](PHASE6C_DATASET_SPEC.md), [Gold data dictionary](PHASE6C_GOLD_DATA_DICTIONARY.md), [implementation roadmap](PHASE6C_ROADMAP.md).
 
-All data is made up and written by the same author as the rules. Nothing below says how a real bank would do. Where a number was not measured it says **Not measured yet**.
+How this was prepared: the analysis uses only the development datasets A and B, label-free counts, the structure of the code, and public sources (section 2). Sealed and closed datasets C, D, E and F were not opened; their recorded results (D-134, D-138) were not edited. All data is made up and written by the same author as the rules, so nothing here says how a real bank would do. Where a number was not measured it says **Not measured yet**, and this document promises no precision or recall.
 
 ---
 
 ## 0. The short version
 
-**The problem in one paragraph.** Today every rule looks at one customer, in a monthly snapshot, and adds up points for a handful of facts. That is why ordinary customers get flagged (a shop, a home buyer and a launderer can all show "large payments, several payers"), why some laundering is missed (it is spread over two months, or over several accounts, and one customer's snapshot never shows the whole), and why some findings have no payments behind them (trade and crypto cite nothing).
+**The problem.** The rules judge one customer at a time, from a monthly snapshot, by adding up points for a few facts. So an ordinary shop, home buyer or company can look like a launderer; laundering that runs through several accounts or across two months is missed; and many findings do not say which payments, accounts or relationships are behind them.
 
-**What the design changes, in five moves.**
-1. **Look at relationships, not only at one customer:** who pays whom, which accounts end up paying the same destination, who owns which company, which devices are shared, which wallets pass crypto along. (A "graph": dots for customers and companies, lines for money and ownership.)
-2. **Look at behaviour over time, not one month end:** daily rolling windows, how a customer differs from their own past, how quickly money moves on, how new the people they pay are.
-3. **Ask for several independent kinds of evidence,** and count each kind once, so two facts that really say the same thing do not add up twice.
-4. **Keep three separate numbers:** how sure we are that a pattern is real (detection confidence), how risky the customer is (customer risk), and what a person should open first (investigation priority).
-5. **Prove it better,** with more varied made-up laundering and more varied innocent look-alikes, on data that stays separate from tuning, reporting every typology on its own, with its uncertainty.
+**The design, in ten moves** (the first eight are your additional requirements):
+1. A **temporal relationship graph**: who pays whom, who owns whom, which devices and addresses are shared, which wallets pass coins on, each link with the dates it was true.
+2. **Cross-customer detection**: look at groups of customers that behave alike or are tied together (rings of mule accounts, funnel networks, groups of shell companies).
+3. **Multi-account sequence analysis**: follow money through a chain of accounts, in time order, with amounts and delays.
+4. **Historical baselines**: compare each customer with their own past (and with similar customers), using only data recorded before.
+5. **De-duplication and case aggregation**: one underlying story becomes one case candidate, not twenty alerts; a person is never asked to read the same payment ten times.
+6. **Evidence-completeness and data-quality scores**: for every finding, how much of the proof is present and how trustworthy the input data was.
+7. **Incremental daily processing with state**: process each day's new data instead of rebuilding everything, with a record of how far we have got.
+8. **Late-arriving data and historical backfills**: a payment that arrives days late is handled correctly, and a past period can be rebuilt without overwriting anything.
+9. **Three separate numbers** (detection confidence, customer risk, investigation priority), typology-specific evidence rules, no double counting of correlated signals.
+10. **A stronger test**: four new made-up datasets (two for development, two sealed), more varied laundering and innocent look-alikes, some laundering templates hidden from development, every typology reported separately with uncertainty ranges.
+
+Every finding will name its customers, accounts, transactions, relationships, timestamps and the reasons it was raised (section 5).
 
 **What it will not do:** raise limits or hide alerts to look better. Where recall falls, it will say so.
 
-**What it needs from you** (section 11): approval of the design; approval to make new datasets and to change the data generator for more varied scenarios; approval for two Gold additions; and, only later and separately, Databricks.
+**One correction you should know about now.** The current fast path (D-136) blocks a payment when a customer's own name is a "confirmed" match to the list. Under your new rule, a fuzzy name match must never authorise blocking. In the design a name match can lead to a hold for review at most, and blocking needs an authoritative identifier match or a recorded reviewer decision (section 7.4). The existing behaviour is frozen history and nothing is deployed; the change would be made as a new version, with your approval.
 
 ---
 
-## 1. Words used here (read once)
+## 1. Your requirements, and where each is answered
 
-| Word | Plain meaning |
-|---|---|
-| Typology | A named way of laundering money (for example "structuring"). There are 12. |
-| Finding | One alert from one rule about one customer or account. |
-| Precision | Of the customers we flag, the share who really are laundering. High precision means few false alarms. |
-| Recall | Of the customers who really are laundering, the share we flag. High recall means few misses. |
-| False-positive rate | The share of innocent customers we flag. |
-| Look-alike | An innocent customer built to look like a launderer (a shop, a start-up, a wealthy buyer). |
-| Gold | The table layer of facts the detection reads (for example "money in over 30 days"). |
-| Sealed dataset | Made-up data nobody looks at while building the rules, scored once at the end. |
-| Signal | One measured behaviour, with a strength and the payments behind it. |
-| Family | A kind of evidence (money flow, shape of payers, how new, links, cash, geography, profile). Two signals from one family count as one kind of evidence. |
-| Graph / network | Dots (customers, companies, accounts, devices, wallets) joined by lines (payments, ownership, shared devices). |
-| Entity resolution | Deciding whether two records are the same person or company despite different spelling. |
-
----
-
-## 2. Where we are (facts, with where they come from)
-
-| Measure | Result | Source |
+| # | Requirement | Where |
 |---|---|---|
-| Three old patterns, combined HIGH queue, sealed E and F | precision 0.381, recall 0.364 together (E 0.522 and 0.545; F 0.210 and 0.182) | D-134 |
-| Nine new patterns, pooled over sealed C and D, any finding | precision 0.02 to 0.31; recall 0.29 to 1.00 | D-138 |
-| All twelve, combined HIGH queue, sealed C and D | precision 0.126 to 0.153; recall 0.43 to 0.46 | D-138 |
-| Customers flagged by more than one rule (development A and B) | about 30% (101 of 354; 104 of 348) | label-free count, this stage |
-| Findings with no payment cited (A and B) | all trade-based and all crypto findings; real estate, luxury and the own-name sanctions rule cite a median of 1 payment | label-free count, this stage |
+| 1.1 | Temporal relationship graph intelligence | 4.3; dictionary D |
+| 1.2 | Cross-customer behavioural detection | 4.4; dictionary A, D |
+| 1.3 | Multi-account transaction sequence analysis | 4.5; dictionary C |
+| 1.4 | Historical customer behavioural baselines | 4.6; dictionary B |
+| 1.5 | Alert de-duplication and case aggregation | 4.8; dictionary J |
+| 1.6 | Evidence completeness and data-quality scoring | 4.9; dictionary J, K |
+| 1.7 | Incremental daily processing with state management | 4.10; dictionary K |
+| 1.8 | Late-arriving transactions and historical backfills | 4.11; dataset spec 7.3; dictionary K |
+| 1.9 | Every finding names customers, accounts, transactions, relationships, timestamps, reasons | 5; dictionary J |
+| 2 | Four datasets (2 development, 2 sealed, 6,000 customers each), different seeds, varied scenarios, realistic look-alikes, hidden templates, adequate independent counts, no sealed labels until frozen | Dataset spec 3 to 5, 9 |
+| 3 | A more realistic generator (mules, funnels, layering, crypto, ownership, trade, sanctions, look-alikes) with integrity, reproducibility, timelines | Dataset spec 4 to 7 |
+| 4 | Additive Gold: temporal, rolling windows, novelty, pass-through, graph, invoice-shipment-payment reconciliation, historical deviation; migration, rollback, reconciliation, performance tests | Dictionary 1, 4, 6 |
+| 5 | Income bands as context; PEP supports due diligence but never triggers; no raw date of birth; age bands only if justified; document use, explainability, fairness | 7.5; dictionary H, 8 |
+| 6 | Equal weights 1.0; three separate numbers; no double counting; typology-specific evidence; sanctions escalation policy; fuzzy names never block | 7 |
+| 7 | All 12 typologies separately: precision, recall, false-positive rate, false negatives, precision-recall curves, confidence intervals, evidence completeness, ablation, processing performance; no promised targets | 8 |
+| 8 | production-hardening only; no `main`; no Databricks; no deploy; no change to frozen evaluation records; version control; no 6D without approval | 11 |
 
 ---
 
-## 3. Root-cause analysis, typology by typology
+## 2. Research notes (what was read and what it changed)
 
-Each row is what the development data (A and B) showed. "Missed" means a planted laundering story the rules did not flag. All twelve are covered; the ones the owner named as priorities are marked with a star.
+| Source | What it says (as found) | What it changed here |
+|---|---|---|
+| [Altman et al., "Realistic Synthetic Financial Transactions for AML Models" (IBM AMLworld), arXiv 2306.16424](https://arxiv.org/pdf/2306.16424) | An agent-based generator with exact ground truth; eight laundering shapes: fan-out, fan-in, gather-scatter, scatter-gather, simple cycle, random, bipartite, stack. Gradient-boosted trees need hand-made graph features; graph networks do well without them | The template library (dataset spec 4) and the motif types (dictionary D) use these shapes; features are hand-made and explainable rather than learned graphs |
+| [OFAC FAQs 398 to 402 (50 Percent Rule)](https://ofac.treasury.gov/faqs/topic/1521) | Ownership, not control, makes an entity blocked; stakes of several blocked persons add up (also across programs); indirect ownership through entities that are themselves 50% owned counts | `ownership_effective_daily` counts chains and adds owners; the sanctions logic keeps ownership and control as different relationships |
+| [FinCEN customer due diligence rule and FAQs](https://www.fincen.gov/resources/statutes-and-regulations/cdd-rule-faqs) | A beneficial owner is anyone holding 25% or more (ownership prong) or controlling the company (control prong); a bank may use a lower threshold | The 25% level is the "visible owner" threshold; effective percentages are stored so any level can be applied |
+| Sanctions-screening commentary (a Federal Reserve working paper and vendor material; secondary) | Fuzzy matching trades more false alarms for fewer misses; thresholds should follow the institution's risk and be explainable; human oversight stays | Name closeness is a scored signal and a review route only; entity resolution adds rare-word weighting and attributes; no blocking on a fuzzy match |
+| [FFIEC BSA/AML manual on PEPs](https://bsaaml.ffiec.gov/manual/RisksAssociatedWithMoneyLaunderingAndTerroristFinancing/20) and the [2020 interagency PEP statement](https://www.fincen.gov/sites/default/files/shared/PEP%20Interagency%20Statement_FINAL%20508.pdf) | PEP status is a factor to weigh, not inherently high risk; PEP accounts get the same suspicious-activity monitoring; the customer profile sets the expected-activity baseline | PEP supports customer risk and due diligence notes only, never a finding; expected activity from the profile feeds the baseline context |
+| [Confluent's documentation on event time, watermarks and late data](https://docs.confluent.io/cloud/current/flink/how-to-guides/handle-late-arriving-data.html) and [Databricks on late-arriving data](https://developers.databricks.com/perspectives/what-is-the-best-way-to-handle-late-arriving-data-in-a-streaming-lakehouse) | Separate event time from processing time; a watermark says how far data is complete; late data is either kept, diverted for reprocessing or dropped; a too-tight watermark silently loses valid data; idempotent merges correct late records | Two time axes, a lateness horizon, a late-arrival log, versioned findings, an idempotent re-evaluation (4.11) |
+| [Oracle's network-based surveillance white paper](https://oracle.com/a/ocom/docs/industries/financial-services/fs-network-based-surveillance-wp-5043830.pdf), [IBM Safer Payments case aggregation notes](https://www.ibm.com/support/pages/node/7184859) and consultancy articles | Events are ingested, enriched, consolidated, then scored; duplicate events should not be reprocessed; the aggregation key and conditions decide how well consolidation works; a new event on an entity with an open case can attach to that case; severity and case priority are kept separate | Finding fingerprints, case candidates keyed by shared subjects, separate confidence and priority (4.8, 7) |
+| Papers on confidence intervals for classification metrics (for example [arXiv 2309.14621 on the F1 score](https://arxiv.org/pdf/2309.14621)) | Wilson intervals suit small samples and extreme proportions; when observations are nested in a unit, a cluster bootstrap is needed; no source compared the two directly under severe imbalance | Wilson intervals for simple proportions; a bootstrap that resamples whole scenarios; both reported (8.3) |
 
-### 3.1 Structuring (cash split to stay under the reporting limit) ★
-
-| Question | Finding |
-|---|---|
-| Why are innocent customers flagged? | Before D3 the main cause was businesses with routine cash (fixed by judging persons only, D-133). What remains: the innocent look-alikes make the same number of near-limit deposits (3 to 5 in 90 days) as the launderers, so deposit count alone cannot tell them apart. |
-| Why are stories missed? | The "several people handed in cash" fact is empty on most days (the data records the person who handed in cash only sometimes). The customer-level rule needs two accounts. The 90-day count cannot tell a burst of deposits in a week from the same deposits spread over three months. |
-| Evidence | Cash deposits are cited. Good. |
-| Missing Gold features | Burst counts inside 7 and 14 days (the 30 and 7-day counts now exist, but the frozen rules do not use them); deposit regularity (same weekday, same amount); the same person handing cash into several customers' accounts. |
-
-### 3.2 Layering (moving money through accounts to blur its trail)
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Spending from savings (fixed in D3); what remains are salary and supplier chains and people moving their own money between their accounts, which have the same shape. |
-| Missed? | The rule looks at one account. The planted chains run over several accounts of different customers; no chain is ever followed. "Money came back" (a circle) was never true on any laundering story's days, so that sign never helped. A pass-through that is slower than 48 hours is not counted as passed on. |
-| Evidence | Quick payments out are cited, not the chain. |
-| Missing | The chain itself: path of money over 2 to 4 hops with times; share of each inflow forwarded to the same next account; delay per hop. |
-
-### 3.3 Money mule ★
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Fixed mostly in D3 (payees must be 2 or fewer). What remains: families and students who receive from a few people and pay one person. |
-| Missed? | Recall swung from 3 of 3 stories on E to 1 of 3 on F, so the rule is not stable. A mule that pays three or more payees, or that keeps part of the money for a week, is missed. The rule sees one account; the mule accounts of one planted story also share a device and pay the **same destination**, which no rule uses. |
-| Evidence | Payments in and the quick payments out are cited. Good. |
-| Missing | Destination convergence (how many of our customers pay the same outside party); cohort features (new accounts opened close together, same device, same destination); delay from receipt to forwarding as a distribution, not one 48-hour line. |
-
-### 3.4 Funnel accounts ★
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Customers who spend: they take cash in several regions and pay many payees. Fixed by asking for 2 or fewer payees (D-137). |
-| Missed? | The funnel in dataset B collects cash in one month and sends it abroad in the next. A month-end snapshot sees the collection at one month end and the transfer at the next, never both. The "people who handed in cash" fact is mostly empty. |
-| Evidence | Cash deposits and quick payments are cited. |
-| Missing | A daily rolling view (collect over 14 days, send within the next 14); a link from "money collected" to "money sent on" (matching); fan-in and fan-out counts for the account; the destination shared with other funnels. |
-
-### 3.5 Shell companies ★
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Start-ups and holding companies have the same few staff and shared address; 27 and 32 ordinary companies are flagged on A and B. |
-| Missed? | Older shells (one planted shell in A was over 7 years old) do not look young. No rule looks at who owns whom. |
-| Evidence | Only quick payments out. |
-| Missing | The ownership network: one owner behind several companies, nested or circular ownership, companies sharing an address or a director, companies with an owner in a high-risk country; company age against money moved; no regular payroll-like payments. |
-
-### 3.6 Trade-based laundering ★
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Look-alikes with real price swings, part shipments and instalments. (On the development data the ordinary-customer count is 0 after D-137, but only because the rule needs a price 1.5 times the usual.) |
-| Missed? | A price below the range and an invoice overpaid never appear: both features are 0 for every customer in dataset A. **It is not yet known whether that is a defect in the Gold definition or simply absent from the data. This needs checking first.** The rule never reaches HIGH because nothing independent confirms it. |
-| Evidence | **None cited.** Findings carry only stored values. |
-| Missing | Invoice-level analysis: each invoice's price against that commodity's range; the payment matched to the invoice; shipment against invoice quantity; repeated trading with the same counterparty; trading between companies that share an owner or address. Evidence links to invoices and shipments. |
-
-### 3.7 Cash-intensive businesses
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Seasonal peaks and growing businesses: the cash ratio against the declared figure is 2.5 times or more for about 6% of businesses with a declared figure (counted without the answer key). |
-| Missed? | The planted cash businesses sit at 2.9 to 3.5 times, right at the limit, and one at 2.89 was missed. A business with low declared cash never looks unusual. |
-| Evidence | Cash deposits cited. |
-| Missing | The business against its own past months (a sudden jump), against others in its industry, cash share trend, and whether the cash leaves again. |
-
-### 3.8 Crypto conversion and cycling ★
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Frequent traders and holders who move coins to their own wallets look the same in 90-day totals. |
-| Missed? | The planted flows pass through about 3 wallets each (10 pass-through wallets across 3 stories) plus facilitators; the rule sees only totals bought and sent. Stories on E and F were missed. |
-| Evidence | **None cited**, although the data holds the crypto events. |
-| Missing | The wallet chain: hops, time between receiving and sending on, the kind of wallet (exchange, self-hosted, mixing, unknown), the share ending at a mixer. Evidence links to crypto events. |
-
-### 3.9 Real estate integration
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | Ordinary buyers also pay 50,000 dollars or more and exceed three months of expected volume; 44 to 60 false alarms per dataset. |
-| Missed? | About two thirds of the planted ones are found (pooled recall 0.67). What marks them is several sources of money in just before the purchase (about 4 outside payers per story) and money out matching money in, which ordinary buyers also show, so the rule can only give them little weight. |
-| Evidence | Only the payment to the seller (a median of 1). |
-| Missing | Source-of-funds pattern (number of distinct new payers in the 30 days before), the buyer's history of large payments, a link to the sources' own relations; the declared source of funds and income (held in the restricted area, off limits without your approval). |
-
-### 3.10 Luxury asset integration
-
-Same shape as real estate: ordinary wealthy buyers are flagged (51 to 69 false alarms per dataset); planted buyers are cash-funded or use several sources; evidence is a median of 1 payment. Missing: the customer's own history of luxury spending, expected volume by segment, cash and crypto funding in the same window.
-
-### 3.11 Hawala and informal value transfer
-
-Works best (pooled precision 0.22, recall 0.83). Remaining weakness: ordinary remittance users and community groups. Missing: the settlement partner (the party that receives the collected money abroad), two-way balancing flows between collectors, many payers into one customer then one transfer out.
-
-### 3.12 Sanctions evasion ★
-
-| Question | Finding |
-|---|---|
-| Innocent flagged? | The main cause is names. Common words in company names make many ordinary companies "close" to a listed name; 132 to 153 customers are flagged wrongly per dataset. The first version at 0.88 closeness flagged 134 and 195 ordinary customers on A and B by their own name alone. |
-| Missed? | None are missed (recall 1.0), but the planted cases are not the customer's own name. The stories contain a listed **owner** or a listed **outside company** (counts of story parts showed it). |
-| Evidence | The list entries are cited, but the payments cited are any payment to a high-risk country, **not the payments to the listed company**. |
-| Missing | Real entity resolution: weight rare words more than common ones, compare country and registration, handle aliases, use ownership share (for example 25% or more), follow ownership more than one step, and tie the match to the money sent. Date of birth and country are held in the restricted area and need your approval. |
-
-### 3.13 Overlap between rules (correlated signals)
-
-Counted without any answer key on A and B:
-- About 30% of flagged customers are flagged by two or more rules (253 of 354 by one rule in A; 244 of 348 in B).
-- The most overlapping pairs are the account and customer versions of structuring (75% to 100% of the smaller set: they are the same evidence twice), the counterparty-sanctions rule with trade, cash-intensive, funnel and shell (companies with many counterparties match more names by chance: 39% to 73% of the smaller set), luxury with money-to-high-risk-countries (37%), and cash-intensive with shell (30%).
-- Today the combined score adds a fixed 10 points for every further typology, whether or not it is the same facts counted again.
-
-### 3.14 Evidence gaps
-
-| Finding | Detail |
-|---|---|
-| No payments cited | All trade-based and all crypto findings (0%). |
-| Thin | Real estate, luxury and own-name sanctions: median 1 payment. |
-| Wrong payments | Sanctions money findings cite payments to high-risk countries, not to the listed company. |
-| Unused evidence types | The designed table allows invoices, shipments and crypto events as evidence; none is used. |
-
-### 3.15 Gold features that are missing or unproven
-
-Listed with the design of the features in section 5. The ones to **check first**: `invoices_overpaid_90d` and the "priced below range" count are 0 for every customer on A (defect or absent data?).
+Points not settled by the sources and so left to your decision or measurement: the best matching rule for pass-through attribution, the right cluster size cap, and any numeric limit. These are marked "proposed" and are measured on development data before they are frozen.
 
 ---
 
-## 4. The detection architecture
+## 3. Where we are, and why (root causes in short)
 
-### 4.1 The idea in a picture
+Sources: the recorded results D-134 and D-138, development datasets A and B, label-free counts. Detail of the first analysis is kept in section 3 of the first draft in git history.
 
-```
-Silver and Gold facts
-   │
-   ▼
- SIGNALS  (small, named behaviours, each with a strength 0 to 1, a family, and the records behind it)
-   │            e.g. "forwarded 85% of what came in within 24 hours"
-   ▼
- BEHAVIOUR BUNDLES  (signals that really measure the same thing are grouped; the group counts once)
-   │
-   ▼
- TYPOLOGY SCENARIOS  (needs signals from at least two independent families; follows relationships)
-   │
-   ├──► DETECTION CONFIDENCE   how sure are we this pattern is real (per finding)
-   ├──► CUSTOMER RISK          how risky is this customer in general
-   └──► INVESTIGATION PRIORITY what should a person open first
-```
-
-The three paths use the same signals, but a signal is only allowed to count once toward each number.
-
-### 4.2 Four kinds of building block
-
-1. **Per-customer signals** (what exists today, made richer): rolling windows, pass-through, newness, deviation from the customer's own history.
-2. **Relationship signals** (new): they look at the graph.
-3. **Evidence links** (new): every finding names the payments, invoices, shipments, crypto events or list entries behind it.
-4. **Rolling windows**: a daily view in place of the month-end snapshot, so a pattern spread over two months is seen.
-
-### 4.3 The relationship layer
-
-Four small graphs, each built from tables we already hold (no new data source):
-
-| Graph | Dots | Lines | Used by |
+| Typology | Why ordinary customers are flagged | Why planted cases are missed | Evidence gap |
 |---|---|---|---|
-| Money | accounts, customers, outside parties | payments (amount, time) | mule, funnel, layering, hawala, shell |
-| Ownership | people, companies | owns, controls, director of (with share and dates) | shell, sanctions |
-| Shared things | customers, devices, addresses | uses, lives at | mule, shell |
-| Crypto | wallets | transfers (amount, time) | crypto |
+| Structuring | Look-alikes make the same number of near-limit deposits in 90 days; one rule judges only one account | The "several people" fact is mostly empty; 90 days hides bursts; frozen rules do not use the 7 and 30-day counts | Deposits cited |
+| Layering | Salary and supplier chains look the same | One account at a time: chains over several customers are never followed; no circle was ever seen on a planted case | Quick payments cited, not the chain |
+| Money mule | Families and students receive from a few people and pay one | Unstable (3 of 3 stories on E, 1 of 3 on F); a mule paying 3 or more payees is missed; no use of shared destination or cohort | Payments cited |
+| Funnel | Spenders collecting cash in several regions | Collect-then-send over two month ends is never seen whole | Cash cited |
+| Shell company | Start-ups and holding companies share the signs | No ownership analysis; old shells do not look young | Quick payments only |
+| Trade-based | Real price swings and part shipments | Overpaid and priced-below counts are 0 for all customers in A (to be checked: defect or absent data) | **None** |
+| Cash-intensive | Seasonal peaks and growth against a declared figure | Planted cases sit at the limit; no own-history baseline | Cash cited |
+| Crypto | Frequent traders' totals look the same | Chains through several wallets are never followed | **None** |
+| Real estate | Ordinary buyers also pay large sums | The signs that mark planted buyers (several sources just before) are common among ordinary buyers | One payment |
+| Luxury | Wealthy buyers | Same | One payment |
+| Hawala | Ordinary remittance users | Few planted cases; no settlement partner view | Payments cited |
+| Sanctions | Common words make ordinary company names "close" | Planted cases are listed owners and listed outside companies, not the customer's own name | List entries cited, but payments cited are not the payments to the listed party |
 
-Cheap graph features only, in this stage: counts of neighbours (fan-in, fan-out), shared destination counts, paths of up to 4 hops with a work limit, connected groups (the groups of customers who share a device or a destination). No heavy graph learning (as before: too few labelled cases, hard to explain).
+Common causes across typologies:
+1. One customer at a time, so every pattern that spans accounts or customers is invisible.
+2. Month-end snapshots, so patterns that span two months are invisible; the existing window tables are daily, and the nine newer rules read the monthly table.
+3. Facts that are present but unused (counterparty fan-in, daily edges, business ownership fields, 7 and 30-day counts).
+4. Conditions that add points for the same thing seen twice (for example "share passed on" and "rapid-out share").
+5. A single score answering three questions (how sure, how risky, what first).
+6. The data: 3 laundering stories per typology; fixed late posting of 0 to 6 hours (so no late data to test); known clues (planted customers have more payments).
+7. In D-137 the refinement looked at all laundering stories of A and B, including the half marked "held back"; A and B can no longer give a clean held-back test. In 6C the held-out templates exist only in sealed data.
 
 ---
 
-## 5. Gold feature engineering
+## 4. The architecture
 
-All new columns are **additive** (nothing existing changes), in a new daily table `gold.signal_daily` plus a few extra columns, each with a hand-worked test, the second-calculator check, and the existing migration function for older tables. Nothing runs in Databricks without a separate approval.
+### 4.1 Overview
 
-| Group | Feature (plain name) | Plain definition | Serves | Source tables |
+```
+Silver tables (payments, accounts, owners, devices, invoices, shipments, wallets, list ...)
+   │
+   ▼  Gold, additive (dictionary): daily signals, baselines, graph, flows, ownership,
+   │  invoice and crypto reconciliation, context bands, data-quality
+   ▼
+SIGNALS (named behaviours, strength 0-1, family, bundle, the records behind each)
+   ▼
+BUNDLES (signals that measure the same thing count once)  ──►  FAMILIES (kinds of evidence)
+   ▼
+TYPOLOGY RULES (each typology has its own evidence requirements, section 6)
+   ▼
+FINDINGS (who, what, when, why: section 5)  ──►  de-duplication and CASE CANDIDATES (4.8)
+   ▼
+THREE NUMBERS: detection confidence | customer risk | investigation priority (section 7)
+   ▼
+QUALITY SCORES: evidence completeness | data quality (4.9)
+```
+
+Everything runs on the slow path (batch, on this computer first). The fast path keeps deciding each payment from facts in memory. Hand-over between them stays as in D-124 and D-136, except for the sanctions change in 7.4.
+
+### 4.2 What each layer is for (plain words)
+
+| Layer | In plain words |
+|---|---|
+| Gold features | Calculated facts, worked out once with rules that never look into the future |
+| Signals | "This account forwarded 85% of what came in within 24 hours": one measured behaviour with its proof |
+| Bundles | Two signals that are really the same fact are glued together so they cannot add up twice |
+| Families | Kinds of evidence: money flow, shape of payers and payees, newness, links, cash, geography, profile |
+| Typology rules | Each pattern states which kinds of evidence it needs |
+| Findings | One raised pattern, with all its people, accounts, payments, relationships, times and reasons |
+| Case candidates | Findings about the same story grouped together |
+
+### 4.3 Temporal relationship graph intelligence
+
+**In plain words.** Draw a dot for every customer, account, outside party, company, device, address and wallet, and a line for every payment, ownership, device use and wallet transfer. Keep, for each line, when it started and when it stopped being true. Then ask questions as of any day: "who was paying whom in the last 14 days?", "who owned this company on that date?".
+
+**Why temporal.** A line is true only for a time. A payment path must go forward in time (a payment cannot be forwarded before it arrives); ownership changes; a device is shared only while both customers use it. Asking the question "as of day D, using only what was recorded by D" is what keeps the detection free of hindsight (D-106).
+
+**What is built** (tables in dictionary D and E):
+1. `graph_edge_temporal`: every line with validity dates, so history is never lost.
+2. `graph_node_daily`: for each dot, how many it deals with, how much, how new, whether it is a "hub" (payroll, utility, government, exchange, or a very high count).
+3. `graph_cluster_daily` and `graph_cluster_member`: groups of customers joined by a shared device, address, destination, owner, cash-handing person or wallet, formed only from lines that overlap in time and never through hubs.
+4. `motif_instance` (with members and transactions): recognised shapes inside a time window: fan-in, fan-out, scatter-gather, gather-scatter, cycle, stack, bipartite.
+5. `ownership_effective_daily` and `business_group_daily`: who ultimately owns what, counting chains.
+
+**Search limits.** Paths and motifs are searched up to 4 hops, within 7 or 14 days, with a cap on neighbours, skipping hubs. When a cap cuts a search short, the result is marked `truncated`; a truncated search is never read as "nothing found" (D-006).
+
+**Explainability.** Every graph signal cites the lines (relationships) and the payments behind it (section 5).
+
+**Not used:** neural networks over the graph. They need many labelled cases, we have few, and their reasons are hard to give.
+
+### 4.4 Cross-customer behavioural detection
+
+**In plain words.** Some laundering shows only when several customers are looked at together: ten accounts opened in the same fortnight, using one device, all paying one destination.
+
+**How.** From the clusters of 4.3 the detection computes group features: size, how many members are new, how much money moves between members, how concentrated the destinations are, how alike the members' timing is. A group signal raises confidence for each member and **cites the other members** as relationships.
+
+Cross-customer signals: shared destination, shared device and destination together, shared cash-handing person, groups opened within 30 days, groups whose money leaves to one place, sets of companies with the same owner or address and quick movement.
+
+**Safeguards.** Hubs are excluded so everyone is not joined to the payroll provider. A group over 200 members is split and flagged. Families sharing a device are the main innocent look-alike, which is why a shared device alone never creates a finding (it is one family, `LINK`).
+
+### 4.5 Multi-account transaction sequence analysis
+
+**In plain words.** Follow the money: a payment arrives, a payment of about the same size leaves soon after, to another account, which does the same. Record each step with its amount and its delay.
+
+**How.** `flow_link` ties each outflow to the earlier inflows it most plausibly came from (first in, first out within 168 hours, each dollar matched once). `flow_path` and `flow_path_hop` join links across accounts into time-respecting paths of 2 to 4 steps and label their type (chain, split, merge, cycle). Path features: number of steps, total hours, share left behind on the way, whether it crosses a border, how many different customers it crosses.
+
+**What this changes.** Pass-through is measured on matched money, not on "any outflow within 48 hours of the latest inflow". An outflow larger than what came in (spending from savings) is no longer counted as passed-on money.
+
+**Also covered** (sequences inside one customer): an account that opens, bursts and goes quiet; a customer who opens several accounts close together; money that moves between the customer's own accounts and then leaves.
+
+### 4.6 Historical customer behavioural baselines
+
+**In plain words.** "Large" means nothing without "large for whom". A baseline is what is normal for that customer, worked out only from earlier data.
+
+**How.** For six measures (money in, money out, payment count, cash, new parties, near-limit cash) the 30-day value is compared with the same measure in 30-day windows from days 31 to 180 before. The comparison uses the median and the median absolute deviation, so one huge month does not spoil it. Each baseline records how much history there was (`history_days`) and a maturity label (`MATURE`, `YOUNG`, `NONE`). A young or missing baseline is shown as such and the signal is weakened, never silently trusted. A second comparison is with a peer group (same type, industry or tenure band, income band if approved) of at least 20 members.
+
+**Cold start.** Customers with under 30 days of history have no baseline; their signals use absolute limits only and the finding says so.
+
+**Leakage guard.** A test rebuilds a baseline with all later data deleted and requires the same numbers.
+
+**Not available:** seasonality over a year (the development data covers 6 months today; a 12-month period is proposed in the dataset specification).
+
+### 4.7 Signals, bundles, families
+
+Every condition becomes a **signal** with: a code, a family, a bundle, the Gold columns it reads (its base facts), a strength between 0 and 1 (a straight line between a weak limit and a strong limit written in the design), and the records it cites. Two signals in one **bundle** (for example "forwarded within 24 hours" and "rapid-out share") count once, the stronger. Points in one **family** are capped. The typology rule says which families it needs (section 6). Details of the arithmetic are in 7.2.
+
+### 4.8 De-duplication and case aggregation
+
+**In plain words.** One story should be one case to open, not many alerts.
+
+**Boundary with Phase 7.** Phase 7 owns alerts, work queues, assignment and outcomes. Stage 6C produces **case candidates**: groups of findings and their ranking, with no owner, status workflow or assignment. If you want case aggregation to wait for Phase 7, say so (decision 5 in section 12).
+
+**Step 1: a finding fingerprint.** A hash of the typology, the main subjects (sorted), the anchor (cluster or motif) and the window start rounded to the same 14-day bucket. Two rules that find the same thing (for example the account and customer versions of structuring) get the same fingerprint and become one finding with two detectors listed among the reasons.
+
+**Step 2: life of a finding.** `NEW`, then `UPDATED` when its window extends or evidence is added, `SUPERSEDED` when a re-evaluation after late data replaces it (the old version stays, linked), `RETIRED` when no longer supported. To prevent flapping, a finding is retired only after 14 days without support.
+
+**Step 3: case candidates.** Findings of one typology or several are grouped when they share a customer, account, outside party, device, owner, cluster or motif and overlap in time (gap of at most 14 days). Within a group each transaction is counted once, so exposure is not inflated. A group over 100 findings is split by typology and cluster and flagged.
+
+**Step 4: new evidence for an existing story** attaches to the existing group instead of creating a new one (as the Oracle paper suggests for events on an entity with an open case).
+
+**Measured, not assumed:** how many findings become how many candidates, and the share of candidates that are merged wrongly (two unrelated stories joined) or split wrongly (one story in two); both are reported against the answer key at evaluation (8).
+
+### 4.9 Evidence completeness and data-quality scoring
+
+Two scores, kept apart from detection confidence.
+
+**Evidence completeness (0 to 1): "is the proof present?"** Each typology lists the evidence slots a complete finding has, for example for a money mule: money in, money out matched, the destination, the account's age, the shared device or destination (optional). Completeness is the weighted share of required slots with at least one cited record (required slot weight 1, optional 0.5). A record counts only if it was recorded by the detection day, is not rejected, and was not reversed by then. Missing slots are listed by name.
+
+**Data quality (0 to 1): "can we trust the inputs?"** The average of six parts, each 0 to 1: window coverage (the existing `complete_30d` and `complete_90d`); record lag (share of payments recorded more than a day late); identifier coverage (share of payments with the party known); quarantine impact (share of the subject's rows that were quarantined); baseline maturity; screening freshness (days since the list and names were last screened). The label is `GOOD` (at least 0.9), `PARTIAL` (0.7 to 0.9) or `POOR` (below 0.7); the limits are proposed and fixed before the freeze.
+
+**How they are used.** They are shown with every finding and used to route it. They never raise confidence. A `POOR` quality or incomplete evidence sets `inputs_complete` to false and the finding is shown as incomplete, never as clear (D-006). Both are reported at evaluation (8.4).
+
+### 4.10 Incremental daily processing with state management
+
+**In plain words.** Each day, process only what is new, remember how far we have got, and make sure the result is exactly what a full rebuild would give.
+
+**Modes of one job:**
+
+| Mode | What it processes |
+|---|---|
+| DAILY | Everything recorded since the last watermark |
+| LATE | Late-arriving rows (event date earlier than the watermark) and everything they touch (4.11) |
+| BACKFILL | A named date range, in a new build (4.11) |
+| FULL | Everything, for checking and for version changes |
+
+**One daily run:**
+1. Read the state: watermark (the last recorded day fully processed), code and feature versions.
+2. Find the new or changed rows (new payments, reversals, ownership changes, session rows, list changes).
+3. Work out the **affected subjects**: every account, customer, outside party, company and wallet touched, plus the neighbours whose graph features change (within the search limits).
+4. Rebuild the features of the affected subjects only, over the longest look-back needed (90 days for windows, 180 days for baselines), as of each recorded day since the watermark.
+5. Re-judge the affected subjects and clusters.
+6. Update the finding ledger and the case candidates (4.8): new, updated, superseded, retired.
+7. Write the processing record and move the watermark. If any step fails nothing moves (a failed run is marked `FAILED`; the next run repeats it).
+
+**State that must be stored** (small): `processing_state` (watermark and versions), the finding ledger (`typology_result` with its status) and the case-candidate registry. **State that is derived and can always be rebuilt:** features, baselines, edges, clusters, motifs. The in-memory state of the fast path is rebuilt from the same rows (it is how the existing replay test works).
+
+**Guarantees:** the same input gives the same output (idempotent); a daily run repeated gives no new rows; a version change (code or features) triggers a FULL rebuild into a new numbered build, never an overwrite (D-107); after N days of daily runs the result equals one full build (a test, section 9).
+
+### 4.11 Late-arriving transactions and historical backfills
+
+**Two clocks.** `event_date` is when it happened; `recorded_date` is when the bank knew. Gold already works on the recorded day (a fact for day D uses only what was recorded by D), which is the right view for "what could we have known". A late payment simply appears from its recorded day onwards in that view.
+
+**Why late data still needs work:**
+- Findings that the late payment would have changed need re-evaluating, in an "as it really happened" view, so the case is complete for the investigator.
+- Detection delay must be measured: how long after the event could we have raised it?
+
+**Policy:**
+1. **Lateness horizon** (proposed 30 days; set by measurement): late data inside the horizon is processed in LATE mode; older data is a backfill and is flagged.
+2. **Late-arrival log:** every late payment is logged with its lag, source feed and the findings affected.
+3. **Re-evaluation:** affected subjects are re-judged for the event window; affected findings get a new version and the old one is marked superseded (linked, not deleted). The finding says "re-evaluated because late data arrived on date X".
+4. **No silent loss:** a payment older than the horizon is never dropped; it goes to a backfill queue.
+5. **Backfill:** a range is rebuilt, in recorded order, into a **new build**; it is compared with the build it replaces (rows same, changed, new); only when reconciliation passes is the new build promoted (the "latest good build" pointer moves); rollback is moving the pointer back. Nothing is overwritten.
+6. **Testing:** the dataset specification adds late posting (mostly same day, some 1 to 3 days, a few up to 15, two outside feeds always 2 to 5 days late) and a backfill release.
+
+---
+
+## 5. The finding contract
+
+Every finding, whatever its typology, carries (tables in dictionary J):
+
+| Must identify | Where it is held |
+|---|---|
+| The **customers** and **accounts** involved, each with a role (primary, hub, member, source, destination, owner, counterparty, pass-through) | `finding_subject` |
+| The **transactions** behind it (and invoices, shipments, crypto events, sessions, list entries) | `typology_evidence` (existing, with its designed types now used) |
+| The **relationships**: the graph lines that matter, with their dates | `finding_relationship` |
+| The **timestamps**: first and last event, first recorded, detection day, window start and end, version, supersedes | extra columns on `typology_result` |
+| The **detection reasons**: every signal, its family and bundle, strength, points counted and not counted, the Gold columns read and the values | `finding_reason` |
+| Its **scores**: detection confidence and the separate quality scores | `finding_score`, `finding_quality` |
+| Its **case candidate** | `finding_group_member` |
+
+**Rule enforced by test:** a finding with an empty subject list, no evidence record, no reason or no timestamp is refused; so is a cited record that was not recorded by the detection day.
+
+---
+
+## 6. Detection logic by typology, and the evidence each needs
+
+A finding exists only when the typology's **evidence requirement** is met. "Families" are the kinds of evidence of 4.7. HIGH needs the stated number of independent families. Signals are named in plain words; each cites the records shown.
+
+| Typology | Main signals (family) | Evidence requirement to exist | HIGH needs | Records cited |
 |---|---|---|---|---|
-| Velocity | `tx_burst_ratio` | Payments in the last 7 days divided by the average week of the last 90 days | structuring, funnel, mule | account_activity |
-| Velocity | `max_deposits_in_any_7d` | Largest number of near-limit deposits inside any 7-day stretch in 90 days | structuring | account_activity |
-| Rolling windows | near-limit counts over 3, 7, 14, 30, 90 days; money in and out over 1, 3, 7, 14, 30, 90 days | The same definition over more windows (7 and 30 days exist since D-135) | structuring, cash | account_activity |
-| Pass-through | `forwarded_share_24h`, `forwarded_share_7d` | Share of money in that left within 24 hours or 7 days, matched to the same outflow once | mule, layering, funnel | account_activity |
-| Pass-through | `dwell_p25_hours`, `dwell_p75_hours` | How long money stayed, as a spread, not a single middle value | mule, layering | account_activity |
-| Pass-through | `forwarded_to_top_party_share` | Share of forwarded money that went to one party | mule, funnel, hawala | account_activity |
-| Beneficiary novelty | `new_payee_value_share_30d` | Share of money out that went to parties first paid in the last 30 days | mule, real estate, luxury | account_activity |
-| Beneficiary novelty | `first_payment_large_count` | Large first payments to a new party | real estate, luxury, shell | account_activity |
-| Own-history deviation | `in_usd_vs_own_90d`, `out_usd_vs_own_90d`, `cash_vs_own_90d` | This month divided by the customer's own median month of the 90 days before, with the spread of those months (a robust z-score) | cash-intensive, luxury, real estate, shell | account_window |
-| Peer deviation | `cash_vs_industry`, `volume_vs_segment` | The customer against the median of its industry or customer segment | cash-intensive, shell | customer_profile, business |
-| Counterparty network | `destination_fan_in` | How many of our customers paid this outside party in the last 30 days | mule, funnel, layering | network_edge_daily |
-| Counterparty network | `shared_destination_customers_30d` | Other customers who paid the same destination as this customer | mule, funnel | network_edge_daily |
-| Counterparty network | `fan_in_sources_30d`, `fan_out_destinations_30d` | Distinct sources and destinations of an account | funnel, hawala, mule | account_activity |
-| Shared devices | `shared_device_and_destination` | Customers who share a device and also pay the same destination | mule | digital_session, payments |
-| Ownership | `owner_company_count`, `owner_in_company_cluster` | Companies one owner stands behind; size of a group of companies linked by owner or address | shell | business_ownership, business |
-| Ownership | `ownership_depth`, `circular_ownership` | Steps up the ownership chain; whether a company ends up owning itself | shell, sanctions | business_ownership |
-| Ownership | `owner_high_risk_share` | Share of the company owned by owners in high-risk countries | shell, sanctions | business_ownership, country |
-| Cash | `cash_conductors_all_accounts_30d` | People who handed in cash across all of a customer's accounts | structuring, funnel | account_activity |
-| Crypto flow | `wallet_hops`, `pass_through_wallets`, `received_to_sent_hours` | Steps from the customer's wallet to the end of the chain, wallets that pass coins on, delay between receiving and sending | crypto | crypto_event, crypto_wallet |
-| Crypto flow | `to_mixer_share`, `wallet_service_mix` | Share of coins ending at a mixing service; split by wallet type | crypto | crypto_wallet |
-| Trade | `invoice_price_zscore`, `invoice_price_band_breach` | Each invoice's price against the usual range of its commodity | trade | trade_invoice, commodity |
-| Trade | `invoice_payment_matched_share`, `overpaid_invoice_count` | How much of each invoice was paid, by whom, and when | trade | trade_invoice, payments |
-| Trade | `shipped_vs_invoiced`, `related_party_invoice_share` | Quantity shipped against invoiced; share of invoices with companies that share an owner or address | trade | shipment, trade_invoice, business |
-| Sanctions | `name_rarity_weight`, `country_match`, `ownership_share` | How rare the shared words are; whether the countries agree; how much of the company the listed owner holds | sanctions | screening step (names), country, business_ownership |
-| Evidence | `evidence_link` tables | Each finding linked to the payment, invoice, shipment, crypto event or list entry records | all | all |
+| **Money mule** ★ | Several payers (shape); matched forwarding within 24 hours and 7 days (flow); one dominant destination (shape); account new or woke up (newness); shared device or address (link); **same destination as other accounts in a group, opened close together (link, cross-customer)** | Flow plus at least one of shape, newness, link | Three families, or a group of at least 3 members | Payments in and forwarded; the shared sessions; the group's links |
+| **Sanctions** ★ | Entity-resolution class (see 7.4); relationship to the customer: self, owner, controller, outside company paid; ownership percentage counting chains; dollars exchanged with the listed party; country; new account | Authoritative confirmation (own policy) **or** a strong match plus at least one independent signal (ownership, money to the listed party, high-risk country) | Authoritative confirmation, or three families | List entry; the ownership lines; the payments to the listed party |
+| **Shell company** ★ | Company age against money moved (newness); few staff (shape); shared address, shared director, shared owner with other companies (link, cross-customer); nested or circular ownership (link); owner in a high-risk country (geography); money passes through (flow); no payroll-like regular payments (shape) | Profile (company) plus at least two of link, flow, shape, geography | Link plus flow plus a third family | Ownership lines; the group's lines; the quick payments |
+| **Funnel** ★ | Many sources over several regions in a rolling 14 days (shape, geography); matched transfer out in the next 14 days to few destinations (flow); people who handed in cash across all accounts (link); destination shared with other funnels (link, cross-customer) | Shape plus flow plus a destination concentration | Three families | Deposits; the matched transfer; the shared destination's lines |
+| **Crypto** ★ | Coins bought and sent on within hours (flow); hops and pass-through wallets (link); wallet kinds along the chain (link); a mixer at the end (link); swaps (shape); cash-out across a border (geography) | Flow plus a chain of at least 2 hops | Mixer, or three families | The crypto events along the chain; the linked fiat payment |
+| **Trade-based** ★ | Price against the commodity band per invoice (flow); payment above invoice or from a third party (flow); shipped quantity against invoiced (shape); trading with related companies (link); repeated round amounts (shape); duplicate invoices (shape) | At least one invoice anomaly, with the invoice and its shipment and payments present | Two anomaly types, or one plus a related-party link | Invoices, shipments, matched payments |
+| **Structuring** ★ | Near-limit counts over 3, 7, 14, 30 and 90 days (cash); the largest burst in any 7 days (cash); several places and people (link); the same person handing cash into several customers (link, cross-customer); regularity (shape); money moved on (flow) | Cash plus at least one of link, flow, shape | Three families (cash alone stays below HIGH) | The deposits |
+| **Layering** | A matched path of 2 or more steps across accounts (flow, link); delay per step; share left behind; cycle or stack motif; cross-border step (geography) | A path of at least 2 steps across at least 2 customers, or a cycle | Cycle, or three families | Each hop's payment and the path's lines |
+| **Cash-intensive** | Cash against own history (baseline) and against the declared figure and peers (profile); cash then leaving (flow); several places or regions (geography); near-limit bursts (cash) | A baseline or declared-figure deviation plus one of flow, geography, link | Three families | Cash deposits; the payments out |
+| **Real estate** | Large asset payment (flow); several new sources just before (shape); money in matching money out (flow); cash or crypto funding (cash, link); high-risk country (geography); activity above the income band (profile, context, capped, never alone) | Flow plus a source-of-funds pattern (shape) or a funding link | Three families | The payment to the seller; the source payments |
+| **Luxury** | As real estate with luxury sellers and the customer's own history of luxury spending (baseline) | As real estate | Three families | The payments to sellers |
+| **Hawala** | Money-service payments (flow); many payers and payees (shape); cash (cash); sent abroad (geography); money stays briefly (flow); settlement partner and two-way balancing (link) | Flow plus shape plus one of cash, geography, link | Three families | Payments to and from money services and across borders |
 
-Restricted data (not used without your approval): declared income, source of funds, PEP flag and date of birth are in the restricted area. Two of the sanctions and real estate improvements would use them; the design keeps both versions (with and without) so you can choose.
+★ = priority typologies named by you.
 
-First check: why `invoices_overpaid_90d` and the "priced below range" count are 0 for every customer.
-
-Snapshot change: the pattern values move from month ends to **daily** rows (about 1.1 million rows for 6,000 customers over 180 days; not yet measured on Databricks).
+**Look-alike defences built into the rules** (examples): families sharing a device (mule) need a destination or a pass-through as well; start-ups (shell) need ownership or address links, not age alone; wealthy buyers (luxury) need cash, crypto or third-party funding, not size alone; remittance users (hawala) need several payers plus another sign.
 
 ---
 
-## 6. Detection logic for the priority typologies
-
-Each shows the signals, how they are grouped by kind of evidence, and what the finding cites. A finding needs **at least two independent families** (and for the strongest level, three).
-
-### 6.1 Money mule behavioural analysis
-- Signals: several payers (shape); forwarded share within 24 hours and 7 days (flow); few payees and one dominant destination (shape); the account is new or woke up (newness); shared device with other customers (link); **the same destination as other mule-like accounts (network)**.
-- New idea: a **mule cohort**: accounts that share a device or a destination and were opened or woke up close together are examined as a group; a group with several members raises each member's confidence and cites the others.
-- Cites: payments in, payments forwarded, the shared device sessions, the shared destination's payments.
-
-### 6.2 Sanctions entity resolution
-Five steps, each separately tested:
-1. Clean the names (case, accents, endings), as now.
-2. **Block**: only compare names that share a rare word, to keep it fast.
-3. **Score** with word weights (a rare word counts more than "John" or "Trading"), word order, and aliases.
-4. **Attributes**: country and registration agree or not; date of birth if you approve it. A disagreement lowers the score; an agreement raises it.
-5. **Decision classes:** EXACT, STRONG, POSSIBLE, WEAK. Only STRONG and EXACT make findings; POSSIBLE goes to a review list without a score.
-- Relationships: own name; owner (with share, 25% or more; up to 2 steps); a controller; a company the customer pays or is paid by, **tied to the dollars exchanged and the payments cited**.
-- Only a confirmed own-name match blocks a payment on the fast path, as now.
-
-### 6.3 Shell company relationship analysis
-- Signals: company age against money moved (newness); few staff (shape); shared address and shared owner with other companies (link); nested or circular ownership (link); owner in a high-risk country (geography); money passes through quickly (flow); no payroll-like regular payments (shape); invoices only with related companies (link).
-- Group analysis: companies in one owner-or-address cluster are judged together; one cluster with several fast-moving members is stronger than one company alone.
-
-### 6.4 Funnel account network detection
-- Signals on a **daily rolling** view: many sources over several regions in the last 14 days (shape and geography); few destinations; a **matched** transfer out within the next 14 days (flow); people who handed in cash across all accounts (link); the destination shared with other funnels (network).
-- This closes the two-month gap: the collection and the transfer no longer have to fall in one month-end snapshot.
-
-### 6.5 Crypto transaction-flow analysis
-- Signals: coins bought and sent on within N hours (flow); number of hops and pass-through wallets (network); wallet kinds (exchange, self-hosted, mixing, unknown) (link); a mixer at the end (link); cross-border cash-out (geography).
-- Cites the crypto events along the chain, not only totals.
-
-### 6.6 Trade-based invoice analysis
-- Signals per invoice then rolled up per company: price against the commodity band (flow); payment more than the invoice value or from a third party (flow); shipped less than invoiced (shape); trading between companies sharing an owner or address (link); repeated round amounts (shape).
-- Findings cite invoice and shipment records and the payments matched to them. Three independent families can now exist, so the guard of D-131 can apply to this rule.
-
-### 6.7 Structuring across rolling windows
-- Signals: near-limit deposit counts over 3, 7, 14, 30 and 90 days (cash); the largest burst in any 7-day stretch (cash); several places and people (link); the same person into several customers (network); regularity (same amount or weekday) (shape); money moved on (flow).
-- A cash-only burst stays below HIGH until a second family agrees, as now.
-- The frozen structuring rules are not changed; the new rule runs next to them under a new id so both can be compared on the same data.
-
-### 6.8 The other five typologies
-Layering (chain and hop delay), cash-intensive (own history and industry peers), real estate and luxury (source-of-funds pattern and own history), hawala (settlement partner and two-way flows) get the same treatment in a later step of the sequence.
-
----
-
-## 7. Risk scoring methodology
+## 7. Risk scoring
 
 ### 7.1 Three numbers, kept apart
 
-| Number | Question it answers | Built from | Range |
+| Number | Question | Built from | Used for |
 |---|---|---|---|
-| **Detection confidence** (per finding) | How sure are we that this pattern really happened? | Independent signal families, caps, evidence strength | 0 to 100 |
-| **Customer risk** (per customer) | How risky is this customer regardless of this month? | Customer type, age of relationship, past alerts and case outcomes, geography, ownership links; the restricted income and PEP facts only if you approve | 0 to 100 |
-| **Investigation priority** (per customer, per day) | Which should a person open first? | Confidence × money involved × recency × typology weight, lowered when the same facts were already reviewed | ordered list |
+| **Detection confidence** (per finding, 0 to 100) | How sure are we that this pattern really happened? | Independent evidence families, caps, the typology's requirement | Whether and how strongly to raise it |
+| **Customer risk** (per customer, 0 to 100) | How risky is this customer regardless of any one pattern? | Customer type, tenure, geography, ownership complexity, KYC rating, income-band context, PEP flag, past alerts and case outcomes | Context; enhanced due diligence; priority. **Cannot create a finding** |
+| **Investigation priority** (per case candidate, a rank) | What should a person open first? | Confidence, customer risk, money involved, how recent, typology weight 1.0 | Ordering |
 
-Why separate: a high-risk customer with a weak pattern and a low-risk customer with a very strong pattern should not get the same number for different reasons.
+Data quality and evidence completeness are shown next to the numbers and do not change them.
 
 ### 7.2 Detection confidence without double counting
-1. Every condition declares the **base facts** it reads and its **family**.
-2. Conditions that share a base fact (for example "share passed on" and "rapid-out share") are one **bundle**; a bundle adds only its strongest condition.
-3. Within a family, points are capped (the family's strongest signal in full, the next at half, then nothing): two flow signals are not worth two kinds of evidence.
-4. A finding needs two independent families to exist and three to reach HIGH, in line with D-131.
-5. The reasons always add up to the score, and the score names the records behind each reason.
-6. **Calibration:** after the rules are frozen, the score is mapped to the share of its findings that were right on the development data, in bins, so "70" has a meaning (a measured precision), reported with its uncertainty. Not measured yet.
 
-### 7.3 Combining typologies
-- Today: strongest finding plus a fixed 10 for each further typology.
-- Proposed: a further typology adds only if **its evidence families differ** from the first one's; two typologies resting on the same facts add nothing. Mirror findings (the account and customer versions of structuring) count as one.
+1. Every signal declares its base facts (the Gold columns it reads), its family and its bundle.
+2. A **bundle** counts once (its strongest signal). Signals that share a base fact are always one bundle.
+3. Inside a **family**, the strongest bundle counts in full, the second at half, the rest not at all, up to the family's cap (proposed 40 points).
+4. The typology's **evidence requirement** (section 6) must be met first. If it is not, there is no finding.
+5. Confidence is the sum of the families' points, at most 100. HIGH (70 and over) also needs the typology's stated number of families.
+6. Every counted and every uncounted point is listed in `finding_reason` (`counted`, `points_before_cap`), so an investigator sees what was not double counted.
+7. **Combining typologies in one customer:** a further typology adds points only for evidence families that the first did not already use; findings that rest on the same base facts add nothing; mirror findings are one.
+8. **Calibration** (later, development data only): the score is mapped to the share of past findings in that range that were right, in bins, with a range of uncertainty. Not measured yet. It is reported, not used to tune on sealed data.
 
-### 7.4 Priority
-Priority = confidence × exposure (dollars in the pattern, capped) × recency (newer first) × typology weight (set by you, default equal), reduced when a case on the same customer was closed as a false positive recently (kept honest by D-121's rule that history teaches only from the day a case closed). Output is a list with the reasons; it is **not** an alert queue (that is Phase 7).
+All limits, caps and strengths are written down and fixed before the freeze. Typology weights start equal at 1.0 (your instruction) and are reported with every priority.
+
+### 7.3 Customer risk and priority
+
+- **Customer risk** adds documented points for factors such as company type, tenure under 90 days, high-risk residence or owner country, ownership depth of 3 or more or a circular group, a high KYC rating, activity above the income band, a PEP marker, and past alerts or false-positive cases (a past case counts only from the day it closed, as in D-121). The sum is capped at 100. The point values are proposed and fixed before the freeze.
+- **Priority** is confidence, scaled up by customer risk, by the money involved (on a log scale, capped) and by recency (newest first, falling to half at 60 days), times the typology weight (1.0). The formula and its parts are stored with every ranking so it can be explained. It is a ranking, **not an alert queue** (Phase 7).
+
+### 7.4 Sanctions: matching classes, escalation, blocking
+
+**Entity resolution** (replaces closeness alone):
+1. Clean the names (case, accents, endings, punctuation).
+2. **Block:** compare only names that share a rare word, to stay fast.
+3. **Score** with rare-word weighting (a rare surname counts more than "John" or "Trading"), word order and aliases.
+4. **Attributes:** country and registration agree, disagree or are unknown; a disagreement lowers the class, an agreement raises it; identifier equality is separate (below).
+5. **Class:** `EXACT`, `STRONG`, `POSSIBLE`, `WEAK`.
+6. **Relationship and money:** is the match the customer, an owner (with the share counting chains: 25% as the visible-owner level, aggregated 50% as the ownership-blocking test), a controller, or an outside company; and how many dollars moved to or from the listed party.
+
+**Escalation policy (separate from the behavioural rules):**
+
+| Situation | Treatment |
+|---|---|
+| **Authoritative confirmed match**: an authoritative identifier on the list entry equals the subject's identifier, or a reviewer decision confirms the match | A sanctions finding exists **without** needing two behavioural signals; it escalates immediately to a sanctions reviewer; confidence for this path is stated as "authoritative" and not computed from behaviour |
+| `STRONG` fuzzy match | A finding only with at least one independent signal (ownership link, money to the party, high-risk country); action at most **hold for review** |
+| `POSSIBLE` | Review list only, no finding, no action |
+| `WEAK` | Not recorded as a finding |
+
+**Blocking:** the machine blocks a payment **only** when the match is authoritative (an identifier equals, or a reviewer confirmed) and the entry is in force. **A fuzzy name match, however close, never authorises a block.** Because the data holds no identifiers yet, the dataset specification adds list identifiers (dataset spec 7.4) so the policy can be tested; reviewer decisions come from Phase 7. Until then no machine block can occur from names, which is intended.
+
+### 7.5 Restricted information (synthetic data only)
+
+| Item | Decision recorded | Explainability and fairness |
+|---|---|---|
+| **Income bands** | Allowed as context: customer risk context and a capped supporting signal for real estate, luxury and cash "beyond means"; never a finding alone; exact income is never read by detection | Reason text says "money in is above the declared income band". Income can correlate with protected groups, so the band is used only against the customer's own declaration, never to rank people by wealth, and alert rates by band are monitored |
+| **PEP status** | Supports customer risk and an enhanced due diligence note; **cannot create a finding and is not part of detection confidence** (test: a customer whose only signal is PEP gets no finding) | Following the FFIEC manual and the 2020 interagency statement: PEP status is not itself suspicious |
+| **Date of birth** | Never read by detection | Age is a protected characteristic in many places |
+| **Age band** | Not used in the first version (the column is reserved and empty). A band could be added only if a development analysis shows it is needed for a named typology (for example student mules) and a fairness review passes | Default: off. If it is ever used it would be a context signal in one family, capped, with alert-rate monitoring by band |
+
+**Fairness checks proposed** (on made-up data, for method only): alert rate and false-positive rate by customer type, residence country group, income band and (if ever used) age band; the ratio of the highest to the lowest group's rate is reported with its uncertainty and any ratio over 1.25 is explained or fixed. Name-based closeness is checked for unequal false-alarm rates by name origin where the data allows. These checks describe the made-up data and do not prove fairness in a bank. The feature-use register is in dictionary section 8.
 
 ---
 
 ## 8. Evaluation methodology
 
-### 8.1 Data roles (strict)
-| Role | Datasets | Rule |
-|---|---|---|
-| Closed benchmarks | C, D, E, F | Never used for tuning again. Their recorded results stay. |
-| Development | A, B (and any new development sets) | Analysis and tuning allowed; the diagnosis program refuses all others. |
-| New sealed | to be made (needs your approval) | Opened once, after the rules are frozen, committed and pushed. |
+### 8.1 Data roles
+Closed benchmarks C, D, E, F (never used for tuning again; recorded results unchanged). Development: A, B, DEV1, DEV2. Sealed: SEAL1, SEAL2 (opened once, after the freeze; dataset spec 9). Templates 5 and 6 and look-alike families 6 and 7 exist only in sealed data.
 
-### 8.2 More diverse made-up data (needs your approval to make)
-The current data has 3 laundering stories and about 15 look-alikes per typology per dataset, each one built one way. Proposed for new sets: about 10 laundering stories per typology in several variants (different amounts, durations, speed, accounts used, and attempts to evade a rule such as spreading deposits over weeks or keeping a share), and about 30 look-alikes per typology of several kinds (seasonal shop, growing business, student, family, wealthy buyer, community group, frequent crypto trader). **This is a generator change and needs a decision under the data rules (D-074, D-075); it is not done.** Also needed: reduce the remaining data clues (planted customers have more payments than others; nothing is planted in the first 90 days; DECISION_LOG P2-B).
+### 8.2 Unit of evaluation
+- **Recall:** by laundering scenario (found if any finding of the right typology names a subject of the scenario near its dates) and by customer.
+- **Precision and false-positive rate:** by customer; false-positive rate over the ordinary customers (no scenario), and separately over look-alike customers (the hard negatives).
+- **Case level:** after case aggregation, the share of candidates that contain a laundering scenario, merged wrongly or split wrongly.
+- **Prevalence-adjusted precision** (dataset spec 3.3), because the data has about 5% laundering customers.
 
-### 8.3 Reporting, for every typology
-Precision, recall, false-positive rate, false negatives, with a 95% uncertainty range (so the small numbers are shown as small); stories found; alerts per 1,000 customers; days from the start of a story to the first finding; and **evidence quality**: the share of findings with records behind them, and the share of cited records that are really part of the story.
+### 8.3 What is reported for each of the 12 typologies separately
 
-### 8.4 Tests that keep us honest
-- **Ablation:** switch off one family at a time; if results do not change, the family is not needed.
-- **Stability:** report each dataset alone and pooled; the spread is part of the result.
-- **Frozen before sealed:** the scoring program keeps its current rule: it refuses unless the code is committed and pushed and the findings came from exactly that code.
-- **Complexity budget:** each new rule may use a fixed number of conditions; every limit carries a written reason.
-- **Label separation:** only the evaluation package reads the answer key (an existing test), and the new diagnosis tool refuses non-development datasets (an existing test).
+| Measure | How |
+|---|---|
+| Precision, recall, false-positive rate, false negatives (counts) | At the finding levels any and HIGH; customer level and scenario level |
+| Precision-recall curve | Rank customers by detection confidence; plot precision against recall as the cut-off moves; give the area under it |
+| Confidence intervals | Wilson interval for each simple proportion; a bootstrap that resamples whole scenarios (customers in one scenario are not independent) for the curve area and the combined measures; both given |
+| Seen against unseen templates | Separate rows for templates 1 to 4 and 5 to 6 |
+| By difficulty and by late or on time | Separate rows |
+| Evidence completeness | Mean completeness; share of findings with every required slot; evidence precision (cited records that really belong to the scenario) and evidence recall (scenario records cited) |
+| Data quality | Distribution of the data-quality label |
+| Detection delay | Days from scenario start to first finding |
+| Alert burden | Findings, case candidates and customers per 1,000 customers |
+
+No target is set or promised. Any figure not measured is written "Not measured yet".
+
+### 8.4 Ablation (listed in advance)
+Switch off, one at a time: graph signals; cross-customer clusters; flow matching; baselines; novelty signals; each family; case aggregation; the requirement gates; data-quality routing. The list is fixed in the freeze manifest before sealed scoring, run in the same single pass, and reported with the change in each measure. An ablation that changes nothing is a candidate for removal.
+
+### 8.5 Processing performance
+For each stage on 6,000-customer data: rows written, seconds, memory; daily incremental run time against a full rebuild; backfill time for 30, 60 and 90 days; late-arrival re-evaluation time; fast-path decision time (median and 99th percentile, as measured since stage 6A). Budgets are set after the first measurement and then tested; Databricks timings stay "Not measured yet" until you approve a run.
+
+### 8.6 Honest-evaluation rules
+Rules and configuration are written down and committed before sealed scoring; a freeze manifest names exactly what was frozen; the scoring program refuses otherwise (dataset spec 9); the answer key is read only by the evaluation package (an existing test); the diagnosis tool refuses non-development datasets (an existing test, extended to the new seeds).
 
 ---
 
@@ -367,67 +413,80 @@ Precision, recall, false-positive rate, false negatives, with a 95% uncertainty 
 
 | Layer | What is tested |
 |---|---|
-| Each Gold feature | A hand-worked value on the practice world, the second independent calculator, migration of an older table without losing anything |
-| Each signal | A small made-up world with one planted case and one look-alike; strength, family and cited records checked by hand |
-| Each rule | Hand-worked scores; the two-family and three-family rules; correlated signals add once |
-| Both paths | Slow path equals fast path on every compared fact where both exist; the new daily table's parity with Gold |
-| Frozen rules | The existing fingerprint test stays; new detectors have new ids and sit beside the frozen ones |
-| Safety | No name outside the screening step; no answer key in detection; additive Gold only |
-| Breakage | Break each new piece on purpose and confirm a test fails (done before for 6A and D3) |
-| Speed | Runtime of the daily features and the graph steps on the 6,000-customer data, and decision time on the fast path unchanged |
+| Each Gold feature | A hand-worked value on a small practice world; the second independent calculator; migration of an older table (dictionary 6) |
+| Graph and sequences | Small hand-drawn graphs with known motifs, cycles, time order, hubs, truncation |
+| Baselines | Rebuild with all later data removed gives the same values; maturity labels |
+| Entity resolution | A fixed set of pairs (same, close, different, alias, reordered) with expected classes; a fuzzy match never produces a block |
+| Rules and scores | Hand-worked confidence for each typology; a bundle counts once; a second family adds; a family cap holds; mirror findings merge |
+| Finding contract | A finding missing subjects, evidence, reasons or time is refused; cited records are recorded by the detection day |
+| De-duplication and cases | Known stories split into several findings become one candidate; two unrelated stories stay two; late evidence attaches to an existing case |
+| Incremental and late data | Day-by-day processing equals one full build; a repeated day adds nothing; a late payment creates a superseding version; a backfill promotes only after reconciliation; rollback restores the earlier build |
+| Restricted data | PEP alone gives no finding; income band alone gives no finding; detection cannot read raw income or date of birth; names appear only in the screening step |
+| Frozen rules | The fingerprint test of D3 stays; new detectors have new ids |
+| Fairness | The alert-rate ratio report runs and fails if a group's rate is missing |
+| Speed | Work limits respected; time per row stable between a half-size and a full-size dataset |
+| Breakage | Each new piece is broken on purpose and a test must fail (as done in 6A and D-133) |
 
 ---
 
-## 10. Implementation sequence (each step ends with a stop for your review)
-
-| Step | What | Done when |
-|---|---|---|
-| 6C-0 | You approve this design and answer the questions in section 11 | Your reply |
-| 6C-1 | Check the trade features that are always 0; add the Gold features of section 5 in groups (additive, local only), starting with rolling windows, pass-through and counterparty networks | Hand-worked tests and parity pass; counts of new rows measured |
-| 6C-2 | Evidence links and the scoring frame (signals, bundles, families, three numbers); reproduce today's results as a baseline | Baseline numbers match the recorded ones on A and B |
-| 6C-3a | Money mule cohort and sanctions entity resolution | Development analysis report; stop |
-| 6C-3b | Shell ownership analysis and funnel network | Development analysis report; stop |
-| 6C-3c | Crypto flow, trade invoices and structuring over rolling windows | Development analysis report; stop |
-| 6C-3d | The remaining five typologies | Development analysis report; stop |
-| 6C-4 | Combined customer risk and investigation priority | Reasons add up; no double counting (tested) |
-| 6C-5 | Freeze, new sealed data (with your approval), one scoring | The report of section 8.3 |
-| 6D | Databricks and deployment | Only with your separate approval |
-
-Nothing in the table starts without your approval of that step.
-
----
-
-## 11. What I need from you
-
-1. **Approve the design** (or tell me what to change).
-2. **New datasets:** how many development and sealed sets, and of what size (suggested: 2 development and 2 sealed of 6,000 customers; about 35 minutes each on this computer, no Databricks). Not generated without your approval.
-3. **Generator change** for more varied laundering and look-alike scenarios (a decision under D-074 and D-075).
-4. **Gold additions:** approval for the daily signal table and the additive columns of section 5.
-5. **Restricted data:** whether any restricted fact (income, PEP, date of birth) may be used, with a test that a forbidden read is refused (D-120), or whether to keep the restricted versions out.
-6. **Typology weights** for priority (default: equal).
-7. **Priority order** if you want a different one from section 10.
-
----
-
-## 12. Expected trade-offs (honest)
+## 10. Expected trade-offs and risks (honest)
 
 | Choice | Gain | Cost or risk |
 |---|---|---|
-| Relationship signals | Catch laundering spread over several accounts; make look-alikes distinguishable | More code and slower runs; a graph is only as good as the links in the data |
-| Daily instead of month-end values | Patterns across two months become visible | About 30 times more rows; more storage and time; **Not measured yet on Databricks** |
-| Two independent families needed | Fewer false alarms from one repeated fact | Recall can fall where the data holds one kind of evidence only |
-| Three separate numbers | Clear meaning; fewer arguments about one score | More to explain and test |
-| Entity resolution with attributes | Far fewer name false alarms | Needs country and, ideally, date of birth (restricted); without them it only improves partly |
-| More varied made-up scenarios | A fairer test | Still the same author; not a real bank; needs your approval and time |
-| Not raising limits | Honest results | The numbers may go up less than a threshold change would suggest, and some may go down |
+| Graph, cluster and sequence signals | Cases spread over several accounts and customers become visible | More code, slower runs, and a graph is only as good as the links in the data; hubs and caps limit it |
+| Daily features and incremental processing | Patterns across two months are seen; yesterday's work is reused | More tables and state; sparse rows keep size near the existing daily tables, but **Not measured yet** |
+| Baselines | "Unusual for this customer" | Needs history: young customers get weaker signals; 6 months of data limits seasonality |
+| Evidence requirements per typology | Fewer one-signal false alarms | Recall can fall where the data shows only one kind of evidence |
+| Three separate numbers | Clear meaning | More to explain and test |
+| Entity resolution with attributes and a strict blocking rule | Fewer name false alarms and no unauthorised block | Needs identifiers and countries (added to the made-up data); without them the policy is mostly review |
+| Case aggregation | Fewer things to open | Risk of merging two stories; measured |
+| More varied scenarios and hidden templates | A fairer test | Still the same author, still made-up data; mitigations in dataset spec 8 |
+| Not raising limits | Honest results | Some numbers may go up less than a threshold change would suggest, and some may go down |
 
-**What I will not promise:** any precision or recall. Every target is **Not measured yet**. A realistic aim to report against, not a promise: fewer false alarms per true case in the HIGH queue and findings that all name their records; recall held at or above today's, and where it falls, reported plainly. The look-alikes are built to resemble the laundering, so there is a ceiling this data cannot show past.
+**What I will not promise:** any precision or recall figure. Every target is **Not measured yet**. The look-alikes are built to resemble the laundering, so there is a ceiling this data cannot show past, and a rate measured with about 5% laundering customers is not a rate a bank would see.
 
 ---
 
-## 13. What stays frozen and what is protected
+## 11. Your restrictions and how they are kept
 
-- D3 and the nine D4 rules are not edited; new detectors get new ids next to them.
-- Sealed datasets C, D, E and F are never used for tuning.
-- No Databricks run, deploy, new dataset or `main` change without your separate approval.
-- The answer key stays separate from everything the detection reads.
+| Restriction | How |
+|---|---|
+| Keep everything on `production-hardening`; do not modify `main` | Branch checked before every commit; nothing is pushed anywhere else |
+| No Databricks; deploy nothing | None used; the roadmap puts any Databricks work in stage 6D, which needs your separate approval |
+| Do not modify frozen historical evaluation records | D-134 and D-138 and the plan's recorded score tables are not edited; new results go in new files |
+| Do not inspect sealed labels or results until the rules are frozen | Dataset spec 9; a freeze manifest and a scoring program that refuses otherwise |
+| Do not inspect or reuse C, D, E, F for tuning | Closed; the diagnosis tool refuses them |
+| Do not generate datasets or implement before approval | Nothing is generated or implemented; this document, the specification, the dictionary and the roadmap are the only outputs |
+| Keep all changes version-controlled | Every document and later change is committed to the branch; Gold changes are additive and numbered builds are never overwritten |
+| Do not begin Stage 6D without approval | The roadmap ends before 6D |
+| Frozen rules unchanged | D3 and the nine D4 rules are not edited; new detectors have new ids and run beside them |
+
+---
+
+## 12. Decisions needed from you
+
+1. **Approve** this design, the dataset specification, the Gold data dictionary and the roadmap, or say what to change.
+2. **Additive data-model changes** for identifiers, aliases and the list program on list entries, a registration identifier on companies, and (optional) a commodity price history (dataset spec 7.4).
+3. **Period of the new datasets:** 6 months (as now) or 12 months (recommended).
+4. **Who writes the held-out templates:** the same author, or a separate agent working from the specification alone (recommended; needs your approval to start an agent).
+5. **Case aggregation boundary:** keep "case candidates" in 6C (recommended), or leave aggregation to Phase 7.
+6. **Sanctions blocking policy:** confirm that a fuzzy match never blocks, and that the existing name-based block (D-136) is replaced by the policy in 7.4 as a new version.
+7. **Age bands:** confirm the default of not using any in the first version.
+8. **When to generate the sealed datasets:** after the freeze (recommended) or earlier and left closed.
+9. **Seeds and folder names** (dataset spec 3.2).
+10. **Counts:** 20 laundering and 40 look-alike scenarios per typology per dataset, or fewer after the dry-run.
+
+---
+
+## 13. What changed from the first draft, and corrections
+
+| Change | Detail |
+|---|---|
+| New requirements added | Temporal graph, cross-customer detection, sequence analysis, baselines, de-duplication and case aggregation, evidence completeness and data quality, incremental processing, late data and backfills, the finding contract |
+| Evidence requirement per typology | The first draft asked for two independent families for every finding. Now each typology has its own rule (section 6), and a confirmed authoritative sanctions match has a separate escalation policy |
+| **Correction: blocking** | The existing fast path blocks on a confirmed name match (D-136). That is not allowed under your rule. The design replaces it (7.4); the existing behaviour is a frozen record and was only ever run on this computer |
+| **Correction: row count** | The first draft said the daily view would be "about 30 times more rows" (a figure for a row per customer per day). The existing window tables are sparse, with rows only on active days (about 150,000 to 190,000 per build), so the new daily tables are expected to be of the same order. **Not measured yet** |
+| Gold features checked against what exists | Several features in the first draft already exist (counterparty fan-in, one-day deviation, daily edges, one-level ownership). The dictionary marks what exists and adds only what is missing |
+| Honest note | The refinement round D-137 used all stories of A and B, including the half marked "held back" (section 3, cause 7) |
+| Restricted data | Income bands and the PEP marker approved for synthetic data as context only; date of birth never read; age bands off by default |
+| First-draft sections 4 to 7 | Folded into sections 4, 6 and 7 here |

@@ -1865,6 +1865,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off we accept: wider coverage (twelve patterns) at the cost of a much larger HIGH queue (138 and 160 false alarms on C and D; D2 on the same datasets had 49 and 65, with three patterns).
 - Who decided: the owner asked; Claude ran it.
 
+## D-139 - Stage 6C design, dataset specification, Gold dictionary and roadmap (proposed)
+- Date: 2026-12-06
+- Status: Proposed. The owner approved the direction with additional requirements and asked for the final design package; implementation and data generation wait for the owner's approval of it.
+- What was decided so far (by the owner): add temporal graph intelligence, cross-customer detection, multi-account sequence analysis, historical baselines, de-duplication and case aggregation, evidence-completeness and data-quality scoring, incremental daily processing with state, late-arrival handling and backfills; every finding names its customers, accounts, transactions, relationships, timestamps and reasons; four new datasets (two development, two sealed, 6,000 customers each) with hidden templates; an improved generator; additive Gold; income bands as context, PEP never alone, no raw date of birth; equal typology weights of 1.0 with three separate numbers; typology-specific evidence requirements; a separate escalation policy for an authoritative sanctions match and no blocking on a fuzzy name match; evaluation of all twelve typologies separately without promised targets.
+- What the package proposes (not yet approved): docs/platform/PHASE6C_DESIGN.md, PHASE6C_DATASET_SPEC.md, PHASE6C_GOLD_DATA_DICTIONARY.md, PHASE6C_ROADMAP.md.
+- Options considered: judging every typology with the same two-family rule (the first draft) - replaced by a requirement per typology; keeping the name-based block of D-136 - rejected because a fuzzy match must never authorise blocking; leaving case aggregation to Phase 7 - offered as an alternative (a decision for the owner); rebuilding all of Gold daily - rejected for bounded look-back processing of affected subjects, with a full rebuild for checking.
+- Corrections recorded: the first draft's "about 30 times more rows" estimate was wrong (the existing window tables are sparse); the D-136 name-based block conflicts with the new rule and is to be replaced by a new version, the old behaviour staying as history; the refinement round D-137 used all stories of A and B including the held-back half.
+- Trade-off we accept: more tables, state and code, and a longer path before the next sealed result, in exchange for findings that name their proof, for patterns that span accounts and months, and for a fairer test.
+- Who decided: the owner (direction and requirements); Claude (the design, for approval).
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals

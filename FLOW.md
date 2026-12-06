@@ -535,6 +535,8 @@ scoring (separate):       evaluation/program.py  <- the only reader of the answe
 
 **Result of stage 6B:** the nine patterns on the sealed datasets C and D: hawala and trade-based are usable leads (precision 0.2 to 0.3), shell, real estate, luxury and sanctions flag many ordinary customers, funnel and crypto miss most stories; the combined HIGH queue of all twelve patterns has precision 0.13 to 0.15 and recall 0.43 to 0.46 (D-138). No pattern is called validated.
 
+**Stage 6C (2026-12-06, D-139): design only.** The owner approved the direction with additions; the design package (PHASE6C_DESIGN.md, PHASE6C_DATASET_SPEC.md, PHASE6C_GOLD_DATA_DICTIONARY.md, PHASE6C_ROADMAP.md) proposes a temporal relationship graph, cross-customer and multi-account sequence detection, historical baselines, findings that name their customers, accounts, transactions, relationships, timestamps and reasons, case candidates, evidence-completeness and data-quality scores, incremental daily processing with late-data handling, and three separate scores. Nothing is built; no dataset is generated.
+
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 
 **Not built:** the other patterns and name screening (6B), anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). No real payment system is connected.

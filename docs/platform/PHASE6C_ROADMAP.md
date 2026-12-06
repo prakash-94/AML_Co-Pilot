@@ -1,0 +1,186 @@
+# Stage 6C implementation roadmap
+
+Date: 2026-12-06. Status: **a plan only. Nothing here has started.** It waits for your approval. It belongs to [PHASE6C_DESIGN.md](PHASE6C_DESIGN.md); the data it needs is in [PHASE6C_DATASET_SPEC.md](PHASE6C_DATASET_SPEC.md) and [PHASE6C_GOLD_DATA_DICTIONARY.md](PHASE6C_GOLD_DATA_DICTIONARY.md).
+
+## 0. In plain words
+
+The work is split into small steps. After each important step I stop, show you what exists and what it measured, and wait. Nothing is generated and nothing is built until you approve the design. No step uses Databricks, deploys anything, touches `main`, or changes a frozen rule or a recorded result.
+
+Sizes are relative effort (S small, M medium, L large), not calendar promises. Compute times are from earlier runs of similar work on this computer and are marked "Not measured yet" for the new work.
+
+## 1. Rules for every step
+
+| Rule | Detail |
+|---|---|
+| Branch | `production-hardening` only; checked before every commit; `main` never |
+| Tests | Every step comes with tests; the full suite runs on a clean copy before any push; the count only goes up (baseline today: 1,631); I report the total and how many are new |
+| Documents | `DECISIONS.md` and `FLOW.md` updated in the same step; a Challenge entry for any problem that took real effort |
+| Frozen | D3 and the nine D4 rules, and every recorded evaluation result (D-134, D-138), are not edited. A test that re-runs the frozen rules on development datasets A and B and requires identical findings runs at every Gold or framework change |
+| Additive Gold | Existing tables, columns and rows unchanged; a hash test proves it at every Gold step |
+| Labels | Only `detection/evaluation/` reads the answer key. Development labels are read only through the diagnosis program, which refuses sealed seeds. Sealed labels are not read until the freeze |
+| Databricks | None. A Databricks step is 6D and needs your separate approval |
+| Reports | Every stage ends with a short report in `docs/platform/` with measured numbers or "Not measured yet" |
+
+## 2. The sequence
+
+```
+6C-0 approval ─► 6C-1 foundations ─► 6C-2 generator v2 ─► 6C-3 development data ─► 6C-4 Gold F2 (groups)
+                                                                                        │
+        6C-10 review ◄─ 6C-9 sealed run ◄─ 6C-8 freeze ◄─ 6C-7 scores and cases ◄─ 6C-6 typologies ◄─ 6C-5 framework
+```
+
+| Step | Size | Needs from you before it starts |
+|---|---|---|
+| 6C-0 Approval | - | Your answers to the decisions at the end of this document |
+| 6C-1 Foundations | M | The step-0 approval |
+| 6C-2 Generator v2 | L | Approval of the data-model changes and of who writes the held-out templates |
+| 6C-3 Development data | M (compute) | The dry-run report approved |
+| 6C-4 Gold F2 | L | The foundations stop passed |
+| 6C-5 Detection framework | L | The first Gold group passed |
+| 6C-6 Typologies | L | The framework baseline passed |
+| 6C-7 Scores and cases | M | Typology development reports reviewed |
+| 6C-8 Freeze | S | Your approval to freeze |
+| 6C-9 Sealed run | M (compute) | The freeze committed and pushed |
+| 6C-10 Review | S | Stage report; Stage 6D is separate |
+
+## 3. The steps in detail
+
+### 6C-0 Approval of the design (you)
+**Output:** your answers to the ten decisions in design section 12 and the seven in dataset spec section 12 (they overlap; one reply covers both). **Stop.**
+
+### 6C-1 Foundations (no data is generated)
+| Work | Done when |
+|---|---|
+| Version scaffolding: feature-set version F2, a registry of new tables, the "latest good build" view | Tests show old readers unchanged |
+| The finding contract: new tables and columns of dictionary section J, with migration | A finding without subjects, evidence, reasons or timestamps is refused (test) |
+| Processing state, late-arrival log, backfill record, data-quality table (dictionary K), migration | Migration, rollback and idempotence tests pass |
+| An extended practice world (a few dozen hand-made rows): late arrivals, a reversal, two ownership chains and a circle, a crypto chain with a mixer, an invoice with a partial shipment and a payment by a third party, a ring of accounts sharing a device and a destination | Used by every later test; hand-worked expected values written down |
+| Check of the always-zero invoice features (`invoices_overpaid_90d`, priced below range): defect or absent data? | Finding written up; if a defect, a fix as a new F2 column, never an edit of F1 |
+| Test that existing tables are unchanged by the new provisioning (hash of rows) | Passes |
+
+**Gate G1 (short report):** tests pass; old results reproduce; answer on the zero features. **Stop for your review.**
+
+### 6C-2 Generator v2 (after approval of the specification)
+| Work | Done when |
+|---|---|
+| Additive data-model changes (list identifiers, aliases, program; company registration identifier; optional commodity price history), design file regenerated, Bronze and Silver contracts extended | The data checker and all existing tests pass; the pilot fingerprint changes only with a recorded decision |
+| Development templates 1 to 4 for each of the 12 typologies and look-alike families 1 to 5 | Each template has a small test world with hand-checked output |
+| Realism items of dataset spec 6 (rings, funnels, chains, wallet chains, ownership, invoices and shipments, sanctions links) | Referential-integrity checks pass |
+| Late posting, late feeds, backfill release (spec 7.3) | The measured delay mixture matches within the stated margin; a part never rewrites an earlier part |
+| Removal of known clues (spec 7.2) | The payment-count, customer-type and start-day tests pass |
+| Held-out templates 5 and 6 and look-alike families 6 and 7: written separately (by the agent you choose) and **not generated** | Reviewed for specification compliance only; not run on development |
+| Dry-run: a small recipe, capacity report (customers and payments per scenario, total payments against budget) | **Gate G2: the capacity report is shown to you; counts may be reduced** |
+
+**Stop at G2.**
+
+### 6C-3 Development data
+| Work | Compute (Not measured yet) |
+|---|---|
+| Generate DEV1 then DEV2 (6,000 customers each), run the existing checker and the acceptance checks of spec 10 | About 35 minutes each for the existing recipe; more for the longer period |
+| Bronze, Silver and Gold F1 rehearsal on this computer | About 25 to 45 minutes each |
+| Record counts per typology, template and look-alike family | |
+
+**Gate G3:** counts match the specification; all checks pass. The development answer keys are used only through the diagnosis program. **Stop.** (Sealed datasets are not generated here unless you chose "earlier and left closed".)
+
+### 6C-4 Gold F2 (additive), in three groups
+Each group is built with its hand-worked tests, the second-calculator reconciliation, the "no look-ahead" test, the migration and rollback tests and a measurement of rows and seconds on DEV1 (and a half-size run for scaling).
+
+| Group | Tables (dictionary) | Notes |
+|---|---|---|
+| 4a | A temporal signals, B baselines, C flow links and paths | Foundation for most signals |
+| 4b | D graph (edges, nodes, clusters, motifs), E ownership | Search limits and hub marking tested |
+| 4c | F invoice reconciliation, G crypto flows, H context bands, I screening columns, K data quality | Context bands only through the approved read path |
+
+**Gates G4a, G4b, G4c:** each ends with a short measured report (rows, seconds, tests) and an unchanged-existing-tables proof. **Stop after each.**
+
+### 6C-5 Detection framework
+| Work | Done when |
+|---|---|
+| Signals, bundles, families, evidence slots | Unit tests; bundle and family caps proven |
+| Finding writer using the full contract; evidence links for invoices, crypto events, sessions, list entries | Contract tests; cited records recorded by the detection day |
+| Evidence completeness and data-quality scores | Hand-worked cases |
+| De-duplication and case candidates | Known split stories merge; unrelated stories stay apart (tests) |
+| Entity resolution and the sanctions escalation policy; the fast-path block rule changed to authoritative matches only (new version) | A fuzzy match never produces a block (test) |
+| Incremental runner: DAILY, LATE, BACKFILL, FULL, with state | Day-by-day equals full build; repeated run adds nothing; late data supersedes; backfill promotes only after reconciliation (tests) |
+| **Baseline reproduction:** the frozen D3 and D4 rules run through the new framework | Identical findings to the recorded runs on A and B |
+
+**Gate G5:** reproduction passes; framework tests pass. **Stop.**
+
+### 6C-6 Typologies (priority order, development data only)
+For each group: design the signals from the design document, build, diagnose on DEV1 with the diagnosis program, check on DEV2, write a development report with the measures of design section 8.3 on development data (these are development results, not tests).
+
+| Sub-step | Typologies | Why first |
+|---|---|---|
+| 6a | Money mule (with cohorts), sanctions (entity resolution, ownership, counterparties) | Your first two priorities |
+| 6b | Shell company (ownership clusters), funnel (networks over rolling windows) | Graph work builds on 6a |
+| 6c | Crypto flows, trade invoices, structuring over rolling windows | Need Gold groups 4a to 4c |
+| 6d | Layering (paths), cash-intensive (baselines), real estate, luxury, hawala | Reuse earlier parts |
+
+**Gates G6a to G6d:** a short development report each. Every limit and strength used is written down with its reason; nothing is tuned on a sealed set. **Stop after each.**
+
+### 6C-7 Scores, cases, fairness, performance
+| Work | Done when |
+|---|---|
+| Customer risk and investigation priority (equal typology weights of 1.0), documented formulas | Components stored with every value |
+| Calibration of confidence on development data (bins with uncertainty) | Reported; not used on sealed data |
+| Fairness checks on development data; the PEP-alone and income-alone tests | Tests pass; report written |
+| Performance measurements (design 8.5) and budgets | Recorded; tests enforce them |
+| The ablation list (design 8.4), fixed in advance | Written into the freeze manifest |
+
+**Gate G7:** report. **Stop.**
+
+### 6C-8 Freeze
+| Work | Done when |
+|---|---|
+| Freeze manifest: rules, features, signals, caps, scores, configuration, code version, the ablation list, the seeds and checksums of the sealed answer keys if already generated | Committed and pushed |
+| Full test suite on a clean copy; secret scan | Passes |
+
+**Gate G8: your approval to open the sealed data.** **Stop.**
+
+### 6C-9 Sealed run
+| Work | Done when |
+|---|---|
+| Generate SEAL1 and SEAL2 (or open them if generated), run the data checker, process Bronze to Gold F2 | Checks pass; counts as specified |
+| Run detection once on each sealed dataset, with the frozen version | Findings written |
+| Score once each, with all measures of design 8.3 and the ablations of the manifest | Report written |
+
+**Gate G9:** the report. **Stop.** No change is made to any rule after seeing a sealed score; a later change needs new sealed data.
+
+### 6C-10 Review
+Independent review of the stage, a report, an update of the status documents, and a proposal for Stage 6D (Databricks and deployment), which needs your **separate approval**. Nothing in 6D starts before that.
+
+## 4. What can go wrong, and what happens
+
+| Risk | What happens |
+|---|---|
+| The generator cannot fit 20 and 40 scenarios per typology in 6,000 customers or the payment budget | The dry-run shows it; counts are reduced with your approval and the confidence ranges recalculated |
+| A new Gold table is too slow or too large | Measured at its gate; a cap or a coarser definition is proposed; no silent truncation |
+| The hidden templates turn out to be easy or impossible | Reported as measured; no change after seeing them |
+| Graph clusters join unrelated customers | Hub rules, caps and a split are tested; a merge-error rate is measured against the answer key |
+| Incremental result differs from the full build | The step does not pass; the difference is investigated before anything else |
+| A defect is found in an existing feature (for example the always-zero invoice features) | A Challenge entry is written; the fix is a new F2 column; F1 is not edited |
+| Late data is handled wrongly | The late-arrival tests fail; the step does not pass |
+| Results get worse than the current ones | They are reported plainly with the cause; nothing is hidden or tuned on sealed data |
+
+## 5. Version control and records
+
+| Item | Plan |
+|---|---|
+| Commits | One or more commits per step on `production-hardening`, each with its tests and documents; pushed after the full suite passes |
+| Decisions | New entries from D-139 on: the design, each data-model change, the finding contract, the sanctions blocking policy, the freeze |
+| Records never edited | D-134, D-138 and the recorded score tables; new results in new files |
+| Data | `local_data/` stays out of git; the sealed answer-key checksums (not content) are committed in the manifest |
+| Status documents | `IMPLEMENTATION_STATUS.md`, `FLOW.md`, `DECISION_LOG.md` and the memory note updated at every gate |
+
+## 6. Decisions needed now (summary; details in the other documents)
+
+1. Approve the design, specification, dictionary and roadmap.
+2. Additive data-model changes (list identifiers, aliases, program; company registration identifier; optional commodity price history).
+3. Period of the new datasets: 6 or 12 months.
+4. Who writes the held-out templates (same author, or a separate agent from the specification alone).
+5. Case candidates inside 6C or left to Phase 7.
+6. Sanctions blocking policy: fuzzy never blocks; authoritative match or reviewer decision only; the existing name-based block replaced as a new version.
+7. Age bands: none in the first version.
+8. Sealed data: generated after the freeze, or earlier and left closed.
+9. Seeds and folders, and the counts of scenarios.
+10. Whether you want a stop after every gate (as written) or only after groups of gates.
