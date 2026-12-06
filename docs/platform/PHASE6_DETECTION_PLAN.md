@@ -165,5 +165,23 @@ The owner asked to cut the false alarms, score the rules better, and check on ne
 
 **Label-free result on the first dataset** (no answer key used): customers with any finding 957 (16.0%) to 139 (2.3%); at HIGH 219 (3.6%) to 65 (1.1%); payments held by the fast path 1,015 to 232; the fast path still equals Gold on 2,243,126 compared facts.
 
-**Scores of D2 against the answer key:** Not measured yet.
+**Scores of D2 against the answer key** (saved code `99aa5e9`, detector `D2-e1c0b818760a`; each dataset scored once; 3 laundering stories per pattern, 9 in all; customers right / false alarms / missed):
+| Run | Stories found | Customers | Precision | Recall | F1 | False-positive rate |
+|---|---|---|---|---|---|---|
+| First dataset, D1 (before), any finding | 9 of 9 | 19 / 989 / 2 | 0.019 | 0.905 | 0.037 | 0.165 |
+| First dataset, D2, any finding | 7 of 9 | 8 / 141 / 13 | 0.054 | 0.381 | 0.094 | 0.024 |
+| First dataset, D2, findings at HIGH | 7 of 9 | 8 / 61 / 13 | 0.116 | 0.381 | 0.178 | 0.010 |
+| First dataset, D2, combined customer score HIGH | 7 of 9 | 8 / 57 / 13 | 0.123 | 0.381 | 0.186 | 0.009 |
+| New dataset B, D2, any finding | 8 of 9 | 9 / 144 / 12 | 0.059 | 0.429 | 0.103 | 0.024 |
+| New dataset B, D2, findings at HIGH | 5 of 9 | 6 / 73 / 15 | 0.076 | 0.286 | 0.120 | 0.012 |
+| New dataset B, D2, combined customer score HIGH | 5 of 9 | 6 / 69 / 15 | 0.080 | 0.286 | 0.125 | 0.011 |
+
+Fast path, laundering payments held before they went / other payments held: first dataset 8 of 72 (11%) and 224 of 118,387 (0.19%), before 25 of 72 and 990; dataset B 6 of 67 (9%) and 182 of 118,315 (0.15%). On both, the fast path equals Gold on every compared fact (2,243,126 and 2,221,691).
+
+**What this shows, plainly:**
+- False alarms fell by about 85% to 94% (989 to 141 or fewer on the first dataset) and precision rose 3 to 6 times (0.019 to 0.054 for any finding, 0.116 for HIGH). It is still low: about 1 in 9 to 1 in 12 customers in the HIGH queue is a planted laundering customer.
+- Recall fell by more than half (0.905 to 0.381): the money mule rule now finds 1 of 3 planted stories on the first dataset and 3 of 3 on dataset B, and layering finds all 3 on the first dataset but only 3 customers of 9. With 3 stories per pattern one story moves a pattern by a third, so single numbers are noisy.
+- Dataset B, which was not used to choose the changes, behaves like the first dataset (precision 0.059 against 0.054, recall 0.429 against 0.381). That is some evidence that the changes were not fitted to the first dataset. It is not proof.
+- No change was made after seeing these numbers. Datasets C and D are still sealed.
+- Not measured yet: the 9 other patterns (6B); scores on C and D.
 
