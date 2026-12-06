@@ -100,7 +100,7 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | P6-B | Approve the Phase 6 plan (docs/platform/PHASE6_DETECTION_PLAN.md)? | **Decided 2026-12-06:** "Approve the Phase 6 plan with both recommendations, start 6A" |
 | P6-C | Real-time requirement (stop within milliseconds, work with real data): what may be blocked automatically, and is the fast path built in Phase 6? | **Decided 2026-12-06:** both recommendations (D-124, D-125) |
 | P6-D | Stage 6A reviewed: keep the rules as scored, or loosen or tighten them before stage 6B? | **Waiting for the owner.** Recommendation: do not tune on 3 stories; see the plan, "What this means" |
-| P6-E | After detector D2 (precision up 3 to 6 times, recall down by more than half): score the sealed datasets C and D now, or change the rules again first? | **Waiting for the owner.** Changing rules after seeing these scores would use up the sealed sets |
+| P6-E | After detector D2 (precision up 3 to 6 times, recall down by more than half): score the sealed datasets C and D now, or change the rules again first? | **Decided 2026-12-06:** "Score C and D once now, then start 6B". Scored once each; the sealed sets are now used up for D2 (D-132) |
 | P5-N | Accept Phase 5 as complete, and save the explanation and the review? | **Decided 2026-12-05:** "Accept Phase 5, commit and push." Push to `production-hardening` only. Phase 6 needs its own approval and a plan first |
 | P2-R | Accept the fixed normal data? | **Done 2026-11-27:** accepted |
 | P2-S | Devices target | **Decided:** keep about 1.3 per customer (D-081) |

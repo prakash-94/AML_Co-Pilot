@@ -1778,6 +1778,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Not done: scoring from relations between flagged accounts (a flagged account's payees also flagged) needs the graph work of stage 6C.
 - Who decided: Claude, within D-130.
 
+## D-132 - The sealed datasets C and D were scored once with the frozen rules (detector D2)
+- Date: 2026-12-06
+- Status: Accepted (the owner: "Score C and D once now, then start 6B")
+- Decision: Score the two sealed datasets once each, on the committed and pushed code (`b834063`, detector `D2-e1c0b818760a`), with no change to any rule before or after.
+- Options considered: change the rules again first to win back recall - rejected: it would use up C and D, and the next test would no longer be unseen; never score them - rejected: a held-back test that is never run proves nothing.
+- Result (customers right / false alarms / missed; full table in docs/platform/PHASE6_DETECTION_PLAN.md): C, any finding 11 / 118 / 11 (precision 0.085, recall 0.500); C, combined score HIGH 9 / 49 / 13 (0.155, 0.409); D, any finding 15 / 139 / 9 (0.097, 0.625); D, combined score HIGH 13 / 65 / 11 (0.167, 0.542). Fast path held 7 of 73 and 10 of 81 laundering payments, and 146 and 219 other payments of about 118,000. It still equals Gold on every compared fact.
+- What it means: the same range as the first dataset and B, a little better; no sign of fitting to the first dataset. Precision is still low (about 1 in 6 in the HIGH queue). 9 stories per dataset make these numbers noisy.
+- Trade-off we accept: the sealed sets are spent for D2. Any new rule version needs new sealed datasets, and making them needs the owner's approval for the size.
+- Who decided: the owner approved scoring; Claude ran it.
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals

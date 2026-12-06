@@ -183,5 +183,23 @@ Fast path, laundering payments held before they went / other payments held: firs
 - Recall fell by more than half (0.905 to 0.381): the money mule rule now finds 1 of 3 planted stories on the first dataset and 3 of 3 on dataset B, and layering finds all 3 on the first dataset but only 3 customers of 9. With 3 stories per pattern one story moves a pattern by a third, so single numbers are noisy.
 - Dataset B, which was not used to choose the changes, behaves like the first dataset (precision 0.059 against 0.054, recall 0.429 against 0.381). That is some evidence that the changes were not fitted to the first dataset. It is not proof.
 - No change was made after seeing these numbers. Datasets C and D are still sealed.
-- Not measured yet: the 9 other patterns (6B); scores on C and D.
+- Not measured yet: the 9 other patterns (6B).
+
+**Sealed datasets C and D, scored once each (2026-12-06, owner: "Score C and D once now, then start 6B")**, saved code `b834063` (rules unchanged since `99aa5e9`), detector `D2-e1c0b818760a`. Nothing was changed before or after seeing these numbers. Customers right / false alarms / missed:
+| Run | Stories found | Customers | Precision | Recall | F1 | False-positive rate |
+|---|---|---|---|---|---|---|
+| Dataset C, any finding | 8 of 9 | 11 / 118 / 11 | 0.085 | 0.500 | 0.146 | 0.020 |
+| Dataset C, findings at HIGH | 7 of 9 | 10 / 50 / 12 | 0.167 | 0.455 | 0.244 | 0.008 |
+| Dataset C, combined customer score HIGH | - | 9 / 49 / 13 | 0.155 | 0.409 | 0.225 | 0.008 |
+| Dataset D, any finding | 9 of 9 | 15 / 139 / 9 | 0.097 | 0.625 | 0.169 | 0.023 |
+| Dataset D, findings at HIGH | 8 of 9 | 14 / 68 / 10 | 0.171 | 0.583 | 0.264 | 0.011 |
+| Dataset D, combined customer score HIGH | - | 13 / 65 / 11 | 0.167 | 0.542 | 0.255 | 0.011 |
+
+Fast path, laundering payments held before they went / other payments held: dataset C 7 of 73 (9.6%) and 146 of 118,358 (0.12%); dataset D 10 of 81 (12.3%) and 219 of 118,369 (0.18%). The fast path equals Gold on every compared fact (2,220,208 and 2,229,592).
+
+**What the sealed scores show, plainly:**
+- On data the rules never saw, the results are in the same range as on the first dataset and B, a little better (precision for any finding 0.085 and 0.097 against 0.054 and 0.059; recall 0.50 and 0.63 against 0.38 and 0.43). With 9 stories and 22 to 24 laundering customers per dataset, differences this small are within noise. There is no sign that the rules were fitted to the first dataset or to B.
+- Precision is still low: in the HIGH queue about 1 customer in 6 is a planted laundering customer (0.155 to 0.171), against 1 in 53 before D2. A bank could not rely on this alone; the relations between flagged accounts (stage 6C) and the other nine patterns (6B) are the main things still missing.
+- Layering is the weakest pattern: 2 of 3 stories on C, and 3 of 9 laundering customers on D. Structuring finds its stories but with many false alarms among the look-alikes.
+- C and D are now used up for D2: scoring them again after a change would not be an unseen test. New sealed datasets are needed for the next rule version.
 
