@@ -239,6 +239,27 @@ flowchart LR
 
 The machine blocks only a confirmed watch-list match, holds high risk for a person, and files nothing (D-124). Solid arrows: built and run on this computer, for structuring, layering and money mules. Dashed arrows: checks run after the fact, or not built (6B). Nothing here runs in Databricks.
 
+### 2g. Detection (Phase 6): stages 6A and 6B built on this computer; stage 6C step 1 built, waiting for the owner's review (gate G1)
+
+6B added nine more patterns and name screening (12 patterns in all, rule version D5). Stage 6C is split into ten steps (6C-1 to 6C-10), each ending at a gate the owner must approve. Only step 6C-1 is built and pushed (1,688 tests passed). Nothing here runs in Databricks; the sections below are designed but not started.
+
+```mermaid
+flowchart LR
+    G[("Gold (section 2e)")] --> FOUND["6C-1 built: foundations"]
+    FOUND --> SBP["blocking rule SBP-1: only an official ID match blocks; a name never does (D-143)"]
+    FOUND --> MIG["versioned database changes with undo; old tables proved unchanged (D-141)"]
+    FOUND --> CON["finding contract: who, which records, why, when; refused if incomplete (D-142)"]
+    FOUND --> STATE["daily processing state: late arrivals, backfill"]
+    FOUND --> VAULT["sealed seed vault outside the project; only fingerprints published (D-140)"]
+    FOUND --> G1{{"gate G1: owner reviews PHASE6C_G1_REPORT.md"}}
+    G1 -.->|"approval needed"| S2["6C-2: generator v2, independent agent workspace, capacity test"]
+    S2 -.-> G2{{"gate G2: before any dataset is made"}}
+    G2 -.-> DATA["6C-3 to 6C-10: datasets A and B (build), C and D (sealed); new rules; sealed run"]
+    DATA -.->|"separate approval"| D6["6D: Databricks"]
+```
+
+Solid arrows: built. Dashed arrows: not started, each needs the owner's approval. No dataset has been generated for 6C. The case candidates planned for 6C carry no human decision; people decide in Phase 7.
+
 ## 3. Existing versus proposed
 | Component | Existing | Proposed | Change |
 |---|---|---|---|
