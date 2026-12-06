@@ -87,7 +87,7 @@ def lock_dataset(place, cfg: GeneratorConfig, commit: str | None = None, sealed_
     layout = Layout.of(place)
     if writer.read_lock(layout) is not None:
         raise writer.OutputError(f"{layout.private} is already locked. A lock is never replaced.")
-    commit = commit or writer.code_version()
+    commit = writer.code_version() if commit is None else commit  # an empty commit given on purpose is refused below, not replaced
     if not _clean_commit(commit):
         raise writer.OutputError(f"a dataset can be locked only from a clean, known commit (the code is at {commit!r}). Commit first.")
     identity = writer.read_identity(layout)
