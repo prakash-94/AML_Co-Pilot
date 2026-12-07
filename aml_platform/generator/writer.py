@@ -28,9 +28,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from aml_platform import model
-from aml_platform.generator.batches import LANDING, build_batch
+from aml_platform.generator.batches import LANDING, LATE, build_batch
 from aml_platform.generator.config import ConfigError, GeneratorConfig, version_for
 from aml_platform.generator.storage import (
+    LATE_FILE,
     Layout,
     ParquetSink,
     parquet_bytes,
@@ -493,10 +494,13 @@ def write_unit(
     built = time.perf_counter()
     first, files, saving, measuring = batches[0], {}, 0.0, 0.0
     for (area, name), rows in sorted(tables.items()):
-        folder = f"{area}/{name}/batch={first:04d}"
+        feed = name.removesuffix(LATE)
+        folder = f"{area}/{feed}/batch={first:04d}"
         written = 0
         clock = time.perf_counter()
-        saved = sink.write(layout, folder, rows, columns_for(area, name, cfg.data_model))
+        # late arrivals go beside the ordinary file, never into it; only the c6 profile has any (D-152)
+        named = {} if feed == name else {"file": LATE_FILE}
+        saved = sink.write(layout, folder, rows, columns_for(area, feed, cfg.data_model), **named)
         saving += time.perf_counter() - clock
         clock = time.perf_counter()
         for relative in saved:

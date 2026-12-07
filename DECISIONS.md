@@ -1919,7 +1919,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-144 - Generator and data-model versioning for stage 6C: profiles, a tag, a lock
 - Date: 2026-12-06
-- Status: Accepted as a design by the owner; step 0A done (the tag exists); step 1 done (the DM2 design and the pinned DM1 view); step 2 done (the `c6` profile, generator version 0.2.0, the manifest and the lock); step 3 done (Bronze and Silver under DM2, D-148); step 4 done (vocabulary, interpreter, development templates, signatures, capacity, D-149); step 5 done (the templates in the c6 data, D-150).
+- Status: Accepted as a design by the owner; step 0A done (the tag exists); step 1 done (the DM2 design and the pinned DM1 view); step 2 done (the `c6` profile, generator version 0.2.0, the manifest and the lock); step 3 done (Bronze and Silver under DM2, D-148); step 4 done (vocabulary, interpreter, development templates, signatures, capacity, D-149); step 5 done and accepted (the templates in the c6 data, D-150, D-151); step 6 done (late arrival, D-152).
 - Decision: The existing generator gets versioned profiles instead of a second copy of the package. The original (generator `0.1.0`, data model `DM1`, default profile) is preserved; Stage 6C adds generator `0.2.0`, data model `DM2` and profile `c6`, with development datasets `c6_a` and `c6_b` and sealed datasets `6C-C` and `6C-D`. The exact baseline is the Git tag `gen-v0.1.0-pilot` (annotated, at commit `5b1440e598b69e7113469b222c23480590f4db46`), whose message records the fingerprints, the DM1 hashes, the environment and the measured test result. Both original dataset fingerprints stay as permanent tests. DM1 output must stay fingerprint-identical and its table column lists unchanged; the default profile keeps writing `0.1.0` into the answer key (C-071). Each dataset gets a manifest (generator version, Git commit, data-model version, profile, seed, configuration hash, dependency versions, a checksum per output file) and a lock that refuses a changed code identity, a changed configuration, a missing file or a changed checksum. Only a clean commit can be locked; a sealed dataset's manifest holds the commitment id, never the seed.
 - Options considered: copying the whole generator into a `generator_v2` package (rejected: duplicates about 4,900 lines of generator and scenario code and the data model would still need a DM1 and a DM2 view; kept as the fallback); raising the global version number (rejected: C-071); resuming old folders with new code (rejected: the generator already refuses it).
 - Trade-off we accept: one code base carries two behaviours, so the pinned fingerprints and the DM1 view hash must be tested at every step.
@@ -2006,6 +2006,17 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Tests: full suite on a clean copy of commit `e5ef4b2`: 2,031 passed, 0 failed, 0 skipped, 1 third-party warning, 26 min 4 s; 19 new, none removed. The first run, on `4583b47`, failed one guard test (C-079).
 - Who decided: the owner (A, B, C and the related-customers option); Claude (chains rather than direct ties, the retries).
 
+## D-152 - Late-arriving transactions: posting delays, slow feeds, a cut-off release and a feed catch-up (stage 6C-2 step 6)
+- Date: 2026-12-07
+- Status: Approved by the owner (step 6 and the cut-off design); built and tested on this computer; waiting for approval before step 7. Nothing ran in Databricks; no sealed content was read; no agent was started.
+- Conflict found before building: specification 7.3 says a late payment "appears in a later part (release)", but a part is a group of customers over the whole period (D-074), so most late payments have no later release to move to. Options put to the owner: a cut-off release (chosen), monthly releases by recorded date (a much larger change to writer, loader, locks and checker), or recorded dates only (no backfill release).
+- Decision (c6 only): `posted_ts` follows 85 / 12 / 3% (same day, 1-3, 4-15 days; D-146, within 3 points), weekend and holiday events delayed twice as often, late records on business days; about 2% of outside parties sit behind two slow feeds (always 2-5 days late), whose share is taken out of the ordinary draws; the cut-off is the period's last day; what is not recorded by then goes to `late-0000.parquet` beside the ordinary file, with the crypto records that point at it; a late-connected feed (about 2% of parties) sends its last 60 days of incoming payments at once the day after the cut-off, holding back only payments nothing else points to. `release.publish(..., late=True)` publishes `late-part=NNNN.json` after the part lists; the lists of parts are never changed.
+- Draws come from their own random stream per payment or party, so every amount, story and date of event is as in step 5 (checked file by file on both development datasets).
+- Evidence: both complete development datasets pass 467 of 467 rules and 36 of 36 hint tests; mixtures 84.84/12.06/3.10 and 85.16/11.87/2.98%; scenario payments are delayed as often as others; docs/platform/PHASE6C_STEP6_REPORT.md.
+- Options considered for the cap on posting at the period end: keep capping at the last day (rejected: it would pile records on one day and nothing would ever arrive later).
+- Limits: time-of-day and day-of-week rhythm (spec 7.3) and the start-day items of spec 7.2 are not built; late processing in detection is later work.
+- Who decided: the owner (step 6 and the design); Claude (the details and constants).
+
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
 - Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
@@ -2076,6 +2087,20 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: the checker was changed to pick the c6 invoice rule by data model, and only the c6 test files were rerun before committing.
 - Fix: the guard's list includes the checker, and it now asserts that Bronze, Silver, Gold, detection and cloud code never name DM2.
 - Lesson: after a change to shared code, run the guard tests too, not only the tests of the feature.
+
+### C-080 - Moving one random draw changed every dataset, the first generator's included
+- Date: 2026-12-07
+- Symptom: the step 6 datasets had a few more or fewer rows than step 5's, though only recording dates were meant to change; the pinned half-size fingerprint no longer matched.
+- Cause: the draw of the posting hour was moved below the row's other random values, which changes the order of draws for every profile. Found before any commit.
+- Fix: the draw is back in its old place, with a comment saying why; both DM1 fingerprints match their pins.
+- Lesson: the order of random draws is part of the data; after any change to shared generator code, check the pinned fingerprints before anything else.
+
+### C-081 - A few records pointed at a payment that had not arrived
+- Date: 2026-12-07
+- Symptom: loading the dry run as known at the cut-off, Silver held 2 crypto records in quarantine (their payment was in the late file).
+- Cause: only the payments were split between the ordinary and the late files.
+- Fix: records that point at a late payment go with it; at the cut-off nothing refers to anything not yet arrived (tested).
+- Lesson: splitting data by arrival needs the references split with it.
 
 ## Challenge log
 

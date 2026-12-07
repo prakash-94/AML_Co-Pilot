@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cache
 
-from aml_platform.generator import names, reference
+from aml_platform.generator import names, posting, reference
 from aml_platform.generator.config import GeneratorConfig
 from aml_platform.generator.reference import (
     FOREIGN_COUNTRIES,
@@ -601,8 +601,11 @@ def new_party(
     elif business:
         business.legal_name = name
     identifier = None if party_type == "CRYPTO_EXCHANGE" else reference.bank_identifier(rng)
+    party_id = opaque_id(cfg.seed, "CPY", *key)
+    if cfg.profile == "c6" and identifier is not None:
+        identifier = posting.feed_bank(cfg, party_id) or identifier  # a few parties sit behind a slow or late feed (D-152)
     return Counterparty(
-        opaque_id(cfg.seed, "CPY", *key),
+        party_id,
         party_type,
         category,
         country,

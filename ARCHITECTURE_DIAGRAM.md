@@ -279,14 +279,15 @@ flowchart LR
     PROF --> BS["tested, not integrated (step 3, local stand-in only): Bronze and Silver load DM2; listed identifiers become tokens by type; raw identifiers stay in Bronze"]
     BS --> TPL["tested, not integrated (step 4): vocabulary, interpreter, 108 development templates, signatures, capacity worksheet; not wired into any dataset"]
     TPL --> INT["tested, not integrated (step 5, this computer only): templates inside the c6 data, planner, identifiers and aliases, planned links and sharing audit; related customers kept apart; open failure: pooled payment margin"]
-    INT --> S2["planned: 6C-2 steps 6 to 10 (late arrival, statistical validation and leakage, held-out preparation, dry run, readiness report)"]
+    INT --> LATE["tested, not integrated (step 6, this computer only): late posting, slow feeds, later release and feed catch-up"]
+    LATE --> S2["planned: 6C-2 steps 7 to 10 (statistical validation and leakage, held-out preparation, dry run, readiness report)"]
     S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
     G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
     DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
     classDef tested fill:#fff4c2,stroke:#a08000
     classDef built fill:#d9f2d9,stroke:#2e7d32
     classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
-    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL,INT tested
+    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL,INT,LATE tested
     class VAULT,TAG built
     class S2,G2,DATA,D6 planned
 ```

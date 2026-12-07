@@ -14,6 +14,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 LANDING_PREFIX = "landing/"
+ON_TIME_FILE = "part-0000.parquet"
+LATE_FILE = "late-0000.parquet"  # rows the bank records after the cut-off (D-152)
 
 
 @dataclass(frozen=True)
@@ -90,8 +92,8 @@ def row_count(path: Path) -> int:
 class ParquetSink:
     """Writes one table of one batch as a single Parquet file, using this computer's libraries."""
 
-    def write(self, layout: Layout, folder: str, rows: list[dict], columns: list[str]) -> list[str]:
-        """Input: the places, a folder name, rows and columns. Output: the names of the files written."""
-        relative = f"{folder}/part-0000.parquet"
+    def write(self, layout: Layout, folder: str, rows: list[dict], columns: list[str], file: str = ON_TIME_FILE) -> list[str]:
+        """Input: the places, a folder name, rows, columns and the file's name. Output: the names of the files written."""
+        relative = f"{folder}/{file}"
         write_file(layout.path(relative), parquet_bytes(rows, columns), layout.atomic)
         return [relative]

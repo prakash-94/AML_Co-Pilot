@@ -4,6 +4,7 @@ the same payment rules and look the same in the files (design rule L2).
 
 from datetime import datetime, time, timedelta
 
+from aml_platform.generator import posting
 from aml_platform.generator.population import Account, Cell, Counterparty, Customer, Device
 from aml_platform.generator.reference import HOME_COUNTRY
 from aml_platform.generator.seeded import code, opaque_id, stream
@@ -194,17 +195,12 @@ class Ledger:
             )
         if kind in CASH_TYPES:
             channel = location.location_type
+        # Drawn here, before the row's other random values: the order of draws is part of every earlier dataset.
+        hours = None if status == "REJECTED" else self.rng.randint(0, 6)
         row = {
             "transaction_id": opaque_id(self.cfg.seed, "TXN", self.cell.batch, len(self.payments)),
             "event_ts": stamp(moment),
-            "posted_ts": None
-            if status == "REJECTED"
-            else stamp(
-                min(
-                    moment + timedelta(hours=self.rng.randint(0, 6)),
-                    datetime.combine(self.cfg.period_end, time(23, 59, 59)),
-                )
-            ),
+            "posted_ts": None,  # set below: how long recording takes depends on the profile
             "transaction_type": kind,
             "channel": channel,
             "amount": amount,
@@ -232,6 +228,14 @@ class Ledger:
             "_target": target,
             "_usd": usd,
         }
+        if hours is not None:
+            soon = moment + timedelta(hours=hours)
+            if self.cfg.profile == "c6":  # realistic, sometimes late, recording (D-152)
+                slow = any(getattr(side, "bank_identifier", None) in posting.SLOW_BANKS for side in (source, target))
+                recorded = posting.posted(self.cfg, row["transaction_id"], moment, soon, slow)
+            else:
+                recorded = min(soon, datetime.combine(self.cfg.period_end, time(23, 59, 59)))
+            row["posted_ts"] = stamp(recorded)
         online = (
             channel in ONLINE_CHANNELS
             and isinstance(source, Account)
@@ -272,7 +276,7 @@ class Ledger:
     def reverse(self, original: dict, moment: datetime) -> dict:
         """Input: an earlier non-cash payment and a later time. Output: the payment that undoes it."""
         original["transaction_status"] = "REVERSED"
-        return self.payment(
+        undo = self.payment(
             moment,
             original["transaction_type"],
             original["_usd"],
@@ -281,6 +285,9 @@ class Ledger:
             reversal_of=original["transaction_id"],
             amount_text=original["amount"],
         )
+        if self.cfg.profile == "c6" and original["posted_ts"] and undo["posted_ts"] < original["posted_ts"]:
+            undo["posted_ts"] = original["posted_ts"]  # the bank cannot record the undoing before the payment itself
+        return undo
 
     def invoice(
         self,

@@ -218,9 +218,9 @@ Approved design (profiles inside the existing generator; declarative held-out te
 | 2 | Profile `c6`, version `0.2.0`, recipes, dataset manifest and lock (`config.py`, `writer.py`, `batches.py`, `manifest.py`, `__main__.py`, `tests/test_platform_generator_versions.py`) | **Done 2026-12-06** (the c6 data are the existing scenarios plus empty DM2 fields; DM2 content comes in steps 4 to 6) |
 | 3 | Bronze and Silver contracts accept the DM2 fields; list identifiers become tokens by type (local stand-in only; `docs/platform/IDENTIFIER_PRIVACY.md`, D-148) | **Done 2026-12-06** (no Databricks, no migration) |
 | 4 | Template vocabulary, validator, interpreter, development templates 1 to 4 and families 1 to 5, signatures, capacity worksheet (`aml_platform/generator/c6/`, `docs/platform/C6_TEMPLATE_VOCABULARY.md`, `PHASE6C_CAPACITY_WORKSHEET.md`, D-149) | **Done 2026-12-06** (templates are not wired into any dataset yet; capacity finding: 5% companies is too few, see D-149) |
-| 5 | The templates in the c6 data: gate G2 decisions, planner, continuous onboarding, identifiers and aliases, answer-key tables, sharing cap and audit, referential-integrity checks (D-150) | **Built and remediated 2026-12-06, awaiting acceptance** (local only; D-151; open statistical failure: pooled payment margin) |
-| 6 | Late posting, late feeds, backfill release | Not started |
-| 7 | Hidden-clue and leakage checks with the margins pinned in code and the grouped-split AUC protocol | Not started |
+| 5 | The templates in the c6 data: gate G2 decisions, planner, continuous onboarding, identifiers and aliases, answer-key tables, sharing cap and audit, referential-integrity checks (D-150) | **Accepted 2026-12-07** (local only; D-151; open statistical failure carried to step 7: pooled payment margin) |
+| 6 | Late posting, late feeds, backfill release (`generator/posting.py`, D-152) | **Done 2026-12-07, awaiting approval** (cut-off release; local only) |
+| 7 | Hidden-clue and leakage checks with the margins pinned in code and the grouped-split AUC protocol; confidence intervals and amount-distribution checks; investigate the failing pooled payment margin, the online-session gap and the story wallets and companies no ordinary customer uses; **commodity price history (DM2): owned by step 7** | Not started |
 | 8 | Writer and reviewer workspaces, instructions, seal and audit tools (no agent started) | Not started |
 | 9 | Dry-run on a small recipe, measurements, small Gold compatibility check | Not started |
 | 10 | Gate G2 report | Not started |

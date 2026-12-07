@@ -121,11 +121,11 @@ def test_the_default_profile_writes_no_dm2_column_or_table_and_c6_fills_the_ones
     assert not {name for _, name in old} & {"scenario_template", "scenario_link", "watchlist_alias", "commodity_price_history"}
     assert "identifier_type" not in old[("landing", "watchlist_entry")][0]
     assert "arrived_late" not in old[("eval", "scenario_record")][0]
-    # step 5 (D-150) fills aliases, templates and links; price history (not yet assigned) and late arrival (step 6) stay empty
+    # steps 5 and 6 (D-150, D-152) fill aliases, templates, links and late flags; price history (step 7) stays empty
     assert new[("eval", "scenario_template")] and new[("eval", "scenario_link")]
     assert reference[("landing", "watchlist_alias")] and reference[("landing", "commodity_price_history")] == []
     assert any(r["identifier_type"] for r in reference[("landing", "watchlist_entry")])
-    assert {r["arrived_late"] for r in new[("eval", "scenario_record")]} == {None}
+    assert {r["arrived_late"] for r in new[("eval", "scenario_record")]} == {None, "true", "false"}  # None: not a payment
     # the DM1 columns of every table are the same, in the same order, under both profiles
     for key, rows in old.items():
         assert list(new[key][0])[: len(rows[0])] == list(rows[0]), key

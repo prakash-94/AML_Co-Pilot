@@ -238,6 +238,43 @@ def test_no_generated_raw_identifier_reaches_silver_or_the_run_records(clean):
                 assert not raw & {v for v in row.values() if isinstance(v, str)}, f"{schema}.{found['tableName']}"
 
 
+# ---------- late arrivals: a later release, loaded after the first one (step 6, D-152) ----------
+
+
+@pytest.fixture(scope="module")
+def arrived(tmp_path_factory, made):
+    """The data loaded as known at the cut-off, then the late release loaded and Silver built again."""
+    stack = Stack(tmp_path_factory.mktemp("c6_late_load"), made)
+    stack.at_cut_off = {
+        feed: {r["record_hash"] for r in stack.run_sql(f"SELECT record_hash FROM {BRONZE2.table(feed)}")}
+        for feed in ("payment_transaction", "crypto_event")
+    }
+    stack.payments_at_cut_off = {r["transaction_id"]: r["posted_ts"] for r in stack.rows(SILVER2.table("silver.payment_transaction"))}
+    stack.published = release.publish(stack.layout, C6_DRY, stack.releases, 1, late=True)
+    stack.again = loader.load(stack.spark, stack.run_sql, BRONZE2, stack.layout.landing, stack.releases, code_version="t")
+    stack.second = load.build(stack.run_sql, SILVER2, "SLV_T9", NOW)
+    stack.results = checks.run(stack.run_sql, SILVER2)
+    return stack
+
+
+def test_the_late_release_adds_rows_and_changes_none_already_loaded(arrived):
+    assert arrived.published["late"] == [1] and arrived.again["status"] == "SUCCEEDED" and arrived.again["rows_loaded"] > 0
+    now = {r["record_hash"] for r in arrived.run_sql(f"SELECT record_hash FROM {BRONZE2.table('payment_transaction')}")}
+    assert arrived.at_cut_off["payment_transaction"] < now and len(now) == C6_DRY.payments
+    after = {r["transaction_id"]: r["posted_ts"] for r in arrived.rows(SILVER2.table("silver.payment_transaction"))}
+    assert len(after) == C6_DRY.payments > len(arrived.payments_at_cut_off)
+    assert all(after[k] == v for k, v in arrived.payments_at_cut_off.items())
+
+
+def test_what_arrived_late_was_recorded_after_the_period_and_everything_then_checks_out(arrived):
+    new = arrived.run_sql(f"SELECT posted_ts, event_ts FROM {SILVER2.table('silver.payment_transaction')} "
+                          f"WHERE to_date(posted_ts) > '{C6_DRY.period_end.isoformat()}'")
+    assert new and all(str(r["event_ts"])[:10] <= C6_DRY.period_end.isoformat() for r in new)
+    assert len(new) == C6_DRY.payments - len(arrived.payments_at_cut_off)
+    assert arrived.one(f"SELECT count(*) FROM {SILVER2.quarantine}") == 0
+    assert checks.failed(arrived.results) == []
+
+
 # ---------- identifier tokens and privacy ----------
 
 

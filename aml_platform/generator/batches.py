@@ -8,7 +8,7 @@ A batch depends only on the recipe, the code and its number, never on how many p
 from datetime import datetime, time
 
 from aml_platform import model
-from aml_platform.generator import reference
+from aml_platform.generator import posting, reference
 from aml_platform.generator.activity import Ledger, stamp
 from aml_platform.generator.background import add_background
 from aml_platform.generator.c6.plant import plant as plant_c6
@@ -19,6 +19,7 @@ from aml_platform.generator.scenarios import plan, plant
 from aml_platform.generator.seeded import stream
 
 LANDING, ANSWERS = "landing", "eval"
+LATE = "@late"  # marks the rows of a feed that arrive after the cut-off: the same feed and folder, a separate file (D-152)
 
 
 def _money(value) -> str | None:
@@ -217,10 +218,29 @@ def build_batch(
         }
         if c6:
             landing["watchlist_alias"] = aliases
+            referenced = {e["linked_transaction_id"] for e in ledger.crypto_events} | {
+                r["transaction_id"] for r in history["legacy_alert_transaction"]
+            } | {p["reversal_of_transaction_id"] for p in ledger.payments}
+            on_time, late = posting.split_late(cfg, ledger, referenced)
+            landing["payment_transaction"] = on_time
+            if late:
+                landing["payment_transaction" + LATE] = late
+            # a record that points at a late payment arrives with it, so what is known at the cut-off holds together
+            waiting = {p["transaction_id"] for p in late}
+            followers = [e for e in ledger.crypto_events if e["linked_transaction_id"] in waiting]
+            if followers:
+                landing["crypto_event"] = [e for e in ledger.crypto_events if e["linked_transaction_id"] not in waiting]
+                landing["crypto_event" + LATE] = followers
+            days = posting.lateness(ledger.payments)
+            for record in answers["scenario_record"]:
+                if record["record_type"] == "TRANSACTION" and record["record_id"] in days:
+                    late_days = days[record["record_id"]]
+                    record["arrived_late"], record["late_days"] = "true" if late_days > 0 else "false", str(late_days)
     output = {}
     for name, rows in landing.items():
-        optional = _added(feeds[name], original_feeds.get(name))
-        output[(LANDING, name)] = _shuffled(cfg, batch, name, _ordered(rows, feeds[name], name, optional))
+        feed = name.removesuffix(LATE)
+        optional = _added(feeds[feed], original_feeds.get(feed))
+        output[(LANDING, name)] = _shuffled(cfg, batch, name, _ordered(rows, feeds[feed], feed, optional))
     for name, rows in answers.items():
         columns = model.answer_columns(name, cfg.data_model)
         original = model.answer_columns(name) if name in model.ANSWER_TABLES else None
