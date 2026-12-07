@@ -89,9 +89,12 @@ def test_the_original_generator_still_reports_0_1_0_and_c6_reports_0_2_0():
 def test_the_c6_recipes_are_the_approved_ones():
     assert RECIPES["c6-dev"] is C6_DEV and RECIPES["c6-dry"] is C6_DRY
     assert (C6_DEV.name, C6_DEV.seed, C6_DEV.profile, C6_DEV.data_model) == ("c6-dev", 61000001, "c6", "DM2")
-    assert replace(C6_DEV, profile="v1", name="normal-half", seed=NORMAL_HALF.seed) == NORMAL_HALF  # only name, seed and profile differ
+    # D-150: exactly these settings differ from the recipe each one grew from
+    differs = lambda one, base: {k for k in set(one.as_dict()) | set(base.as_dict()) if one.as_dict().get(k) != base.as_dict().get(k)}
+    approved = {"name", "seed", "profile", "period_days", "history_days", "business_share", "counterparties_per_batch", "party_mix", "scenario_plan"}
+    assert differs(C6_DEV, NORMAL_HALF) == approved | {"payments"}
     assert (C6_DRY.name, C6_DRY.profile, C6_DRY.data_model) == ("c6-dry", "c6", "DM2")
-    assert replace(C6_DRY, profile="v1", name="half-part", seed=HALF_PART.seed) == HALF_PART
+    assert differs(C6_DRY, HALF_PART) == approved | {"exact_business_quota", "transfers"}
     assert C6_DRY.seed not in (61000001, 62000001)  # a dry run is never a development dataset
     for cfg in (C6_DEV, C6_DRY):
         cfg.validate()
@@ -106,21 +109,22 @@ def test_an_unknown_profile_is_refused():
 
 def test_the_answer_key_says_0_1_0_for_the_default_profile_and_0_2_0_for_c6():
     old = build_batch(HALF_PART, 1)
-    new = build_batch(replace(HALF_PART, profile="c6"), 1)
+    new = build_batch(C6_DRY, 1)
     assert {r["generator_version"] for r in old[("eval", "scenario")]} == {"0.1.0"}
     assert {r["generator_version"] for r in new[("eval", "scenario")]} == {"0.2.0"}
 
 
-def test_the_default_profile_writes_no_dm2_column_or_table_and_c6_writes_them_empty():
+def test_the_default_profile_writes_no_dm2_column_or_table_and_c6_fills_the_ones_built_so_far():
     old = build_batch(HALF_PART, 1)
-    new = build_batch(replace(HALF_PART, profile="c6"), 1)
-    reference = build_batch(replace(HALF_PART, profile="c6"), 0)
+    new = build_batch(C6_DRY, 1)
+    reference = build_batch(C6_DRY, 0)
     assert not {name for _, name in old} & {"scenario_template", "scenario_link", "watchlist_alias", "commodity_price_history"}
     assert "identifier_type" not in old[("landing", "watchlist_entry")][0]
     assert "arrived_late" not in old[("eval", "scenario_record")][0]
-    assert new[("eval", "scenario_template")] == [] and new[("eval", "scenario_link")] == []
-    assert reference[("landing", "watchlist_alias")] == [] and reference[("landing", "commodity_price_history")] == []
-    assert {r["identifier_type"] for r in new[("landing", "watchlist_entry")]} == {None}
+    # step 5 (D-150) fills aliases, templates and links; price history (not yet assigned) and late arrival (step 6) stay empty
+    assert new[("eval", "scenario_template")] and new[("eval", "scenario_link")]
+    assert reference[("landing", "watchlist_alias")] and reference[("landing", "commodity_price_history")] == []
+    assert any(r["identifier_type"] for r in reference[("landing", "watchlist_entry")])
     assert {r["arrived_late"] for r in new[("eval", "scenario_record")]} == {None}
     # the DM1 columns of every table are the same, in the same order, under both profiles
     for key, rows in old.items():
@@ -128,8 +132,8 @@ def test_the_default_profile_writes_no_dm2_column_or_table_and_c6_writes_them_em
 
 
 def test_the_same_recipe_gives_different_rows_under_the_two_profiles():
-    v1 = writer._build_unit(HALF_PART, [1])[1]
-    c6 = writer._build_unit(replace(HALF_PART, profile="c6"), [1])[1]
+    v1 = writer._build_unit(replace(C6_DRY, profile="v1", scenario_plan=""), [1])[1]
+    c6 = writer._build_unit(C6_DRY, [1])[1]
     assert v1 != c6
 
 

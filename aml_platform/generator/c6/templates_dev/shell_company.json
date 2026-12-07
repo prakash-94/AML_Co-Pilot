@@ -474,12 +474,12 @@
   "typology": "SHELL_COMPANY",
   "set": "DEVELOPMENT_TEMPLATE",
   "name": "Shared registered group",
-  "story": "Two companies share a parent that directs both, and money fans across them.",
+  "story": "A company and a sister company at another bank share a parent that directs both, and money fans across them.",
   "shape": "ownership_graph",
   "hides_by": "split",
   "customers": {
    "type": "shell_like",
-   "count": 2
+   "count": 1
   },
   "actors": {
    "a": {
@@ -487,10 +487,14 @@
     "who": 0,
     "role": "PASS_THROUGH"
    },
-   "b": {
-    "kind": "subject",
-    "who": 1,
-    "role": "PASS_THROUGH"
+   "sister": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "foreign",
+    "history": "old",
+    "business": true,
+    "role": "PASS_THROUGH",
+    "shareable": true
    },
    "parent": {
     "kind": "company",
@@ -522,7 +526,7 @@
    },
    {
     "op": "control_link",
-    "owned": 1,
+    "owned": "sister",
     "owner": "parent"
    },
    {
@@ -540,7 +544,7 @@
    },
    {
     "op": "pay",
-    "kind": "INTERNAL_TRANSFER",
+    "kind": "WIRE",
     "usd": {
      "share_of": "in",
      "of": [
@@ -549,7 +553,7 @@
      ]
     },
     "from": "a",
-    "to": "b",
+    "to": "sister",
     "at": {
      "after": "in",
      "days": [
@@ -581,50 +585,23 @@
     },
     "hour": 12,
     "tag": "out_a"
-   },
-   {
-    "op": "pay",
-    "kind": "WIRE",
-    "usd": {
-     "share_of": "across",
-     "of": [
-      0.9,
-      0.96
-     ]
-    },
-    "from": "b",
-    "to": "dst",
-    "at": {
-     "after": "across",
-     "days": [
-      0.8,
-      1.9
-     ]
-    },
-    "hour": 12,
-    "tag": "out_b"
    }
   ],
   "expect": {
    "payments": [
-    4,
-    4
+    3,
+    3
    ],
    "kinds": [
-    "WIRE",
-    "INTERNAL_TRANSFER"
+    "WIRE"
    ],
    "accounts": [
-    2,
-    2
+    1,
+    1
    ],
    "foreign_payments": [
     3,
     3
-   ],
-   "own_account_transfers": [
-    1,
-    1
    ]
   },
   "resembles": [
@@ -1060,12 +1037,12 @@
   "typology": "SHELL_COMPANY",
   "set": "DEVELOPMENT_FAMILY",
   "name": "Franchise outlet with a shared parent",
-  "story": "Two franchise outlets share a parent, are paid by customers and pay royalties.",
+  "story": "A franchise outlet shares a parent with an outlet that banks elsewhere, is paid by customers and pays royalties and shared costs.",
   "shape": "ownership_graph",
   "hides_by": "none",
   "customers": {
    "type": "company",
-   "count": 2
+   "count": 1
   },
   "actors": {
    "a": {
@@ -1073,10 +1050,13 @@
     "who": 0,
     "role": "SUBJECT"
    },
-   "b": {
-    "kind": "subject",
-    "who": 1,
-    "role": "SUBJECT"
+   "sister": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "home",
+    "history": "old",
+    "business": true,
+    "shareable": true
    },
    "parent": {
     "kind": "company",
@@ -1103,7 +1083,7 @@
    },
    {
     "op": "control_link",
-    "owned": 1,
+    "owned": "sister",
     "owner": "parent"
    },
    {
@@ -1131,30 +1111,6 @@
     "tag": "sales_a"
    },
    {
-    "op": "series",
-    "kind": "ACH",
-    "usd": [
-     3000,
-     12000
-    ],
-    "count": [
-     4,
-     6
-    ],
-    "span": [
-     14,
-     30
-    ],
-    "from": "shoppers",
-    "to": "b",
-    "at": 0.5,
-    "hour": [
-     9,
-     16
-    ],
-    "tag": "sales_b"
-   },
-   {
     "op": "pay",
     "kind": "ACH",
     "usd": {
@@ -1180,36 +1136,36 @@
     "op": "pay",
     "kind": "ACH",
     "usd": {
-     "share_of": "sales_b",
+     "share_of": "sales_a",
      "of": [
       0.05,
-      0.1
+      0.12
      ]
     },
-    "from": "b",
-    "to": "royalty",
+    "from": "a",
+    "to": "sister",
     "at": {
-     "after": "sales_b",
+     "after": "sales_a",
      "days": [
-      2,
-      6
+      1,
+      5
      ]
     },
     "hour": 12,
-    "tag": "royalty_b"
+    "tag": "shared_costs"
    }
   ],
   "expect": {
    "payments": [
-    10,
-    14
+    6,
+    8
    ],
    "kinds": [
     "ACH"
    ],
    "accounts": [
-    2,
-    2
+    1,
+    1
    ]
   },
   "resembles": [

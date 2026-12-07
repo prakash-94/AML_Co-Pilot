@@ -97,7 +97,9 @@ A manifest (`dataset_manifest.json`, in the dataset's private folder) records: g
 
 **Built in step 4:** the c6 package (vocabulary, interpreter, 108 development templates, signatures, capacity worksheet; D-149). It is separate from the batch writer and imported by nothing else, so the DM1 and c6 data are unchanged and every pinned fingerprint holds.
 
-**Not built yet:** wiring templates into datasets, identifiers, price history and late arrival (steps 5 and 6); the leakage checks (step 7); the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.
+**Built in step 5 (D-150):** the c6 profile generates the 108 templates (planner, planting, sharing claims), continuous onboarding, 12.5% companies, a 545-day period, company registration numbers, list programmes, identifiers and aliases, and the `scenario_template` and `scenario_link` answer-key tables. Version stays `0.2.0`: no locked c6 dataset or published c6 manifest existed. The template files are now part of the code fingerprint.
+
+**Not built yet:** price history and late arrival (price history has no step yet; late arrival is step 6); the leakage checks (step 7); the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.
 
 ## Measured in step 2
 

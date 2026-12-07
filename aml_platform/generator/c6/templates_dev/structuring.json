@@ -735,12 +735,12 @@
   "id": "L4",
   "typology": "STRUCTURING",
   "set": "DEVELOPMENT_FAMILY",
-  "name": "Seasonal cash shop",
-  "story": "A seasonal shop banks big takings in its busy weeks and pays its suppliers.",
+  "name": "Seasonal cash trader",
+  "story": "A self-employed seasonal trader banks big takings in the busy weeks and pays the suppliers.",
   "shape": "single_account",
   "hides_by": "none",
   "customers": {
-   "type": "cash_business",
+   "type": "sole_trader",
    "count": 1
   },
   "actors": {

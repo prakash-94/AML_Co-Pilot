@@ -108,7 +108,7 @@
   "typology": "CASH_INTENSIVE",
   "set": "DEVELOPMENT_TEMPLATE",
   "name": "Ramp-up",
-  "story": "Cash deposits rise steadily over about 7 weeks to 3 to 5 times the declared level.",
+  "story": "Cash deposits rise steadily over about four months to several times the declared level.",
   "shape": "single_account",
   "hides_by": "slow",
   "customers": {
@@ -132,17 +132,17 @@
     "kind": "CASH_DEPOSIT",
     "usd": {
      "declared_cash_multiple": [
-      3,
-      5
+      8,
+      14
      ]
     },
     "count": [
-     14,
-     22
+     28,
+     44
     ],
     "span": [
-     50,
-     56
+     100,
+     140
     ],
     "from": null,
     "to": "me",
@@ -158,7 +158,7 @@
   ],
   "expect": {
    "payments": [
-    14,
+    28,
     120
    ],
    "kinds": [
@@ -169,8 +169,8 @@
     1
    ],
    "span_days": [
-    48,
-    59
+    98,
+    142
    ]
   },
   "resembles": [
@@ -182,11 +182,11 @@
   "typology": "CASH_INTENSIVE",
   "set": "DEVELOPMENT_TEMPLATE",
   "name": "Commingled",
-  "story": "Extra cash is mixed with the real daily takings in the same account.",
+  "story": "A self-employed trader mixes extra cash with the real daily takings in the same account.",
   "shape": "single_account",
   "hides_by": "blend",
   "customers": {
-   "type": "cash_business",
+   "type": "sole_trader",
    "count": 1
   },
   "actors": {
@@ -410,11 +410,11 @@
   "typology": "CASH_INTENSIVE",
   "set": "DEVELOPMENT_FAMILY",
   "name": "Holiday peak",
-  "story": "A shop's cash takings rise before a holiday and its supplier payments rise with them.",
+  "story": "A self-employed shopkeeper's cash takings rise before a holiday and the supplier payments rise with them.",
   "shape": "single_account",
   "hides_by": "none",
   "customers": {
-   "type": "cash_business",
+   "type": "sole_trader",
    "count": 1
   },
   "actors": {
@@ -438,9 +438,9 @@
     "op": "series",
     "kind": "CASH_DEPOSIT",
     "usd": {
-     "declared_cash_multiple": [
-      1.3,
-      1.8
+     "income_multiple": [
+      0.11,
+      0.15
      ]
     },
     "count": [
@@ -509,7 +509,7 @@
   "typology": "CASH_INTENSIVE",
   "set": "DEVELOPMENT_FAMILY",
   "name": "Growing business",
-  "story": "A business grows month by month; cash rises with new suppliers' costs.",
+  "story": "A business grows month by month for about four months; cash rises with new suppliers' costs.",
   "shape": "single_account",
   "hides_by": "slow",
   "customers": {
@@ -538,17 +538,17 @@
     "kind": "CASH_DEPOSIT",
     "usd": {
      "declared_cash_multiple": [
-      1.1,
-      1.5
+      4.5,
+      6.5
      ]
     },
     "count": [
-     14,
-     20
+     28,
+     40
     ],
     "span": [
-     49,
-     56
+     100,
+     140
     ],
     "from": null,
     "to": "me",
@@ -572,12 +572,12 @@
      ]
     },
     "count": [
-     3,
-     4
+     6,
+     9
     ],
     "span": [
-     20,
-     50
+     60,
+     100
     ],
     "from": "me",
     "to": "suppliers",
@@ -588,8 +588,8 @@
   ],
   "expect": {
    "payments": [
-    14,
-    120
+    28,
+    130
    ],
    "kinds": [
     "CASH_DEPOSIT",
@@ -600,8 +600,8 @@
     1
    ],
    "span_days": [
-    48,
-    59
+    98,
+    142
    ]
   },
   "resembles": [
@@ -613,11 +613,11 @@
   "typology": "CASH_INTENSIVE",
   "set": "DEVELOPMENT_FAMILY",
   "name": "Festival spike",
-  "story": "A food stall has a big cash week at a festival and pays its helpers.",
+  "story": "A self-employed food stall holder has a big cash week at a festival and pays the helpers.",
   "shape": "single_account",
   "hides_by": "none",
   "customers": {
-   "type": "cash_business",
+   "type": "sole_trader",
    "count": 1
   },
   "actors": {
@@ -640,9 +640,9 @@
     "op": "series",
     "kind": "CASH_DEPOSIT",
     "usd": {
-     "declared_cash_multiple": [
-      1.5,
-      2.5
+     "income_multiple": [
+      0.125,
+      0.21
      ]
     },
     "count": [
@@ -811,11 +811,11 @@
   "typology": "CASH_INTENSIVE",
   "set": "DEVELOPMENT_FAMILY",
   "name": "Reopening after closure",
-  "story": "A business reopens after a closure: little cash at first, then a catch-up.",
+  "story": "A self-employed trader reopens after a closure: little cash at first, then a catch-up over two months.",
   "shape": "single_account",
   "hides_by": "slow",
   "customers": {
-   "type": "cash_business",
+   "type": "sole_trader",
    "count": 1
   },
   "actors": {
@@ -834,9 +834,9 @@
     "op": "series",
     "kind": "CASH_DEPOSIT",
     "usd": {
-     "declared_cash_multiple": [
-      0.1,
-      0.2
+     "income_multiple": [
+      0.008,
+      0.017
      ]
     },
     "count": [
@@ -844,8 +844,8 @@
      4
     ],
     "span": [
-     5,
-     10
+     8,
+     14
     ],
     "from": null,
     "to": "me",
@@ -860,18 +860,18 @@
     "op": "series",
     "kind": "CASH_DEPOSIT",
     "usd": {
-     "declared_cash_multiple": [
-      1.0,
-      1.6
+     "income_multiple": [
+      0.17,
+      0.27
      ]
     },
     "count": [
-     10,
-     14
+     16,
+     22
     ],
     "span": [
-     14,
-     20
+     50,
+     62
     ],
     "from": null,
     "to": "me",
@@ -879,8 +879,8 @@
     "at": {
      "after": "restart",
      "days": [
-      14,
-      22
+      8,
+      14
      ]
     },
     "hour": [
@@ -893,8 +893,8 @@
   ],
   "expect": {
    "payments": [
-    12,
-    120
+    19,
+    60
    ],
    "kinds": [
     "CASH_DEPOSIT"
@@ -904,8 +904,8 @@
     1
    ],
    "span_days": [
-    28,
-    54
+    64,
+    92
    ]
   },
   "resembles": [

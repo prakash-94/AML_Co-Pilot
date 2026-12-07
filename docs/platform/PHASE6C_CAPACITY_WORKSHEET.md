@@ -5,7 +5,7 @@ Plan: 20 laundering and 40 look-alike scenarios for each of 12 typologies = 720 
 
 ## Customers the plan needs
 
-**All 720 scenarios: 870 fewest, 913 average, 956 most customers** of 6,000 (15.2% on average). A customer takes part in at most one scenario.
+**All 720 scenarios: 857 fewest, 900 average, 943 most customers** of 6,000 (15.0% on average). A customer takes part in at most one scenario.
 
 | Typology | Scenarios | Fewest | Average | Most |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Plan: 20 laundering and 40 look-alike scenarios for each of 12 typologies = 720 
 | LAYERING | 60 | 118 | 130 | 143 |
 | MONEY_MULE | 60 | 119 | 150 | 180 |
 | FUNNEL_ACCOUNT | 60 | 70 | 70 | 70 |
-| SHELL_COMPANY | 60 | 83 | 83 | 83 |
+| SHELL_COMPANY | 60 | 70 | 70 | 70 |
 | TRADE_BASED | 60 | 60 | 60 | 60 |
 | CASH_INTENSIVE | 60 | 60 | 60 | 60 |
 | CRYPTO_CYCLING | 60 | 60 | 60 | 60 |
@@ -33,7 +33,7 @@ By template (scenarios, customers each, customers in all):
 | STRUCTURING | L1 | person | 8 | 1 | 8 | 8 | 8 |
 | STRUCTURING | L2 | person | 8 | 1 | 8 | 8 | 8 |
 | STRUCTURING | L3 | person | 8 | 1 | 8 | 8 | 8 |
-| STRUCTURING | L4 | cash_business | 8 | 1 | 8 | 8 | 8 |
+| STRUCTURING | L4 | sole_trader | 8 | 1 | 8 | 8 | 8 |
 | STRUCTURING | L5 | person | 8 | 1 | 8 | 8 | 8 |
 | LAYERING | T1 | any | 5 | 3 | 15 | 15 | 15 |
 | LAYERING | T2 | any | 5 | 6 to 10 | 30 | 40 | 50 |
@@ -65,12 +65,12 @@ By template (scenarios, customers each, customers in all):
 | SHELL_COMPANY | T1 | shell_like | 5 | 1 | 5 | 5 | 5 |
 | SHELL_COMPANY | T2 | shell_like | 5 | 1 | 5 | 5 | 5 |
 | SHELL_COMPANY | T3 | company | 5 | 3 | 15 | 15 | 15 |
-| SHELL_COMPANY | T4 | shell_like | 5 | 2 | 10 | 10 | 10 |
+| SHELL_COMPANY | T4 | shell_like | 5 | 1 | 5 | 5 | 5 |
 | SHELL_COMPANY | L1 | shell_like | 8 | 1 | 8 | 8 | 8 |
 | SHELL_COMPANY | L2 | company | 8 | 1 | 8 | 8 | 8 |
 | SHELL_COMPANY | L3 | company | 8 | 1 | 8 | 8 | 8 |
 | SHELL_COMPANY | L4 | shell_like | 8 | 1 | 8 | 8 | 8 |
-| SHELL_COMPANY | L5 | company | 8 | 2 | 16 | 16 | 16 |
+| SHELL_COMPANY | L5 | company | 8 | 1 | 8 | 8 | 8 |
 | TRADE_BASED | T1 | trader | 5 | 1 | 5 | 5 | 5 |
 | TRADE_BASED | T2 | trader | 5 | 1 | 5 | 5 | 5 |
 | TRADE_BASED | T3 | trader | 5 | 1 | 5 | 5 | 5 |
@@ -82,13 +82,13 @@ By template (scenarios, customers each, customers in all):
 | TRADE_BASED | L5 | trader | 8 | 1 | 8 | 8 | 8 |
 | CASH_INTENSIVE | T1 | cash_business | 5 | 1 | 5 | 5 | 5 |
 | CASH_INTENSIVE | T2 | cash_business | 5 | 1 | 5 | 5 | 5 |
-| CASH_INTENSIVE | T3 | cash_business | 5 | 1 | 5 | 5 | 5 |
+| CASH_INTENSIVE | T3 | sole_trader | 5 | 1 | 5 | 5 | 5 |
 | CASH_INTENSIVE | T4 | cash_business | 5 | 1 | 5 | 5 | 5 |
-| CASH_INTENSIVE | L1 | cash_business | 8 | 1 | 8 | 8 | 8 |
+| CASH_INTENSIVE | L1 | sole_trader | 8 | 1 | 8 | 8 | 8 |
 | CASH_INTENSIVE | L2 | cash_business | 8 | 1 | 8 | 8 | 8 |
-| CASH_INTENSIVE | L3 | cash_business | 8 | 1 | 8 | 8 | 8 |
+| CASH_INTENSIVE | L3 | sole_trader | 8 | 1 | 8 | 8 | 8 |
 | CASH_INTENSIVE | L4 | cash_business | 8 | 1 | 8 | 8 | 8 |
-| CASH_INTENSIVE | L5 | cash_business | 8 | 1 | 8 | 8 | 8 |
+| CASH_INTENSIVE | L5 | sole_trader | 8 | 1 | 8 | 8 | 8 |
 | CRYPTO_CYCLING | T1 | person | 5 | 1 | 5 | 5 | 5 |
 | CRYPTO_CYCLING | T2 | person | 5 | 1 | 5 | 5 | 5 |
 | CRYPTO_CYCLING | T3 | person | 5 | 1 | 5 | 5 | 5 |
@@ -126,98 +126,93 @@ By template (scenarios, customers each, customers in all):
 | HAWALA | L4 | recent_joiner | 8 | 1 | 8 | 8 | 8 |
 | HAWALA | L5 | person | 8 | 1 | 8 | 8 | 8 |
 | SANCTIONS_EVASION | T1 | company | 5 | 1 | 5 | 5 | 5 |
-| SANCTIONS_EVASION | T2 | company | 5 | 1 | 5 | 5 | 5 |
+| SANCTIONS_EVASION | T2 | person | 5 | 1 | 5 | 5 | 5 |
 | SANCTIONS_EVASION | T3 | person | 5 | 1 | 5 | 5 | 5 |
 | SANCTIONS_EVASION | T4 | person | 5 | 1 | 5 | 5 | 5 |
 | SANCTIONS_EVASION | L1 | person | 8 | 1 | 8 | 8 | 8 |
 | SANCTIONS_EVASION | L2 | person | 8 | 1 | 8 | 8 | 8 |
-| SANCTIONS_EVASION | L3 | company | 8 | 1 | 8 | 8 | 8 |
+| SANCTIONS_EVASION | L3 | person | 8 | 1 | 8 | 8 | 8 |
 | SANCTIONS_EVASION | L4 | trader | 8 | 1 | 8 | 8 | 8 |
-| SANCTIONS_EVASION | L5 | company | 8 | 1 | 8 | 8 | 8 |
+| SANCTIONS_EVASION | L5 | person | 8 | 1 | 8 | 8 | 8 |
 
 ## Customers that exist, by kind
 
 | Kind | Needed (fewest / average / most) | Exist in all | Fewest in a batch | Average per batch |
 |---|---|---|---|---|
 | any | 70 / 82 / 95 | 6,000 | 250 | 250.0 |
-| person | 322 / 330 / 338 | 5,712 | 238 | 238.0 |
-| company | 89 / 89 / 89 | 288 | 12 | 12.0 |
-| person_with_income | 82 / 82 / 82 | 5,712 | 238 | 238.0 |
-| modest_spender | 20 / 20 / 20 | 5,506 | 226 | 229.4 |
-| recent_joiner | 76 / 98 / 121 | 859 | 27 | 35.8 |
-| multi_account | 13 / 13 / 13 | 3,628 | 141 | 151.2 |
-| shell_like | 41 / 41 / 41 | 103 | 4 | 4.3 |
-| trader | 89 / 89 / 89 | 72 | 3 | 3.0 |
-| cash_business | 68 / 68 / 68 | 120 | 5 | 5.0 |
+| person | 343 / 351 / 359 | 5,250 | 218 | 218.8 |
+| company | 60 / 60 / 60 | 750 | 31 | 31.2 |
+| person_with_income | 82 / 82 / 82 | 5,250 | 218 | 218.8 |
+| modest_spender | 20 / 20 / 20 | 5,059 | 207 | 210.8 |
+| recent_joiner | 76 / 98 / 121 | 1,594 | 53 | 66.4 |
+| multi_account | 13 / 13 / 13 | 3,322 | 125 | 138.4 |
+| shell_like | 36 / 36 / 36 | 273 | 10 | 11.4 |
+| trader | 89 / 89 / 89 | 192 | 8 | 8.0 |
+| cash_business | 31 / 31 / 31 | 264 | 11 | 11.0 |
+| sole_trader | 37 / 37 / 37 | 681 | 22 | 28.4 |
 
 ## Placing every scenario
 
-Scenarios dealt over the 24 batches and placed scarcest kind first: **691 placed, 29 found no customers** (877 customers used).
-
-| Typology | Template | Scenarios that found no customers |
-|---|---|---|
-| SHELL_COMPANY | L2 | 1 |
-| SHELL_COMPANY | L5 | 1 |
-| SHELL_COMPANY | T3 | 2 |
-| SHELL_COMPANY | T4 | 3 |
-| STRUCTURING | L4 | 1 |
-| TRADE_BASED | L1 | 1 |
-| TRADE_BASED | L2 | 2 |
-| TRADE_BASED | L3 | 2 |
-| TRADE_BASED | L4 | 4 |
-| TRADE_BASED | L5 | 3 |
-| TRADE_BASED | T1 | 2 |
-| TRADE_BASED | T2 | 2 |
-| TRADE_BASED | T3 | 3 |
-| TRADE_BASED | T4 | 2 |
+The generator's planner placed the scenarios over the 24 batches, rarest kind of customer first: **720 placed, 0 found no customers** (894 customers used).
 
 What if the share of companies were different (a what-if only; nothing is changed):
 
-| Share of companies | Placed | Found no customers |
-|---|---|---|
-| 8% | 717 | 3 |
-| 10% | 720 | 0 |
-| 15% | 720 | 0 |
-| 20% | 720 | 0 |
+| Share of companies | Placed | Found no customers | Customer-type clue, scenario against ordinary |
+|---|---|---|---|
+| 5.0% | 711 | 9 | 0.608 |
+| 10.0% | 720 | 0 | 0.585 |
+| 15.0% | 720 | 0 | 0.558 |
 
 ## Outside parties the templates ask for
 
 | Party kind (category, type, foreign) | Most one scenario needs | Fewest in any batch |
 |---|---|---|
-| ('ART', None, None) | 1 | 2 |
+| ('ART', None, None) | 1 | 4 |
 | ('GENERAL_RETAIL', None, None) | 3 | 28 |
-| ('IMPORT_EXPORT', 'BUSINESS', None) | 1 | 9 |
-| ('IMPORT_EXPORT', None, None) | 3 | 9 |
-| ('IMPORT_EXPORT', None, True) | 2 | 7 |
-| ('JEWELLERY', None, None) | 2 | 2 |
-| ('LUXURY_GOODS', None, None) | 1 | 3 |
+| ('IMPORT_EXPORT', 'BUSINESS', None) | 1 | 24 |
+| ('IMPORT_EXPORT', None, None) | 3 | 24 |
+| ('IMPORT_EXPORT', None, True) | 2 | 18 |
+| ('JEWELLERY', None, None) | 2 | 4 |
+| ('LUXURY_GOODS', None, None) | 1 | 5 |
 | ('MONEY_SERVICES', None, True) | 1 | 4 |
 | ('PAYROLL', None, None) | 1 | 7 |
-| ('PROFESSIONAL_SERVICES', None, None) | 3 | 7 |
-| ('PROFESSIONAL_SERVICES', None, True) | 1 | 1 |
-| ('REAL_ESTATE', None, None) | 1 | 4 |
+| ('PROFESSIONAL_SERVICES', None, None) | 3 | 16 |
+| ('PROFESSIONAL_SERVICES', None, True) | 1 | 6 |
+| ('REAL_ESTATE', None, None) | 1 | 10 |
 | ('UTILITIES', None, None) | 1 | 7 |
-| ('VEHICLES', None, None) | 1 | 3 |
-| (None, 'BUSINESS', None) | 3 | 27 |
+| ('VEHICLES', None, None) | 1 | 5 |
+| (None, 'BUSINESS', None) | 3 | 57 |
 | (None, 'FINANCIAL_INSTITUTION', None) | 1 | 4 |
 | (None, 'FINANCIAL_INSTITUTION', True) | 1 | 4 |
-| (None, 'PERSON', None) | 18 | 40 |
+| (None, 'PERSON', None) | 18 | 41 |
+
+## What customer type alone says (limit 0.60, D-146)
+
+The full population is counted here. The grouped, repeated-split test of D-146 is step 7.
+
+| Comparison | Share of companies in each group | Area under the curve |
+|---|---|---|
+| Scenario customers against ordinary customers | 24.8% against 10.3% | 0.572 |
+| Laundering customers against look-alike customers | 23.1% against 26.1% | 0.515 |
+
+## New accounts
+
+88 accounts play stories about new accounts; at the story's start they are 3 to 58 days old (middle value 25).
 
 ## Sharing of outside entities between scenarios of different typologies
 
-Cap: 72 of 720 scenarios may take part, counting both sides of a link (at most 36 links). Scenarios whose template names an outside entity that could be shared: 423. By kind of entity: BUSINESS 28, COUNTERPARTY 407, DEVICE 13, WALLET 60.
-No link is made in this step: links are made and checked in step 5.
+Cap: 72 of 720 scenarios may take part, counting both sides of a link (at most 36 links). Scenarios whose template names an outside entity that could be shared: 423. By kind of entity: BUSINESS 28, COUNTERPARTY 415, DEVICE 13, WALLET 60.
+Links planned by the generator: 29 (58 scenarios), by kind of entity: COUNTERPARTY 29.
 
 
 ## The second development dataset (seed 62000001), the same recipe
 
-693 placed, 27 found no customers at the recipe's 5% companies. What-ifs: 7.5% companies: 720 placed, 0 found no customers; 10.0% companies: 720 placed, 0 found no customers.
+720 placed, 0 found no customers at the recipe's 12.5% companies. Customer-type clue: 0.572 (scenario against ordinary), 0.517 (laundering against look-alike). Planned links: 25. What-ifs: 5.0% companies: 715 placed, 5 found no customers; 10.0% companies: 720 placed, 0 found no customers.
 
 ## What this means
 
-- **Overall the plan fits.** The 720 scenarios need about 913 of the 6,000 customers (15%); the rest stay ordinary customers.
-- **The shortage is companies, not customers.** With 5% of customers being companies, 29 scenarios (seed 61000001) and 27 (seed 62000001) find no customer of the kind they need: traders, shell-like companies and cash businesses are few in each batch of 250.
-- **A larger share of companies fixes it:** 10.0% is the smallest share tried here at which every scenario of seed 61000001 is placed (seed 62000001: 7.5%). This is a what-if only; changing the recipe is a decision for the owner at gate G2.
+- **Overall the plan fits.** The 720 scenarios need about 900 of the 6,000 customers (15%); the rest stay ordinary customers.
+- **Every scenario found its customers** at the recipe's share of companies, for both development seeds.
 - **Outside parties are enough:** every kind the templates ask for exists in every batch, in the numbers needed.
-- **Sharing:** the cap is 72 scenarios taking part (36 links); 423 scenarios have an outside entity that could be shared. Customers are never shared between scenarios.
-- **Not shown:** this worksheet places customers only. It does not test that the activity of 720 scenarios fits the period together, or the load on one account; the dry-run (step 9) does the first, a later step the second.
+- **Sharing:** at most 72 scenarios may take part (36 links); customers are never shared between scenarios.
+- **Not shown:** this worksheet places customers only. Whether the activity itself keeps every promise is checked when data is generated; whether payment volumes and other clues stay inside their limits is step 7.

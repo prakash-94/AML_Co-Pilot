@@ -413,7 +413,7 @@
   "typology": "FUNNEL_ACCOUNT",
   "set": "DEVELOPMENT_TEMPLATE",
   "name": "Scheduled cash-out",
-  "story": "Cash is collected every week and sent on every week.",
+  "story": "Cash from two regions is collected and passed abroad in regular instalments over about three months.",
   "shape": "fan_in",
   "hides_by": "slow",
   "customers": {
@@ -451,8 +451,14 @@
      2500,
      7000
     ],
-    "count": 4,
-    "span": 21,
+    "count": [
+     10,
+     14
+    ],
+    "span": [
+     72,
+     96
+    ],
     "from": null,
     "to": "me",
     "places": "where",
@@ -473,8 +479,14 @@
       0.95
      ]
     },
-    "count": 4,
-    "span": 21,
+    "count": [
+     8,
+     10
+    ],
+    "span": [
+     72,
+     96
+    ],
     "from": "me",
     "to": "dest",
     "at": 1.5,
@@ -484,8 +496,8 @@
   ],
   "expect": {
    "payments": [
-    8,
-    8
+    18,
+    24
    ],
    "kinds": [
     "CASH_DEPOSIT",
@@ -496,12 +508,12 @@
     1
    ],
    "foreign_payments": [
-    4,
-    4
+    8,
+    10
    ],
    "span_days": [
-    20,
-    26
+    70,
+    100
    ]
   },
   "resembles": [

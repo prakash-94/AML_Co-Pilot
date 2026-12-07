@@ -170,6 +170,63 @@ def watchlist_row(
     }
 
 
+# Made-up sanctions programmes (DM2). They name nothing real.
+PROGRAMS = (("SYN-P1", "Synthetic programme one"), ("SYN-P2", "Synthetic programme two"), ("SYN-P3", "Synthetic programme three"))
+
+
+def registration_identifier(cfg: GeneratorConfig, business_id: str) -> str:
+    """Input: a recipe and a company's id. Output: its made-up registration number (DM2).
+
+    Taken from its own random stream, so adding it changes nothing else that is generated.
+    """
+    return "SYN-REG-" + code(stream(cfg.seed, "registration", business_id), 10)
+
+
+def list_facts(cfg: GeneratorConfig, row: dict) -> dict:
+    """Input: a recipe and a restricted-party list row. Output: the row with a made-up programme added (DM2).
+
+    Every entry gets one, ordinary or not, so having a programme says nothing about a story.
+    """
+    program = stream(cfg.seed, "programme", row["watchlist_entry_id"]).choice(PROGRAMS)
+    row["program_code"], row["program_name"] = program
+    return row
+
+
+def alias_row(cfg: GeneratorConfig, entry: dict, name: str, kind: str, number: int) -> dict:
+    """Input: a list entry, another name, its kind and a running number. Output: one row of the alias table (DM2)."""
+    entry["alias_group_id"] = opaque_id(cfg.seed, "ALG", entry["watchlist_entry_id"])
+    return {
+        "alias_id": opaque_id(cfg.seed, "WLA", entry["watchlist_entry_id"], number),
+        "watchlist_entry_id": entry["watchlist_entry_id"],
+        "alias_name": name,
+        "alias_kind": kind,
+    }
+
+
+def base_list_extras(cfg: GeneratorConfig, rows: list[dict]) -> list[dict]:
+    """Input: a recipe and the ordinary list entries (changed in place). Output: their alias rows (DM2).
+
+    Ordinary entries also carry identifiers, programmes and other spellings, so none of these marks a planted one.
+    """
+    aliases = []
+    for row in rows:
+        list_facts(cfg, row)
+        rng = stream(cfg.seed, "list-extras", row["watchlist_entry_id"])
+        if rng.random() < 0.4:
+            person = row["entry_type"] == "PERSON"
+            row["identifier_type"] = "NATIONAL_ID" if person else "COMPANY_REGISTRATION"
+            row["identifier_value"] = ("SYN-ID-" if person else "SYN-REG-") + code(rng, 10)
+        if rng.random() < 0.3:
+            taken = {row["listed_name"]}
+            for number, kind in enumerate(rng.sample(("ALIAS", "SPELLING_VARIANT", "FORMER_NAME"), rng.randint(1, 2))):
+                name = names.near_copy(rng, row["listed_name"])
+                while name in taken:  # one entry never lists the same spelling twice
+                    name = names.near_copy(rng, name)
+                taken.add(name)
+                aliases.append(alias_row(cfg, row, name, kind, number))
+    return aliases
+
+
 def _base_watchlist(cfg: GeneratorConfig) -> list[dict]:
     """Output: invented entries that no customer is built around, so the list is mostly unrelated names."""
     rows = []

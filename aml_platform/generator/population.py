@@ -77,7 +77,30 @@ PARTY_MIX_LEAN = (
     ("FINANCIAL_INSTITUTION", "OTHER", 4, 0.9, False),
     ("GOVERNMENT", None, 1, 0.0, False),
 )
-PARTY_MIXES = {"standard": PARTY_MIX, "lean": PARTY_MIX_LEAN}
+# c6 (D-150): the lean list with more of the specialised kinds, and more of them abroad, because each specialised party
+# serves one kind of story in a batch. kind -> (how many per batch, share based abroad).
+C6_SPECIALISED = {
+    "PROFESSIONAL_SERVICES": (16, 0.35),
+    "IMPORT_EXPORT": (24, 0.75),
+    "REAL_ESTATE": (10, 0.25),
+    "LUXURY_GOODS": (5, 0.3),
+    "JEWELLERY": (4, 0.3),
+    "VEHICLES": (5, 0.0),
+    "ART": (4, 0.5),
+}
+PARTY_MIX_C6 = tuple(
+    (party_type, category, *C6_SPECIALISED.get(category, (count, abroad)), with_business)
+    for party_type, category, count, abroad, with_business in PARTY_MIX_LEAN
+)
+PARTY_MIXES = {"standard": PARTY_MIX, "lean": PARTY_MIX_LEAN, "c6": PARTY_MIX_C6}
+
+# c6 onboarding (D-150): customers keep joining through the whole period, some of them in campaign weeks. These numbers
+# describe the bank's growth and are decided without knowing which customers any story will use.
+C6_NEW_SHARE = 0.30  # of customers join between shortly before the period and shortly before its end
+C6_CAMPAIGN_SHARE = 0.45  # of those join in a campaign
+C6_CAMPAIGNS = 6  # per group of customers
+C6_CAMPAIGN_DAYS = 18
+C6_LAST_JOIN_MARGIN = 45  # days before the period end, so a newcomer can still be seen doing ordinary things
 
 
 @dataclass
@@ -246,6 +269,10 @@ def customer_is_business(cfg: GeneratorConfig, index: int) -> bool:
         # With few companies, chance alone can leave a batch too few for the patterns that need one.
         group, place = divmod(index, cfg.customers_per_batch)
         count = round(cfg.customers_per_batch * cfg.business_share)
+        if cfg.profile == "c6":
+            # 12.5% of 250 is 31.25: three batches get 31 and the fourth 32, so the share is exact (D-150).
+            wanted = cfg.customers_per_batch * cfg.business_share
+            count = int((group + 1) * wanted) - int(group * wanted)
         return place in _business_places(cfg.seed, group, cfg.customers_per_batch, count)
     return stream(cfg.seed, "customer-type", index).random() < cfg.business_share
 
@@ -253,7 +280,27 @@ def customer_is_business(cfg: GeneratorConfig, index: int) -> bool:
 def onboarding_day(cfg: GeneratorConfig, index: int) -> int:
     """Input: a customer position. Output: the day they joined (days from the period start; usually long before it)."""
     rng = stream(cfg.seed, "onboarding", index)
+    if cfg.profile == "c6":
+        return _c6_onboarding_day(cfg, index, rng)
     return rng.randint(*RECENT_JOINERS) if rng.random() < 0.15 else rng.randint(-2900, -150)
+
+
+def _c6_onboarding_day(cfg: GeneratorConfig, index: int, rng) -> int:
+    """Input: a recipe, a customer position and its random stream. Output: the day that customer joined (c6, D-150).
+
+    Most joined long before the period. The rest join steadily through it, or in one of their group's campaign weeks.
+    """
+    if rng.random() >= C6_NEW_SHARE:
+        return rng.randint(-2900, -150)
+    last = cfg.period_days - C6_LAST_JOIN_MARGIN
+    if rng.random() >= C6_CAMPAIGN_SHARE:
+        return rng.randint(RECENT_JOINERS[0], last)
+    group = index // cfg.customers_per_batch
+    campaigns = stream(cfg.seed, "campaigns", group)
+    # one campaign in each equal slice of the period, so they never all fall together
+    width = (last - C6_CAMPAIGN_DAYS - RECENT_JOINERS[0]) // C6_CAMPAIGNS
+    starts = [RECENT_JOINERS[0] + k * width + campaigns.randrange(width) for k in range(C6_CAMPAIGNS)]
+    return rng.choice(starts) + rng.randrange(C6_CAMPAIGN_DAYS)
 
 
 def primary_account_index(cfg: GeneratorConfig, customer_index: int) -> int:

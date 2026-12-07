@@ -1,9 +1,10 @@
-"""The capacity worksheet (D-149): do the planned scenarios fit in the planned customers?
+"""The capacity worksheet (D-149, D-150): do the planned scenarios fit in the planned customers?
 
 For a development dataset (6,000 customers, 20 laundering and 40 look-alike scenarios for each of the 12 typologies,
 720 in all) it works out, from the templates alone, how many customers each template needs (fewest, average, most),
 and then asks the real population of the recipe how many customers of each kind exist, in each batch of 250. It
-places every scenario in a batch, dealing them out as the planner does, and counts the scenarios that find no customers.
+places every scenario with the generator's own planner (plan.py) and counts the scenarios that find no customers, how
+old the "new" accounts are, and how well customer type alone would tell scenario customers apart.
 
 Only the population is built, in memory: no payment is made and nothing is written. Only development seeds may be used.
 """
@@ -13,11 +14,9 @@ from math import ceil
 
 from aml_platform import model
 from aml_platform.generator import reference
-from aml_platform.generator.activity import GenerationError
-from aml_platform.generator.c6 import interpreter, vocabulary
+from aml_platform.generator.c6 import plan, vocabulary
 from aml_platform.generator.config import C6_DEV, GeneratorConfig
 from aml_platform.generator.population import build_cell
-from aml_platform.generator.seeded import stream
 
 LAUNDERING, LOOKALIKE, SHARING_SHARE = 20, 40, 0.10  # per typology per dataset (D-140, D-147)
 DEVELOPMENT_SEEDS = (61000001, 62000001)  # the worksheet builds a population, so it only ever uses development seeds
@@ -116,37 +115,58 @@ def party_supply(cells: list, wanted: dict[tuple, int]) -> dict[tuple, int]:
     return {key: min(len(cell.parties(*key)) for cell in cells) for key in wanted}
 
 
-def place(cfg: GeneratorConfig, templates: list[dict], cells: list, rows: list[Need], seed_name: str = "capacity") -> dict:
-    """Input: a recipe, templates, the cells and the demands. Output: what happened when every scenario looked for customers.
+def place(cfg: GeneratorConfig, cells: list) -> dict:
+    """Input: a development recipe and the cells of whole parts. Output: what the generator's planner does with them.
 
-    Scenarios of each typology are dealt over the batches in turn, then each batch places its scenarios, scarcest kind of
-    customer first, taking customers that no earlier scenario took. A scenario that finds too few counts as unplaced.
+    "unplaced" counts the scenarios that found no customers; "ages" are the account ages at the start of the stories about
+    new accounts; "types" says which customers are companies in each group; "links" are the planned shared entities.
     """
-    by_key = {(t["typology"], t["id"]): t for t in templates}
-    deal: list[list[tuple]] = [[] for _ in cells]
-    for position, code in enumerate(vocabulary.TYPOLOGY_CODES):
-        slots = [(code, r.template) for r in rows if r.typology == code for _ in range(r.scenarios)]
-        rng = stream(cfg.seed, seed_name, "deal", code)
-        rng.shuffle(slots)
-        first = (position + rng.randrange(len(cells))) % len(cells)
-        for index, slot in enumerate(slots):
-            deal[(first + index) % len(cells)].append(slot)
-    pool_size = pools(cells)
-    placed, unplaced, taken = 0, {}, 0
-    for number, (cell, slots) in enumerate(zip(cells, deal, strict=True)):
-        used: set = set()
-        scarcity = {kind: sum(1 for c in cell.customers if vocabulary.ELIGIBILITY[kind](cell, c, "A")) for kind in vocabulary.ELIGIBILITY}
-        rng = stream(cfg.seed, seed_name, "place", number)
-        for code, template_id in sorted(slots, key=lambda s: (scarcity[by_key[s]["customers"]["type"]], s)):
-            template = by_key[(code, template_id)]
-            try:
-                people = interpreter.choose_people(cell, template, rng, used)
-            except GenerationError:
-                unplaced[(code, template_id)] = unplaced.get((code, template_id), 0) + 1
-                continue
-            used.update(p.index for p in people)
-            placed, taken = placed + 1, taken + len(people)
-    return {"placed": placed, "unplaced": unplaced, "customers_taken": taken, "pool": pool_size}
+    placed_count, unplaced, taken, links, ages = 0, {}, 0, [], []
+    types = {"laundering": [], "look_alike": [], "ordinary": []}
+    for first in range(0, len(cells), cfg.batches):
+        part = first // cfg.batches + 1
+        mine = cells[first : first + cfg.batches]
+        items = plan.part_items(cfg, part)
+        placed, missed = plan.place(cfg, mine, items, part)
+        links += [link for found in plan.plan_links(cfg, placed, len(items), part).values() for link in found]
+        for item in missed:
+            unplaced[(item.typology, item.template)] = unplaced.get((item.typology, item.template), 0) + 1
+        for cell in mine:
+            by_index = {c.index: c for c in cell.customers}
+            role = {}
+            for scenario in placed[cell.batch]:
+                placed_count += 1
+                taken += len(scenario.people)
+                spec = plan.templates()[(scenario.item.typology, scenario.item.template)]["customers"]
+                for index in scenario.people:
+                    role[index] = "laundering" if scenario.item.illicit else "look_alike"
+                    if spec["type"] == "recent_joiner":
+                        ages.append(scenario.start - by_index[index].primary.opened_day)
+            for index, customer in by_index.items():
+                types[role.get(index, "ordinary")].append(customer.is_business)
+    return {"placed": placed_count, "unplaced": unplaced, "customers_taken": taken, "links": links, "ages": ages, "types": types}
+
+
+def type_clue(placement: dict) -> dict:
+    """Input: a placement. Output: how much customer type alone says, as the area under the curve of that one clue.
+
+    For a yes/no clue it is exactly one half plus half the gap between the shares of companies in the two groups.
+    """
+    types = placement["types"]
+    scenario = types["laundering"] + types["look_alike"]
+
+    def share(group: list) -> float:
+        """Output: the share of companies in a group."""
+        return sum(group) / len(group) if group else 0.0
+
+    return {
+        "scenario_companies": share(scenario),
+        "ordinary_companies": share(types["ordinary"]),
+        "laundering_companies": share(types["laundering"]),
+        "look_alike_companies": share(types["look_alike"]),
+        "scenario_vs_ordinary": 0.5 + abs(share(scenario) - share(types["ordinary"])) / 2,
+        "laundering_vs_look_alike": 0.5 + abs(share(types["laundering"]) - share(types["look_alike"])) / 2,
+    }
 
 
 def sharing(templates: list[dict], rows: list[Need]) -> dict:
@@ -173,15 +193,17 @@ def worksheet(cfg: GeneratorConfig = C6_DEV, parts: int = 3, business_shares: tu
     rows = needs(templates)
     cells = population(cfg, parts)
     wanted = party_needs(templates)
+    placement = place(cfg, cells)
     result = {
         "recipe": cfg.name, "customers": cfg.customers * parts, "batches": len(cells), "per_batch": cfg.customers_per_batch, "business_share": cfg.business_share,
         "rows": rows, "totals": totals(rows), "typologies": by_typology(rows), "kinds": by_kind(rows), "pools": pools(cells),
-        "party_needs": wanted, "party_supply": party_supply(cells, wanted), "placement": place(cfg, templates, cells, rows), "sharing": sharing(templates, rows),
-        "what_if": {},
+        "party_needs": wanted, "party_supply": party_supply(cells, wanted), "placement": placement, "sharing": sharing(templates, rows),
+        "clue": type_clue(placement), "what_if": {},
     }
     for share in business_shares:
         other = replace(cfg, business_share=share)
-        result["what_if"][share] = place(other, templates, population(other, parts), rows)
+        found = place(other, population(other, parts))
+        result["what_if"][share] = {**found, "clue": type_clue(found)}
     return result
 
 
@@ -213,23 +235,34 @@ def render(ws: dict) -> str:
         out.append(f"| {kind} | {need} | {p['total']:,} | {p['batch_min']} | {p['batch_avg']:.1f} |")
     pl = ws["placement"]
     out += ["", "## Placing every scenario", "",
-            (f"Scenarios dealt over the {ws['batches']} batches and placed scarcest kind first: **{pl['placed']} placed, {sum(pl['unplaced'].values())} found no customers** "
-             f"({pl['customers_taken']:,} customers used)."), ""]
+            (f"The generator's planner placed the scenarios over the {ws['batches']} batches, rarest kind of customer first: **{pl['placed']} placed, "
+             f"{sum(pl['unplaced'].values())} found no customers** ({pl['customers_taken']:,} customers used)."), ""]
     if pl["unplaced"]:
         out += ["| Typology | Template | Scenarios that found no customers |", "|---|---|---|"]
         out += [f"| {code} | {tid} | {n} |" for (code, tid), n in sorted(pl["unplaced"].items())]
         out.append("")
     if ws["what_if"]:
-        out += ["What if the share of companies were different (a what-if only; nothing is changed):", "", "| Share of companies | Placed | Found no customers |", "|---|---|---|"]
-        out += [f"| {share:.0%} | {w['placed']} | {sum(w['unplaced'].values())} |" for share, w in ws["what_if"].items()]
+        out += ["What if the share of companies were different (a what-if only; nothing is changed):", "",
+                "| Share of companies | Placed | Found no customers | Customer-type clue, scenario against ordinary |", "|---|---|---|---|"]
+        out += [f"| {share:.1%} | {w['placed']} | {sum(w['unplaced'].values())} | {w['clue']['scenario_vs_ordinary']:.3f} |" for share, w in ws["what_if"].items()]
         out.append("")
     out += ["## Outside parties the templates ask for", "", "| Party kind (category, type, foreign) | Most one scenario needs | Fewest in any batch |", "|---|---|---|"]
     out += [f"| {key} | {n} | {ws['party_supply'][key]} |" for key, n in sorted(ws["party_needs"].items(), key=str)]
+    c, ages = ws["clue"], pl["ages"]
+    out += ["", "## What customer type alone says (limit 0.60, D-146)", "",
+            "The full population is counted here. The grouped, repeated-split test of D-146 is step 7.", "",
+            "| Comparison | Share of companies in each group | Area under the curve |", "|---|---|---|",
+            f"| Scenario customers against ordinary customers | {c['scenario_companies']:.1%} against {c['ordinary_companies']:.1%} | {c['scenario_vs_ordinary']:.3f} |",
+            f"| Laundering customers against look-alike customers | {c['laundering_companies']:.1%} against {c['look_alike_companies']:.1%} | {c['laundering_vs_look_alike']:.3f} |"]
+    if ages:
+        out += ["", "## New accounts", "",
+                f"{len(ages)} accounts play stories about new accounts; at the story's start they are {min(ages)} to {max(ages)} days old (middle value {sorted(ages)[len(ages) // 2]})."]
     s = ws["sharing"]
     out += ["", "## Sharing of outside entities between scenarios of different typologies", "",
             f"Cap: {s['cap_scenarios']} of {s['scenarios']} scenarios may take part, counting both sides of a link (at most {s['cap_pairs']} links). "
             f"Scenarios whose template names an outside entity that could be shared: {s['scenarios_able']}. By kind of entity: " + ", ".join(f"{k} {n}" for k, n in sorted(s["by_entity_type"].items())) + ".",
-            "No link is made in this step: links are made and checked in step 5.", ""]
+            (f"Links planned by the generator: {len(pl['links'])} ({2 * len(pl['links'])} scenarios), by kind of entity: "
+             + ", ".join(f"{k} {sum(x.entity_type == k for x in pl['links'])}" for k in sorted({x.entity_type for x in pl['links']})) + "."), ""]
     return "\n".join(out) + "\n"
 
 
@@ -240,44 +273,34 @@ def customers_needed(rows: list[Need]) -> int:
 
 def document() -> str:
     """Output: the text of docs/platform/PHASE6C_CAPACITY_WORKSHEET.md: both development seeds, with what-ifs and what they mean."""
-    first = worksheet(C6_DEV, 3, (0.075, 0.10, 0.15, 0.20))
-    other = worksheet(replace(C6_DEV, seed=DEVELOPMENT_SEEDS[1]), 3, (0.075, 0.10))
+    first = worksheet(C6_DEV, 3, (0.05, 0.10, 0.15))
+    other = worksheet(replace(C6_DEV, seed=DEVELOPMENT_SEEDS[1]), 3, (0.05, 0.10))
 
     def missing(ws: dict) -> int:
         """Input: a worksheet. Output: how many scenarios found no customers."""
         return sum(ws["placement"]["unplaced"].values())
 
-    def smallest(ws: dict) -> float | None:
-        """Input: a worksheet. Output: the smallest share of companies tried at which every scenario was placed (None if none)."""
-        return min((share for share, w in ws["what_if"].items() if not sum(w["unplaced"].values())), default=None)
-
-    fixed, fixed_other = smallest(first), smallest(other)
     short = [key for key, wanted in first["party_needs"].items() if first["party_supply"][key] < wanted]
     what_ifs = "; ".join(f"{share:.1%} companies: {w['placed']} placed, {sum(w['unplaced'].values())} found no customers" for share, w in other["what_if"].items())
-    if missing(first) or missing(other):
-        shortage = (
-            f"- **The shortage is companies, not customers.** With {first['business_share']:.0%} of customers being companies, {missing(first)} scenarios (seed 61000001) "
-            f"and {missing(other)} (seed 62000001) find no customer of the kind they need: traders, shell-like companies and cash businesses are few in each batch of 250."
-        )
-        remedy = (
-            f"- **A larger share of companies fixes it:** {fixed:.1%} is the smallest share tried here at which every scenario of seed 61000001 is placed "
-            f"(seed 62000001: {fixed_other:.1%}). This is a what-if only; changing the recipe is a decision for the owner at gate G2."
-            if fixed and fixed_other else "- No share of companies tried here places every scenario."
-        )
-    else:
-        shortage, remedy = "- **Every scenario found its customers** at the recipe's share of companies.", "- No change of recipe is needed for customers."
+    placing = (
+        "- **Every scenario found its customers** at the recipe's share of companies, for both development seeds."
+        if not missing(first) and not missing(other)
+        else f"- **Not every scenario was placed:** {missing(first)} (seed 61000001) and {missing(other)} (seed 62000001) found no customers."
+    )
     parties = f"- **Outside parties are short for:** {short}." if short else "- **Outside parties are enough:** every kind the templates ask for exists in every batch, in the numbers needed."
     lines = [
         render(first), "## The second development dataset (seed 62000001), the same recipe", "",
-        f"{other['placement']['placed']} placed, {missing(other)} found no customers at the recipe's {other['business_share']:.0%} companies. What-ifs: {what_ifs}.", "",
+        (f"{other['placement']['placed']} placed, {missing(other)} found no customers at the recipe's {other['business_share']:.1%} companies. "
+         f"Customer-type clue: {other['clue']['scenario_vs_ordinary']:.3f} (scenario against ordinary), {other['clue']['laundering_vs_look_alike']:.3f} "
+         f"(laundering against look-alike). Planned links: {len(other['placement']['links'])}. What-ifs: {what_ifs}."), "",
         "## What this means", "",
         (f"- **Overall the plan fits.** The {first['totals']['scenarios']} scenarios need about {first['totals']['customers_avg']:,.0f} of the {first['customers']:,} customers "
          f"({first['totals']['customers_avg'] / first['customers']:.0%}); the rest stay ordinary customers."),
-        shortage, remedy, parties,
-        (f"- **Sharing:** the cap is {first['sharing']['cap_scenarios']} scenarios taking part ({first['sharing']['cap_pairs']} links); {first['sharing']['scenarios_able']} scenarios "
-         "have an outside entity that could be shared. Customers are never shared between scenarios."),
-        ("- **Not shown:** this worksheet places customers only. It does not test that the activity of 720 scenarios fits the period together, or the load on one account; "
-         "the dry-run (step 9) does the first, a later step the second."), "",
+        placing, parties,
+        (f"- **Sharing:** at most {first['sharing']['cap_scenarios']} scenarios may take part ({first['sharing']['cap_pairs']} links); customers are never shared "
+         "between scenarios."),
+        ("- **Not shown:** this worksheet places customers only. Whether the activity itself keeps every promise is checked when data is generated; "
+         "whether payment volumes and other clues stay inside their limits is step 7."), "",
     ]
     return "\n".join(lines)
 

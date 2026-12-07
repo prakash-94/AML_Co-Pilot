@@ -17,11 +17,15 @@ from itertools import pairwise
 from aml_platform.generator import names
 from aml_platform.generator.activity import GenerationError
 from aml_platform.generator.c6 import vocabulary
+from aml_platform.generator.c6.sharing import Claims
 from aml_platform.generator.reference import (
     COMMODITIES,
     FOREIGN_COUNTRIES,
     HOME_COUNTRY,
     RISK_BY_COUNTRY,
+    alias_row,
+    list_facts,
+    registration_identifier,
     watchlist_row,
 )
 from aml_platform.generator.scenarios.base import Context, split_amount
@@ -46,6 +50,7 @@ class Outcome:
     ownership: list[dict] = field(default_factory=list)  # ownership rows the template added
     accounts: set = field(default_factory=set)
     counterparties: set = field(default_factory=set)
+    shared: dict = field(default_factory=dict)  # actor label -> the outside entity another scenario may be linked to
 
 
 def choose_people(cell, template: dict, rng, used: set = frozenset()) -> list:
@@ -75,9 +80,11 @@ def choose_people(cell, template: dict, rng, used: set = frozenset()) -> list:
 class Player:
     """Plays one template in one context. Keeps what the steps need to refer to each other."""
 
-    def __init__(self, ctx: Context, template: dict):
-        """Input: the scenario context and a valid template."""
+    def __init__(self, ctx: Context, template: dict, claims: Claims | None = None, bound: dict | None = None, offered: frozenset = frozenset()):
+        """Input: the scenario context, a valid template, the batch's claims on outside entities, the actors that must be
+        another scenario's entity, and the actors whose entity a later scenario will share (both are planned links)."""
         self.ctx, self.template, self.rng = ctx, template, ctx.rng
+        self.claims, self.bound, self.offered = claims if claims is not None else Claims(), bound or {}, offered
         self.actors: dict = {}
         self.owners: dict = {}  # a subject actor's label -> the customer
         self.ends: dict[str, float] = {}  # tag -> the latest day offset used
@@ -137,10 +144,44 @@ class Player:
             return self.rng.choice(FOREIGN_COUNTRIES)
         return self.rng.choice(RISK_COUNTRIES[word])
 
+    def choose_parties(self, count: int, category: str | None, party_type: str | None, foreign: bool | None, role: str | None, fresh: bool = False) -> list:
+        """Output: outside parties of this batch that no story of another typology has claimed (with `fresh`: that no story
+        has used at all). Raises GenerationError if too few."""
+        found = [
+            p for p in self.ctx.cell.parties(category, party_type, foreign)
+            if self.claims.free(p.counterparty_id, self.template["typology"]) and not (fresh and p.counterparty_id in self.claims.used)
+        ]
+        if len(found) < count:
+            raise GenerationError(f"{self.template['typology']}: need {count} unclaimed parties of {category or party_type}, have {len(found)}")
+        chosen = self.rng.sample(found, count)
+        for party in chosen:
+            self.claims.take_pooled(party.counterparty_id, self.template["typology"], party.category)
+            if role:
+                self.ctx.entity("COUNTERPARTY", party.counterparty_id, role)
+        return chosen
+
+    def adopt(self, label: str, actor: dict, entity) -> None:
+        """Input: an actor that a planned link fills with another scenario's entity. Records it for this scenario too."""
+        kind, role = actor["kind"], actor.get("role")
+        if kind == "device":
+            who = actor.get("shared_by", "all")
+            for person in self.ctx.people if who == "all" else [self.ctx.people[i] for i in who]:
+                person.devices.append(entity)
+            self.ctx.entity("DEVICE", entity.device_id, "SHARED_RESOURCE")
+        else:
+            name = {"COUNTERPARTY": "counterparty_id", "BUSINESS": "business_id", "WALLET": "wallet_id"}[vocabulary.LINK_TYPE[kind]]
+            default = "FACILITATOR" if kind == "exchange" else "SHARED_RESOURCE"
+            self.ctx.entity(vocabulary.LINK_TYPE[kind], getattr(entity, name), role or default)
+        self.actors[label] = entity
+
     def make(self, label: str, actor: dict) -> None:
         """Input: an actor's label and definition. Creates it and remembers it."""
         ctx, kind = self.ctx, actor["kind"]
         role = actor.get("role")
+        if label in self.bound:
+            self.adopt(label, actor, self.bound[label])
+            self.out.shared[label] = self.bound[label]
+            return
         if kind == "subject":
             who = actor.get("who", 0)
             people = {"others": ctx.people[1:], "rest": ctx.people[2:], "all": ctx.people}.get(who) or [ctx.people[who] if isinstance(who, int) else None]
@@ -155,20 +196,21 @@ class Player:
             self.actors[label] = found if (who in ("all", "others", "rest") or "accounts" in actor) else found[0]
         elif kind == "party":
             count = int(self.num(actor.get("count", 1)))
-            found = ctx.parties(count, category=actor.get("category"), party_type=actor.get("party_type"), foreign=actor.get("foreign"), role=role)
+            found = self.choose_parties(count, actor.get("category"), actor.get("party_type"), actor.get("foreign"), role, fresh=label in self.offered)
             self.actors[label] = found if "count" in actor else found[0]
         elif kind == "new_party":
             first_day = -self.rng.randint(200, 800) if actor.get("history", "new") == "old" else None
             self.actors[label] = ctx.new_party(
                 actor["party_type"], actor.get("category"), self.country(actor["country"]), first_day, role, with_business=actor.get("business", False)
             )
+            self.claims.take(self.actors[label].counterparty_id, self.template["typology"])
         elif kind == "wallet":
             owner = ctx.people[actor["owner"]] if "owner" in actor else None
             count = int(self.num(actor.get("count", 1)))
             wallets = [ctx.new_wallet(actor["category"], owner, role) for _ in range(count)]
             self.actors[label] = wallets if "count" in actor else wallets[0]
         elif kind == "exchange":
-            self.actors[label] = ctx.parties(1, category="CRYPTO_SERVICES", role=role or "FACILITATOR")[0]
+            self.actors[label] = self.choose_parties(1, "CRYPTO_SERVICES", None, None, role or "FACILITATOR")[0]
         elif kind == "company":
             company = ctx.new_company(actor["industry"], self.country(actor["country"]))
             if role:
@@ -182,6 +224,10 @@ class Player:
             self.actors[label] = ctx.conductors(int(self.num(actor["count"])))
         elif kind == "places":
             self.actors[label] = ctx.cash_places(int(self.num(actor["count"])), actor.get("different_regions", False))
+        if actor.get("shareable") and "count" not in actor:
+            self.out.shared[label] = self.actors[label]
+        if label in self.offered and kind in ("party", "new_party"):
+            self.claims.reserved.add(self.actors[label].counterparty_id)
 
     def side(self, ref):
         """Input: an actor reference ('me', or 'accounts[0]' for one element of a list) or None. Output: the actor (None means cash)."""
@@ -358,9 +404,15 @@ class Player:
         code = self.country(country) if country in vocabulary.COUNTRY_CLASSES else self.actors[country[3:]].country
         self.ctx._made += 1
         row = watchlist_row(self.ctx.cfg, ("scenario", self.ctx.slot.number, self.ctx._made), self.named(step["name_from"]), step["entry_type"], self.ctx.day(offset), code)
+        if self.ctx.cfg.data_model == "DM2":
+            list_facts(self.ctx.cfg, row)
         if "identifier_from" in step:
-            person = self.ctx.people[step["identifier_from"]]
-            row["identifier_type"], row["identifier_value"] = "NATIONAL_ID", person.personal["national_id"]
+            # the identifier of the right kind for what the customer legally is: a person's number or a company's
+            customer = self.ctx.people[step["identifier_from"]]
+            if customer.business:
+                row["identifier_type"], row["identifier_value"] = "COMPANY_REGISTRATION", registration_identifier(self.ctx.cfg, customer.business.business_id)
+            else:
+                row["identifier_type"], row["identifier_value"] = "NATIONAL_ID", customer.personal["national_id"]
         if "delisted_after" in step:
             row["delisted_date"] = self.ctx.cfg.day(self.ctx.day(offset) + int(self.num(step["delisted_after"]))).isoformat()
         self.ctx.ledger.watchlist.append(row)
@@ -370,12 +422,11 @@ class Player:
         """Plays an 'alias' step: another spelling of a list entry's name, for the new alias table."""
         entry = self.entries[step["entry"]]
         self.ctx._made += 1
-        self.out.aliases.append({
-            "alias_id": opaque_id(self.ctx.cfg.seed, "WLA", self.ctx.slot.number, self.ctx._made),
-            "watchlist_entry_id": entry["watchlist_entry_id"],
-            "alias_name": names.near_copy(self.rng, entry["listed_name"]),
-            "alias_kind": step["kind"],
-        })
+        taken = {entry["listed_name"]} | {a["alias_name"] for a in self.out.aliases if a["watchlist_entry_id"] == entry["watchlist_entry_id"]}
+        name = names.near_copy(self.rng, entry["listed_name"])
+        while name in taken:  # one entry never lists the same spelling twice
+            name = names.near_copy(self.rng, name)
+        self.out.aliases.append(alias_row(self.ctx.cfg, entry, name, step["kind"], self.ctx._made))
 
     def business_of(self, ref):
         """Input: a customer index, or the label of a company, party or customer actor. Output: its Business record."""
@@ -395,10 +446,15 @@ class Player:
             self.ctx.control_link(owned, owner)
             return
         self.ctx._made += 1
+        percent = float(f"{self.num(step['percent']):.2f}")
+        # Whoever already owns the company keeps what is left: a company is never owned more than once over.
+        for earlier in self.ctx.cell.ownership:
+            if earlier["business_id"] == owned.business_id and earlier["role"] == "OWNER" and earlier["valid_to"] is None:
+                earlier["ownership_percent"] = f"{min(float(earlier['ownership_percent']), 100 - percent):.2f}"
         row = {
             "ownership_id": opaque_id(self.ctx.cfg.seed, "OWN", "scenario", self.ctx.slot.number, self.ctx._made),
             "business_id": owned.business_id, "owner_customer_id": None, "owner_business_id": owner.business_id,
-            "role": "OWNER", "ownership_percent": f"{self.num(step['percent']):.2f}",
+            "role": "OWNER", "ownership_percent": f"{percent:.2f}",
             "valid_from": self.ctx.cfg.day(max(owned.incorporated_day, owner.incorporated_day)).isoformat(), "valid_to": None,
         }
         self.ctx.cell.ownership.append(row)
@@ -427,9 +483,12 @@ class Player:
         return out
 
 
-def run(ctx: Context, template: dict) -> Outcome:
-    """Input: a scenario context and a valid template. Output: what the template made (the ledger holds the rows too)."""
-    return Player(ctx, template).play()
+def run(ctx: Context, template: dict, claims: Claims | None = None, bound: dict | None = None, offered: frozenset = frozenset()) -> Outcome:
+    """Input: a scenario context, a valid template, the batch's claims and the actors of planned links.
+
+    Output: what the template made (the ledger holds the rows too).
+    """
+    return Player(ctx, template, claims, bound, offered).play()
 
 
 def check(out: Outcome, expect: dict) -> list[str]:

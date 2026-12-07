@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from aml_platform.generator import writer
 from aml_platform.generator.config import GeneratorConfig
-from aml_platform.quality import checks, evidence, leakage, loader
+from aml_platform.quality import c6, checks, evidence, leakage, loader
 
 
 @dataclass
@@ -98,17 +98,19 @@ def run_checks(out) -> Outcome:
             key = "/".join(relative.split("/")[:2])
             rows[key] += found["rows"]
             sizes[key] += writer.Layout.of(out).path(relative).stat().st_size
-    data = loader.load(out)
+    data = loader.load(out, recipe.data_model)
     return Outcome(
         cfg,
-        checks.run_all(data, cfg),
+        checks.run_all(data, cfg, parts) + (c6.rules(data) if recipe.profile == "c6" else []),
         leakage.separation(data),
-        evidence.examine(data),
+        # The first generator's evidence rules describe its own stories. A c6 story's evidence is checked against its
+        # template as it is written, and generation stops when it is not there (D-150).
+        [] if recipe.profile == "c6" else evidence.examine(data),
         leakage.shortcuts(data, cfg),
         leakage.activity_volume(data),
         leakage.company_share(data),
         leakage.payment_clues(data, cfg),
-        whole_account_view(data),
+        {} if recipe.profile == "c6" else whole_account_view(data),  # it re-reads the first generator's evidence rules
         dict(rows),
         dict(sizes),
         round(generation, 2),

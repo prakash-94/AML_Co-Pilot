@@ -11,6 +11,7 @@ from aml_platform import model
 from aml_platform.generator import reference
 from aml_platform.generator.activity import Ledger, stamp
 from aml_platform.generator.background import add_background
+from aml_platform.generator.c6.plant import plant as plant_c6
 from aml_platform.generator.config import GeneratorConfig
 from aml_platform.generator.history import add_history
 from aml_platform.generator.population import Cell, build_cell
@@ -60,6 +61,7 @@ def _party_rows(cell: Cell) -> dict[str, list[dict]]:
         "account_holder": cell.holders,
         "business": [
             {
+                **({"registration_identifier": reference.registration_identifier(cfg, b.business_id)} if cfg.data_model == "DM2" else {}),
                 "business_id": b.business_id,
                 "legal_name": b.legal_name,
                 "industry_code": b.industry,
@@ -181,19 +183,25 @@ def build_batch(
         raise ValueError(f"batch must be 0 to {cfg.batches * parts}")
     typologies = model.typologies()
     ref = reference.build(cfg, typologies)
-    # DM1 is the default and gives exactly the columns it always did. Under DM2 (the c6 profile) the optional DM2
-    # columns are written empty and the DM2-only tables are written with no rows: the DM2 content itself comes later (D-144).
+    # DM1 is the default and gives exactly the columns it always did. The c6 profile writes DM2: its extra columns are
+    # filled where this step has content for them and left empty otherwise (D-144, D-150).
+    c6 = cfg.profile == "c6"
     original_feeds = model.feed_columns()
     feeds, answers = model.feed_columns(cfg.data_model), {}
     new_feeds = {name: [] for name in feeds if name not in original_feeds}
     if batch == 0:
         landing = {**ref.rows, **new_feeds}
+        if c6:
+            landing["watchlist_alias"] = reference.base_list_extras(cfg, ref.rows["watchlist_entry"])
     else:
         cell = build_cell(cfg, ref, batch)
         ledger = Ledger(cell)
         part = cfg.locate(batch)[0] + 1
-        answers = plant(ledger, plan(cfg, [code for code, _ in typologies], part)[batch])
-        answers = {**answers, **{n: [] for n in model.answer_tables(cfg.data_model) if n not in answers}}
+        aliases: list[dict] = []
+        if c6:
+            answers, aliases = plant_c6(ledger, part)
+        else:
+            answers = plant(ledger, plan(cfg, [code for code, _ in typologies], part)[batch])
         add_background(ledger, cfg.payments_per_batch)
         history = add_history(ledger)
         landing = {
@@ -207,6 +215,8 @@ def build_batch(
             "crypto_event": ledger.crypto_events,
             "watchlist_entry": ledger.watchlist,
         }
+        if c6:
+            landing["watchlist_alias"] = aliases
     output = {}
     for name, rows in landing.items():
         optional = _added(feeds[name], original_feeds.get(name))

@@ -5,8 +5,8 @@ tests here shows that every default call still gives what DM1 always gave. A sma
 recipe) is generated, released, loaded into Bronze and built into Silver on the local stand-in, with the DM2
 contracts. Nothing here uses Databricks, a migration or a full-size dataset.
 
-The generator's c6 data hold the new columns empty (their content arrives in later steps), so the identifier
-tests add a few made-up Bronze rows with identifiers, like the practice area does.
+The generator's c6 data hold identifiers and aliases since step 5; the tests of the token rules add a few made-up
+rows of their own, like the practice area does, so each rule has a case.
 """
 
 import hashlib
@@ -182,28 +182,29 @@ def test_the_dm2_release_is_marked_and_lists_only_input_files(clean):
     assert entries and {e["data_model"] for e in entries} == {"DM2"}
     assert {e["feed"] for e in entries} <= set(bronze_contract.feeds("DM2"))
     assert not any(e["path"].startswith(("eval", "scenario")) for e in entries)
-    assert {e["feed"] for e in entries} >= NEW_FEEDS  # the new feeds are released, with no rows
-    assert all(e["rows"] == 0 for e in entries if e["feed"] in NEW_FEEDS)
+    assert {e["feed"] for e in entries} >= NEW_FEEDS  # the new feeds are released
+    assert sum(e["rows"] for e in entries if e["feed"] == "watchlist_alias") > 0  # filled from step 5 (D-150)
+    assert all(e["rows"] == 0 for e in entries if e["feed"] == "commodity_price_history")
     with pytest.raises(release.ReleaseError):
         release.read_releases(clean.releases)  # DM1 refuses it
 
 
-def test_bronze_loads_the_dm2_data_and_holds_the_new_columns_empty(clean):
+def test_bronze_loads_the_dm2_data_with_its_new_columns(clean):
     assert clean.loaded["status"] == "SUCCEEDED" and clean.loaded["rows_loaded"] > 0
     names = {r["tableName"] for r in clean.run_sql(f"SHOW TABLES IN {CATALOG}.bronze")}
     assert {f"{feed}_raw" for feed in bronze_contract.feeds("DM2")} <= names and not any("scenario" in n for n in names)
-    for feed in NEW_FEEDS:
-        assert clean.one(f"SELECT count(*) FROM {BRONZE2.table(feed)}") == 0
+    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('watchlist_alias')}") > 0
+    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('commodity_price_history')}") == 0
     columns = {r["col_name"] for r in clean.run_sql(f"DESCRIBE TABLE {BRONZE2.table('watchlist_entry')}")}
     assert {"identifier_type", "identifier_value", "alias_group_id", "program_code", "program_name"} <= columns
-    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('watchlist_entry')} WHERE identifier_value IS NOT NULL") == 0
+    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('watchlist_entry')} WHERE identifier_value IS NOT NULL") > 0
+    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('business')} WHERE registration_identifier IS NULL") == 0
 
 
-def test_silver_holds_every_bronze_row_and_the_new_tables_are_empty(clean):
-    for part in contract.tables("DM2"):
-        count = clean.one(f"SELECT count(*) FROM {SILVER2.table(part.full)}")
-        if part.full in NEW_SILVER:
-            assert count == 0, part.full
+def test_silver_holds_every_bronze_row_including_the_alias_rows(clean):
+    assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.watchlist_alias')}") == clean.one(
+        f"SELECT count(*) FROM {BRONZE2.table('watchlist_alias')}") > 0
+    assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.commodity_price_history')}") == 0
     assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.payment_transaction')}") == clean.one(
         f"SELECT count(*) FROM {BRONZE2.table('payment_transaction')}")
     assert clean.one(f"SELECT count(*) FROM {SILVER2.quarantine}") == 0
@@ -224,6 +225,17 @@ def test_no_evaluation_table_exists_in_any_layer_of_the_stand_in(clean):
         found = {r["tableName"] for r in clean.run_sql(f"SHOW TABLES IN {CATALOG}.{schema}")}
         assert not {n for n in found if "scenario" in n or n.startswith("eval")}, schema
     assert not [p for p in clean.layout.landing.iterdir() if "scenario" in p.name or p.name.startswith("eval")]
+
+
+def test_no_generated_raw_identifier_reaches_silver_or_the_run_records(clean):
+    raw = set()
+    for feed, column in (("business", "registration_identifier"), ("watchlist_entry", "identifier_value"), ("customer", "national_id")):
+        raw |= {r[column] for r in clean.run_sql(f"SELECT {column} FROM {BRONZE2.table(feed)} WHERE {column} IS NOT NULL")}
+    assert len(raw) > 500  # companies, individuals and listed identifiers of the generated data
+    for schema in ("silver", "silver_restricted", "monitoring", "audit"):
+        for found in clean.run_sql(f"SHOW TABLES IN {CATALOG}.{schema}"):
+            for row in clean.run_sql(f"SELECT * FROM {CATALOG}.{schema}.{found['tableName']}"):
+                assert not raw & {v for v in row.values() if isinstance(v, str)}, f"{schema}.{found['tableName']}"
 
 
 # ---------- identifier tokens and privacy ----------
@@ -318,7 +330,7 @@ def test_an_unusable_identifier_is_quarantined_and_never_silently_dropped(identi
 
 
 def test_the_new_tables_load_and_their_rules_hold(identifiers):
-    assert identifiers.one(f"SELECT count(*) FROM {SILVER2.table('silver.watchlist_alias')}") == 1
+    assert identifiers.one(f"SELECT count(*) FROM {SILVER2.table('silver.watchlist_alias')} WHERE alias_id = 'AL1'") == 1
     ranges = {r["price_history_id"] for r in identifiers.rows(SILVER2.table("silver.commodity_price_history"))}
     assert ranges == {"PH1"}  # PH2 has a low above its typical price
     row = identifiers.rows(SILVER2.table("silver.commodity_price_history"))[0]

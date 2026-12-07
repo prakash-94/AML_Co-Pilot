@@ -385,6 +385,10 @@ class _Background:
             )
         customers = self.cell.customers
         weights = [c.activity_weight * (2.0 if c.is_business else 1.0) for c in customers]
+        if self.cfg.profile == "c6":
+            # A newcomer must not squeeze a whole period of payments into a few weeks: weigh by the time open (D-150).
+            period = self.cfg.period_days
+            weights = [w * max(period - max(0, c.primary.opened_day), 1) / period for w, c in zip(weights, customers, strict=True)]
         menus = {c.index: self.events_for(c) for c in customers}
         while len(self.ledger.payments) < quota:
             customer = self.rng.choices(customers, weights=weights)[0]

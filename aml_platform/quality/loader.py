@@ -33,6 +33,7 @@ class Dataset:
         default_factory=dict
     )  # customer id -> row position in its file
     type_errors: Counter = field(default_factory=Counter)  # (table, column) -> bad values
+    data_model: str = "DM1"  # which tables were loaded (DM2 for the c6 profile)
 
     def rows(self, statement: str, *values) -> list[sqlite3.Row]:
         """Input: a query. Output: its rows."""
@@ -99,10 +100,13 @@ def read_area(place, area: str) -> dict[str, list[tuple[str, int, dict]]]:
     return found
 
 
-def _raw_column(table: str, column: str) -> str:
+def _raw_column(table: str, column: str, data_model: str = "DM1") -> str:
     """Output: the feed column that supplies a Silver column."""
+    names = model.spec().RAW_NAMES
+    if data_model == "DM2":
+        names = {**names, **model.spec().RAW_NAMES_DM2}
     return model.spec().RAW_NAMES_BY_TABLE.get(
-        (table, column), model.spec().RAW_NAMES.get(column, column)
+        (table, column), names.get(column, column)
     )
 
 
@@ -130,12 +134,13 @@ def _derived(table: str, column: str, raw: dict, rates: dict):
     raise ValueError(f"no rule to derive {table}.{column}")
 
 
-def load(place) -> Dataset:
-    """Input: a dataset folder or Layout. Output: its tables in SQLite, with every type problem counted."""
+def load(place, data_model: str = "DM1") -> Dataset:
+    """Input: a dataset folder or Layout and its data model. Output: its tables in SQLite, with every type problem counted."""
     landing_files = read_area(place, "landing")
     data = Dataset(
         db=sqlite3.connect(":memory:"),
         landing={n: [r for _, _, r in rows] for n, rows in landing_files.items()},
+        data_model=data_model,
     )
     data.db.row_factory = sqlite3.Row
     data.db.create_function("to_date", 1, lambda value: None if value is None else str(value)[:10])
@@ -151,8 +156,8 @@ def load(place) -> Dataset:
     }
     answers = {n: [r for _, _, r in rows] for n, rows in read_area(place, "eval").items()}
     derived = model.spec().DERIVED_COLUMNS
-    for full, table in model.tables().items():
-        if full.startswith("eval.") and table["name"] in model.ANSWER_TABLES:
+    for full, table in model.tables(data_model).items():
+        if full.startswith("eval.") and table["name"] in model.answer_tables(data_model):
             source = answers.get(table["name"], [])
         elif table["source_feed"]:
             source = data.landing.get(table["source_feed"], [])
@@ -179,7 +184,7 @@ def _load_table(
             if name in derived:
                 text = _derived(full, name, raw, rates)
             else:
-                text = raw.get(_raw_column(full, name) if table["source_feed"] else name)
+                text = raw.get(_raw_column(full, name, data.data_model) if table["source_feed"] else name)
                 if name in protected:
                     text = token(text)
             try:

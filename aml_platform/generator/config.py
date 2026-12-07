@@ -14,7 +14,7 @@ GENERATOR_VERSION_C6 = "0.2.0"
 PROFILES = ("v1", "c6")
 DEFAULT_PROFILE = "v1"
 # party mix -> the number of outside parties its fixed list needs in every batch
-MINIMUM_PARTIES = {"standard": 150, "lean": 125}
+MINIMUM_PARTIES = {"standard": 150, "lean": 125, "c6": 164}
 
 
 class ConfigError(ValueError):
@@ -58,6 +58,9 @@ class GeneratorConfig:
     # "c6": stage 6C, data model DM2 (D-144). Left out of as_dict while it is "v1", so the saved settings and the
     # configuration hash of every earlier recipe stay exactly as they were.
     profile: str = DEFAULT_PROFILE
+    # c6 only (D-150): which scenarios a part holds. "full": 20 laundering and 40 look-alike stories per typology over every
+    # three parts. "templates": every development template once per part (the small dry run). Left out of as_dict while empty.
+    scenario_plan: str = ""
 
     def validate(self) -> None:
         """Raise ConfigError when the sizes do not divide into equal batches or cannot work together."""
@@ -94,6 +97,8 @@ class GeneratorConfig:
             raise ConfigError("locations must be at least 20")
         if self.profile not in PROFILES:
             raise ConfigError(f"profile must be one of {', '.join(PROFILES)}")
+        if self.scenario_plan not in (("full", "templates") if self.profile == "c6" else ("",)):
+            raise ConfigError("scenario_plan must be 'full' or 'templates' for c6, and empty for every other profile")
 
     @property
     def data_model(self) -> str:
@@ -164,6 +169,8 @@ class GeneratorConfig:
         values = {**asdict(self), "period_start": self.period_start.isoformat()}
         if self.profile == DEFAULT_PROFILE:
             del values["profile"]  # keeps every earlier recipe's saved settings and hash unchanged
+        if not self.scenario_plan:
+            del values["scenario_plan"]  # the same reason (D-150)
         return values
 
     @classmethod
@@ -225,13 +232,40 @@ NORMAL_HALF = replace(
     past_cases=100,
     legacy_alerts=300,
 )
-# Stage 6C recipes (D-144). PROVISIONAL sizes: the real counts per scenario, the 12-month period and the capacity come
-# from the capacity worksheet (step 4) and the dry-run (step 9). In step 2 the c6 profile is a distinct, versioned profile whose
-# data are the existing scenarios plus EMPTY DM2 fields: the DM2 content itself arrives in steps 4 to 6. The development
-# datasets are three parts of c6-dev: 6C-A with seed 61000001 (the default) and 6C-B with --seed 62000001. The sealed
-# datasets are never made from here: their seeds are in the vault.
-C6_DEV = replace(NORMAL_HALF, name="c6-dev", seed=61000001, profile="c6")
-C6_DRY = replace(HALF_PART, name="c6-dry", seed=60000001, profile="c6")  # a small run-through only; its seed is not a dataset's
+# Stage 6C recipes (D-144, D-150). A part is 2,000 customers over 545 days: 180 days of history, then 365 days that are
+# monitored. 12.5% of customers are companies. The payments per part keep the normal recipe's rate per month (D-080: 20,000
+# per 1,000 customers per 180 days), so a longer period does not make accounts quieter. The development datasets are three
+# parts of c6-dev: 6C-A with seed 61000001 (the default) and 6C-B with --seed 62000001. The sealed datasets are never made
+# from here: their seeds are in the vault.
+C6_DEV = replace(
+    NORMAL_HALF,
+    name="c6-dev",
+    seed=61000001,
+    profile="c6",
+    period_days=545,
+    history_days=180,
+    business_share=0.125,
+    payments=121120,
+    counterparties_per_batch=164,
+    party_mix="c6",
+    scenario_plan="full",
+)
+# A small run-through only; its seed is not a dataset's. Every development template once in 500 customers. Its payments per
+# customer are far fewer than c6-dev's, so it says nothing about volumes (it is there to try the machinery).
+C6_DRY = replace(
+    HALF_PART,
+    name="c6-dry",
+    seed=60000001,
+    profile="c6",
+    period_days=545,
+    history_days=180,
+    business_share=0.125,
+    exact_business_quota=True,
+    counterparties_per_batch=164,
+    party_mix="c6",
+    transfers="neighbour",
+    scenario_plan="templates",
+)
 RECIPES = {
     "pilot": GeneratorConfig(),
     "half": HALF_PART,

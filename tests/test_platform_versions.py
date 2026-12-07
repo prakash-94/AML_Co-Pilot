@@ -116,15 +116,18 @@ def test_the_default_generator_still_writes_the_dm1_columns():
 
 
 def test_nothing_outside_the_model_reader_asks_for_dm2_yet():
-    """Step 1 made this guard; step 2 (approved) lets the generator's profile setting name DM2, and only that.
+    """Step 1 made this guard; steps 2 and 5 (approved) let the c6 generator and the checker of its data name DM2.
 
-    Bronze, Silver, Gold, the quality checks and the cloud code must not use DM2 until step 3 (D-144).
+    Gold, detection and the cloud code must still not use it (D-144, D-150).
     """
     users = []
     for path in (ROOT / "aml_platform").rglob("*.py"):
         if path.name != "model.py" and re.search(r"""["']DM2["']""", path.read_text(encoding="utf-8")):
             users.append(path.relative_to(ROOT).as_posix())
-    assert users == ["aml_platform/generator/config.py"]
+    assert sorted(users) == [
+        "aml_platform/generator/batches.py", "aml_platform/generator/c6/interpreter.py", "aml_platform/generator/config.py",
+        "aml_platform/quality/loader.py",
+    ]
 
 
 def test_an_unknown_version_is_refused(spec):

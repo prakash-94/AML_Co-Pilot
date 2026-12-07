@@ -40,7 +40,8 @@ ENTRY_TYPES = ("PERSON", "ORGANIZATION")
 GOODS = ("random", *COMMODITIES)
 INDUSTRY_CODES = tuple(INDUSTRIES)
 EVIDENCE = ("TRANSACTION", "INVOICE", "SHIPMENT", "CRYPTO_EVENT", "WATCHLIST")
-MAX_OFFSET_DAYS = 58  # the latest a step may fall, so the scenario fits the period (a start is at most 62 days before its end)
+MAX_OFFSET_DAYS = 180  # the latest a step may fall (D-150); each scenario starts early enough for its own length
+SLOW_MIN_DAYS = 60  # a story that hides by being slow runs at least this long (D-150)
 # Words that belong to detection, never to a template (checked in every key and every text).
 BANNED = re.compile(r"threshold|detect|alert|score|\brule|\blabel|is_illicit|answer|verdict|\bsar\b", re.IGNORECASE)
 
@@ -56,6 +57,8 @@ ELIGIBILITY = {
     "shell_like": firms._shell_like,
     "trader": firms._trader,
     "cash_business": firms._cash_business,
+    # An individual who runs their own business under their own name: no company exists, and the account is theirs (D-150).
+    "sole_trader": lambda cell, c, v: not c.is_business and c.occupation == "Self-employed",
 }
 # the kind of entity a template actor is, as the answer key's shared-entity table names it
 LINK_TYPE = {"party": "COUNTERPARTY", "new_party": "COUNTERPARTY", "exchange": "COUNTERPARTY", "company": "BUSINESS", "wallet": "WALLET", "device": "DEVICE"}
@@ -138,6 +141,9 @@ def lines(template: object) -> list[str]:
         span = span_days(template)
         if span > MAX_OFFSET_DAYS:
             found.append("template.steps: runs_past_the_latest_day")
+        promised = template["expect"].get("span_days", [0])[0]
+        if template["hides_by"] == "slow" and (span < SLOW_MIN_DAYS or promised < SLOW_MIN_DAYS):
+            found.append("template.hides_by: slow_story_is_too_short")
     return found
 
 
@@ -365,15 +371,17 @@ def span_days(template: dict) -> float:
     """Input: a valid template. Output: the latest day offset any step can fall on (an upper bound)."""
     ends: dict[str, float] = {}
     latest = 0.0
-    sizes = {name: (upper_bound(a.get("count", 1)) if a["kind"] in ("party", "wallet") else 1.0) for name, a in template["actors"].items()}
-    sizes.update({n: float(people_range(template)[1]) for n, a in template["actors"].items() if a["kind"] == "subject" and a.get("who") in ("all", "others")})
+    most = float(people_range(template)[1])
+    sizes = {name: (upper_bound(a.get("count", 1)) if a["kind"] in ("party", "wallet") else float(a.get("accounts", 1))) for name, a in template["actors"].items()}
+    sizes.update({n: most for n, a in template["actors"].items() if a["kind"] == "subject" and a.get("who") in ("all", "others", "rest")})
     for step in template["steps"]:
         at = step.get("at", 0)
         start = ends.get(at["after"], 0.0) + upper_bound(at["days"]) if isinstance(at, dict) else upper_bound(at)
         end = start
-        if step["op"] == "series":
-            end = start + upper_bound(step["span"])
-        elif step["op"] == "pay" and step.get("each"):
+        if step["op"] in ("series", "crypto_buy"):
+            end = start + upper_bound(step.get("span", 0))
+        elif step.get("each") or step.get("ring") or step.get("chain"):
+            # one event per member of a list, each a stagger after the one before
             lists = max(sizes.get(step.get("from"), 1.0), sizes.get(step.get("to"), 1.0))
             end = start + upper_bound(step.get("stagger", 0)) * max(lists - 1, 0)
         elif step["op"] == "shipment":

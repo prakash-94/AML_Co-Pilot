@@ -1,4 +1,4 @@
-"""The capacity worksheet (D-149): the demand of the plan, the supply of the population, the placement and the document.
+"""The capacity worksheet (D-149, D-150): the demand of the plan, the supply of the population, the placement and the document.
 
 The worksheet builds the population of a development recipe in memory (about five seconds); nothing is written and no
 payment is made. A sealed or any other seed is refused.
@@ -18,8 +18,8 @@ TEMPLATES = vocabulary.load_folder()
 
 @pytest.fixture(scope="module")
 def sheet():
-    """Output: the worksheet of the c6-dev recipe with one what-if."""
-    return capacity.worksheet(C6_DEV, 3, (0.15,))
+    """Output: the worksheet of the c6-dev recipe with two what-ifs."""
+    return capacity.worksheet(C6_DEV, 3, (0.05, 0.15))
 
 
 # ---------- the demand, worked out by hand ----------
@@ -73,13 +73,14 @@ def test_every_customer_kind_has_a_pool_and_the_scarce_kinds_are_the_company_kin
     pools = sheet["pools"]
     assert set(pools) == set(vocabulary.ELIGIBILITY)
     assert pools["any"]["total"] == 6000
-    assert max(pools[k]["total"] for k in ("company", "shell_like", "trader", "cash_business")) < pools["person"]["total"] / 10
+    assert max(pools[k]["total"] for k in ("company", "shell_like", "trader", "cash_business")) < pools["person"]["total"] / 6
 
 
 def test_the_worksheet_reports_that_a_five_percent_share_of_companies_leaves_scenarios_without_customers(sheet):
-    unplaced = sum(sheet["placement"]["unplaced"].values())
-    assert sheet["placement"]["placed"] + unplaced == 720 and unplaced > 0 and not capacity.enough(sheet)
-    kinds = {BY[key] for key in sheet["placement"]["unplaced"]}
+    five = sheet["what_if"][0.05]
+    unplaced = sum(five["unplaced"].values())
+    assert five["placed"] + unplaced == 720 and unplaced > 0
+    kinds = {BY[key] for key in five["unplaced"]}
     assert kinds <= {"company", "shell_like", "trader", "cash_business"}  # only company kinds ever run short
 
 
@@ -89,6 +90,7 @@ BY = {(t["typology"], t["id"]): t["customers"]["type"] for t in TEMPLATES}
 def test_a_larger_share_of_companies_places_every_scenario_as_a_what_if(sheet):
     what = sheet["what_if"][0.15]
     assert what["placed"] == 720 and not what["unplaced"]
+    assert capacity.enough(sheet) and sheet["placement"]["placed"] == 720  # and so does the approved 12.5% (D-150)
     assert sheet["business_share"] == C6_DEV.business_share  # the recipe itself was not changed
 
 
@@ -101,6 +103,19 @@ def test_the_sharing_budget_is_72_scenarios_36_links_and_names_only_the_four_ent
     assert (s["cap_scenarios"], s["cap_pairs"], s["scenarios"]) == (72, 36, 720)
     assert 72 <= s["scenarios_able"] <= 720
     assert set(s["by_entity_type"]) <= {"BUSINESS", "COUNTERPARTY", "DEVICE", "WALLET"}  # never a customer or an account
+
+
+def test_the_approved_share_keeps_customer_type_inside_the_limit(sheet):
+    clue = sheet["clue"]
+    assert clue["scenario_vs_ordinary"] <= 0.60 and clue["laundering_vs_look_alike"] <= 0.60
+    assert sheet["what_if"][0.05]["clue"]["scenario_vs_ordinary"] > clue["scenario_vs_ordinary"]
+
+
+def test_a_yes_or_no_clue_is_measured_by_the_gap_between_the_two_shares():
+    placement = {"types": {"laundering": [True, False, False, False], "look_alike": [True, True, False, False], "ordinary": [False] * 8}}
+    clue = capacity.type_clue(placement)
+    assert clue["laundering_vs_look_alike"] == pytest.approx(0.5 + (0.5 - 0.25) / 2)
+    assert clue["scenario_vs_ordinary"] == pytest.approx(0.5 + 0.375 / 2)
 
 
 def test_placing_scenarios_is_repeatable(sheet):

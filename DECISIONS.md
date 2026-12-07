@@ -1919,7 +1919,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-144 - Generator and data-model versioning for stage 6C: profiles, a tag, a lock
 - Date: 2026-12-06
-- Status: Accepted as a design by the owner; step 0A done (the tag exists); step 1 done (the DM2 design and the pinned DM1 view); step 2 done (the `c6` profile, generator version 0.2.0, the manifest and the lock); step 3 done (Bronze and Silver under DM2, D-148); step 4 done (vocabulary, interpreter, development templates, signatures, capacity, D-149).
+- Status: Accepted as a design by the owner; step 0A done (the tag exists); step 1 done (the DM2 design and the pinned DM1 view); step 2 done (the `c6` profile, generator version 0.2.0, the manifest and the lock); step 3 done (Bronze and Silver under DM2, D-148); step 4 done (vocabulary, interpreter, development templates, signatures, capacity, D-149); step 5 done (the templates in the c6 data, D-150).
 - Decision: The existing generator gets versioned profiles instead of a second copy of the package. The original (generator `0.1.0`, data model `DM1`, default profile) is preserved; Stage 6C adds generator `0.2.0`, data model `DM2` and profile `c6`, with development datasets `c6_a` and `c6_b` and sealed datasets `6C-C` and `6C-D`. The exact baseline is the Git tag `gen-v0.1.0-pilot` (annotated, at commit `5b1440e598b69e7113469b222c23480590f4db46`), whose message records the fingerprints, the DM1 hashes, the environment and the measured test result. Both original dataset fingerprints stay as permanent tests. DM1 output must stay fingerprint-identical and its table column lists unchanged; the default profile keeps writing `0.1.0` into the answer key (C-071). Each dataset gets a manifest (generator version, Git commit, data-model version, profile, seed, configuration hash, dependency versions, a checksum per output file) and a lock that refuses a changed code identity, a changed configuration, a missing file or a changed checksum. Only a clean commit can be locked; a sealed dataset's manifest holds the commitment id, never the seed.
 - Options considered: copying the whole generator into a `generator_v2` package (rejected: duplicates about 4,900 lines of generator and scenario code and the data model would still need a DM1 and a DM2 view; kept as the fallback); raising the global version number (rejected: C-071); resuming old folders with new code (rejected: the generator already refuses it).
 - Trade-off we accept: one code base carries two behaviours, so the pinned fingerprints and the DM1 view hash must be tested at every step.
@@ -1972,6 +1972,25 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Tests: `tests/test_platform_c6_vocabulary.py`, `tests/test_platform_c6_templates.py` (every template at three difficulties, determinism, hand-checked first-template sequences for all 12 typologies, evaluation-only isolation) and `tests/test_platform_c6_capacity.py`.
 - Who decided: the owner (the step and the safeguards); Claude (the build).
 
+## D-150 - Gate G2 design decisions and stage 6C-2 step 5: the templates inside the c6 data
+- Date: 2026-12-06
+- Status: Approved by the owner (the seven G2 decisions, with step 5); built and tested on this computer. **Step 5 is not complete: an answer leak in payment amounts (C-077) and the pooled payment margin are open, waiting for the owner.** No development dataset (c6-dev) was written to disk; the small dry-run dataset was written to temporary folders for checking. Nothing ran in Databricks, no sealed content was read and no agent was started.
+- Owner's decisions: 12.5% companies; suitable stories re-expressed with self-employed individuals and outside group companies, entity types kept legally right, SHELL T3 keeps its three company customers; 180 days of history plus 365 monitored days (c6 only) with continuous onboarding and new-account stories that match account opening; at most 72 intentionally shared scenarios, ordinary hubs allowed, k = 3 ordinary users (report k = 5 too), no uncontrolled incidental sharing; the pooled payment margin of D-146 stays (type-by-type comparisons are added, not substituted; volume is not raised to force a pass); stories up to 180 days, "slow" means at least 60; D-146's leakage test unchanged.
+- Population (c6 only; every DM1 recipe is byte for byte as before): exactly 12.5% companies (31 or 32 per 250); 30% of customers join between shortly before the period and 45 days before its end, 45% of those in one of six campaign weeks per group; ordinary activity is weighted by the time an account has been open, so a newcomer does not squeeze a year of payments into a few weeks; a list of outside parties with more of the specialised kinds (`party_mix` "c6", 164 per batch).
+- Recipes: `c6-dev` is 545 days, 12.5% companies and 121,120 payments per part of 2,000 customers. The count keeps the normal recipe's payments per month (D-080); the same 40,000 over 545 days would have cut every account's activity to a third. It is a consequence of the period, not a change made to pass a check. `c6-dry` keeps its 500 customers and 5,000 payments (it tries the machinery and says nothing about volumes) and holds each of the 108 templates once. A new setting `scenario_plan` ("full" or "templates") is left out of the saved settings when empty, so no earlier recipe's hash changes.
+- Assignment (`generator/c6/plan.py`): per part, 240 scenarios (per typology 20; over three parts 20 laundering and 40 look-alike), rarest kind of customer first, batches filled evenly (30 each). The part number alone fixes the split (7, 7 and 6 laundering stories), so a part never depends on how many parts exist (D-074). The start day is chosen to fit the story's length; a story about new accounts starts 3 to 30 days after the newest member's account opened; every other story uses accounts at least 30 days old. A scenario that finds no customers stops generation.
+- Playing (`generator/c6/plant.py`): each template's promises are checked as it is written; a broken promise stops generation. The template id, signature and links go only to the evaluation tables `scenario_template` and `scenario_link`.
+- Sharing (`generator/c6/sharing.py`, `quality/sharing.py`): a specialised party and a party made for a story serve one typology per batch; busy parties stay open. Links are planned only on companies, devices, wallets, new parties and specialised parties, and a linked party belongs to its two scenarios alone. An audit classes every shared entity as intentional, ordinary or incidental.
+- DM2 content: every company has a registration number (its own random stream); list entries carry a made-up programme; about 40% of the ordinary entries carry identifiers and about 30% aliases, so neither marks a planted entry; a story's identifier is the customer's own (person or company).
+- Templates changed: CASH_INTENSIVE T3, L1, L3, L5 and STRUCTURING L4 are self-employed individuals (new word `sole_trader`); SHELL T4 and L5 have one customer company, the sister company banking elsewhere; SANCTIONS T2, L3 and L5 are individuals; CASH_INTENSIVE T2 and L2 run about four months, L5 about two and a half, FUNNEL T4 about three (every "slow" story is now at least 60 days).
+- Checker: c6 data are loaded and checked under DM2 (every new link and CHECK rule), plus rules for the link cap, linked entities, new-account ages and incidental sharing. The first generator's evidence rules describe its own stories and are not applied to c6.
+- Version: generator 0.2.0 is unchanged: no locked c6 dataset and no published c6 manifest existed. The template files are now part of the code fingerprint, so a changed template can never resume or extend a folder made with another.
+- Measured on development seeds 61000001 and 62000001 (full population, not the grouped test of step 7): all 720 scenarios placed on both; customer type alone gives 0.572 (scenario against ordinary) and 0.515 and 0.517 (laundering against look-alike), limit 0.60; new accounts 3 to 59 days old at their story's start; 16.7% of customers join during the monitored year; links 29 and 25 pairs (58 and 50 scenarios, at most 72); on six batches of seed A, 94 entities shared across typologies, 8 intentional, 86 ordinary, 0 incidental at k = 3 and at k = 5.
+- Not met, reported and left as it is: on one part (8 batches), payments per customer of scenario customers against ordinary ones differ by +23% in the mean and +34% in the median (pooled), against the 10% margin of D-146. Individuals +4% and +17%, companies +28% and +41%. Even without the stories' own payments the pooled difference is +11% and +15%: scenario customers are more often companies, and those companies are the busy kinds (cash businesses and traders). The formal check with confidence intervals is step 7.
+- Options considered: dealing scenarios at random (rejected: step 4 showed it fails); raising the payment count until the margin passes (refused by the owner); sharing nothing between typologies (rejected: ordinary relationships must stay); linking exchanges and shops (rejected: many customers use them, so a link there means nothing).
+- Limits: price history (DM2) is still empty (not in step 5's list); late arrival is step 6; past cases still fall on days 35 to 60 of the history; 22 of 46 scenario wallets and every scenario-made parent company are used by no ordinary customer (a possible clue for step 7).
+- Who decided: the owner (the seven decisions); Claude (the build, the c6 payment count and the party list).
+
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
 - Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
@@ -1999,6 +2018,35 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: `choose_people` accepted every customer within the window on either side of a starting customer, so two of them could be twice the window apart.
 - Fix: the window now runs forward from the earliest customer, so the whole group is inside it. The capacity worksheet was made again (877 customers used instead of 879; the placement counts did not change).
 - Lesson: "within N days of each other" is a statement about the whole group; test the spread, not one distance.
+
+### C-074 - "New account" stories were not using new accounts
+- Date: 2026-12-06
+- Symptom: Found in the capacity review: at the start of a story about new accounts the accounts were 122 days old on average with a 180-day period and 210 days with 365; nobody joined after day 58.
+- Cause: the first generator's onboarding stops at day 60 and its start days are drawn without looking at the accounts.
+- Fix: c6 customers join through the whole period, and a new-account story's start is chosen from its members' opening days (3 to 59 days old, measured).
+- Lesson: a pattern's words ("new", "recent") need a check on the data, not only on the code that chooses the customers.
+
+### C-075 - A template's length was underestimated, so a payment fell outside the period
+- Date: 2026-12-06
+- Symptom: two batches of seed 62000001 stopped with "payment on day 548 is outside the period".
+- Cause: `span_days` ignored the span of crypto purchases and the stagger of chains, rings and one-per-member steps; one look-alike could run 44 days while it declared under one.
+- Fix: `span_days` counts them; a scan of every template 40 times found none running past its declared span.
+- Lesson: a bound used for scheduling must be tested against what the code really does.
+
+### C-076 - Two checker rules did not fit what c6 stories do
+- Date: 2026-12-06
+- Symptom: the dry run failed "ownership at most 100%" for three companies and "invoice payment is between its parties" for three payments.
+- Cause: (1) a story added an owner on top of the existing one (a real defect of the interpreter); (2) the invoice rule assumed one side of an invoice payment is outside the bank, but two customer companies can settle an invoice.
+- Fix: (1) the existing owner keeps only what is left; (2) the rule accepts two accounts when both holders are the invoice's parties, and still refuses a stranger (tested both ways).
+- Lesson: run the checker on new kinds of data before trusting that it still means what it says.
+
+### C-077 - Scenario payments are mostly whole dollar amounts (OPEN)
+- Date: 2026-12-06
+- Symptom: found while preparing the step 5 report: on four batches of c6-dev, 58.9% of scenario payments have no cents against 6.4% of all other payments (the first generator: 12.7% against 6.5% on its half-size set).
+- Cause: the c6 interpreter (written in step 4) draws a whole number when a template gives a range of whole numbers, so most scenario amounts are whole dollars. Ordinary payments are drawn to the cent.
+- Why the tests missed it: the older checker prints this clue as information and nothing in the c6 tests compares amounts of scenario and ordinary payments.
+- Fix: none yet; the owner asked that failed checks be reported and wait for approval. Proposed: draw cents for template amounts in the way ordinary payments do (about 7% round), and a test that holds the two shares close.
+- Lesson: a new writer of payments needs the same-look test before its data are called ready.
 
 ## Challenge log
 

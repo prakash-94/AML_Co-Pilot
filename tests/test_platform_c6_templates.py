@@ -6,7 +6,6 @@ uses Databricks, a dataset or a held-out template.
 """
 
 import json
-from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -15,15 +14,15 @@ import pytest
 from aml_platform import model
 from aml_platform.generator import reference
 from aml_platform.generator.activity import GenerationError, Ledger
-from aml_platform.generator.c6 import interpreter, signature, vocabulary
-from aml_platform.generator.config import HALF_PART
+from aml_platform.generator.c6 import interpreter, plan, signature, vocabulary
+from aml_platform.generator.config import C6_DRY
 from aml_platform.generator.population import build_cell
 from aml_platform.generator.reference import HOME_COUNTRY
 from aml_platform.generator.scenarios.base import Context, Slot
 from aml_platform.generator.seeded import stream
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = replace(HALF_PART, profile="c6", customers=500, accounts=1000, payments=5000, customers_per_batch=250)
+CFG = C6_DRY  # the small c6 recipe: 545 days, 12.5% companies (D-150)
 TEMPLATES = vocabulary.load_folder()
 KEYS = [(t["typology"], t["id"]) for t in TEMPLATES]
 BY_KEY = dict(zip(KEYS, TEMPLATES, strict=True))
@@ -45,8 +44,10 @@ def play(cell_, template: dict, number: int = 1):
     """Input: a population, a template and a scenario number. Output: (context, outcome) of one run in a fresh ledger."""
     ledger = Ledger(cell_)
     rng = stream(CFG.seed, "test", template["typology"], template["id"], number)
-    people = interpreter.choose_people(cell_, template, rng)
+    # chosen as the generator chooses them: the story fits the period and its accounts are open (D-150)
+    people, start = next(found for found in (plan.choose(CFG, cell_, template, rng, set()) for _ in range(50)) if found)
     ctx = Context(ledger, Slot(number, template["typology"], template["id"][0] == "T", "A", DIFFICULTY[number]), people)
+    ctx.start = start
     ledger.scenario_id = ctx.id  # as the batch writer does, so the answer key collects the records
     outcome = interpreter.run(ctx, template)
     ledger.scenario_id = None
@@ -299,15 +300,16 @@ def test_the_interpreter_makes_no_answer_key_row_of_its_own(cell):
     assert not any(hasattr(out, name) for name in ("scenario_template", "scenario_link", "signature", "template"))
 
 
-def test_no_landing_bronze_silver_gold_detection_or_quality_code_imports_the_templates():
+def test_no_bronze_silver_gold_detection_or_cloud_code_imports_the_templates():
     users = []
-    for folder in ("bronze", "silver", "gold", "detection", "quality", "cloud", "generator"):
+    for folder in ("bronze", "silver", "gold", "detection", "quality", "cloud", "generator", "migrations"):
         for path in (ROOT / "aml_platform" / folder).rglob("*.py"):
             if "generator/c6" in path.as_posix():
                 continue
             if "generator.c6" in path.read_text(encoding="utf-8"):
                 users.append(path.relative_to(ROOT).as_posix())
-    assert users == []  # the batch builder starts using the templates in a later step, behind the c6 profile
+    # Only the generator's batch writer and the checker of generated data (which reads the answer key anyway) use them (D-150).
+    assert sorted(users) == ["aml_platform/generator/batches.py", "aml_platform/quality/c6.py", "aml_platform/quality/checks.py"]
 
 
 def test_the_default_profile_does_not_use_the_interpreter():

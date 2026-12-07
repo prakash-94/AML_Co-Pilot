@@ -55,7 +55,8 @@ class OutputError(RuntimeError):
 
 def code_fingerprint() -> str:
     """Output: a short code that changes when the generator or the data model changes."""
-    files = sorted([*(PACKAGE / "generator").rglob("*.py"), PACKAGE / "model.py", model.SPEC_PATH])
+    # The scenario templates are data that decides what is generated, so they are part of the code identity (D-150).
+    files = sorted([*(PACKAGE / "generator").rglob("*.py"), *(PACKAGE / "generator").rglob("*.json"), PACKAGE / "model.py", model.SPEC_PATH])
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.name.encode() + path.read_bytes().replace(b"\r\n", b"\n"))

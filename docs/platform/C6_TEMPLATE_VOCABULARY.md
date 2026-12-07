@@ -1,4 +1,4 @@
-# Stage 6C-2 step 4: the scenario vocabulary (D-149)
+# Stage 6C-2: the scenario vocabulary (step 4, D-149; changed in step 5, D-150)
 
 This page lists every word a development template may use. The code that checks the words is
 `aml_platform/generator/c6/vocabulary.py`; a test fails if a word is allowed there and missing here.
@@ -12,7 +12,7 @@ in a template, so a template cannot describe how a pattern is caught.
 one payment at a time. The same template, the same seed and the same world give the same payments. The definitions of the
 twelve typologies (`typologies.json`) are kept apart from the generator code.
 
-**Only these templates exist at step 4.** Four development templates (T1 to T4) and five look-alike families (L1 to L5) for each
+**Only these development templates exist.** Four development templates (T1 to T4) and five look-alike families (L1 to L5) for each
 of the 12 typologies: 108 files in `aml_platform/generator/c6/templates_dev/`. No sealed template exists here.
 
 ## The 12 typologies
@@ -50,6 +50,7 @@ reusing a test the generator already has:
 | shell_like | a company that looks like an empty shell |
 | trader | a company that trades goods |
 | cash_business | a company that takes in cash |
+| sole_trader | a self-employed individual with business income: no company exists, and the account is the person's own |
 
 ## Actors (who and what takes part)
 
@@ -105,8 +106,9 @@ Each step has an `op`:
 - **Amounts** (`usd`) are written in one of these forms only: a constant, a range `[low, high]`, `{normal, hard}` (one amount
   for an ordinary build and a different one for a hard build), `share_of` another step, `declared_cash_multiple`,
   `income_multiple`, or `invoice_total` with a `factor`.
-- **Time** is written as days from the start (`at`), at most 58 days, with an optional `hour`; a small random shift of under
-  three quarters of an hour is added from the generator's seeded random numbers.
+- **Time** is written as days from the start (`at`), at most 180 days, with an optional `hour`; a small random shift of under
+  three quarters of an hour is added from the generator's seeded random numbers. A story with `hides_by: slow` runs at least
+  60 days, and promises it in `expect.span_days`.
 
 ## Expect (what the finished story must contain)
 
@@ -119,6 +121,17 @@ definition, so a story cannot be missing the thing that makes it that typology.
 If a story cannot be told with these words without becoming artificial, the step stops and reports it instead of inventing
 data.
 
+## How the generator uses a template (step 5)
+
+- **Customers** are of the kind the template asks for, one story each. A story about new accounts (`recent_joiner`) starts 3
+  to 30 days after the newest member's account was opened; every other story uses accounts at least 30 days old at its start.
+- **Start day:** chosen so that the whole story fits inside the 365 monitored days.
+- **Outside parties:** a specialised party (import and export, professional services, property, luxury goods, jewellery,
+  vehicles, art) and a party made for a story serve one typology only in their batch. Busy ordinary parties (shops,
+  utilities, payroll firms, banks, exchanges, people) may serve any story.
+- **List entries:** `identifier_from` writes the customer's own identifier of the right kind: a person's national number or a
+  company's registration number. Every entry, ordinary ones included, carries a made-up programme.
+
 ## The signature (evaluation only)
 
 `signature.py` turns a template into a short list of coarse words: shape, hides_by, a speed band, a customers band, an
@@ -129,5 +142,7 @@ quality or cloud code reads them or imports the c6 package (a test checks this).
 
 ## Sharing and capacity
 
-At most 72 scenarios (36 pairs) may share an outside entity. `capacity.py` works out how many customers the 720 planned
+At most 72 scenarios (36 pairs) of a development dataset may take part in a planned link: two scenarios of different
+typologies using one company, device, wallet, new party or specialised party on purpose (an actor marked `shareable`).
+The link is recorded only in the evaluation table `scenario_link`. `capacity.py` works out how many customers the 720 planned
 scenarios need and whether the population has them; see `PHASE6C_CAPACITY_WORKSHEET.md`.

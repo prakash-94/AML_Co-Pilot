@@ -3,9 +3,11 @@ keys, links and CHECK rules). The pipeline rules and extra data rules below are 
 return the FAILING rows, so each can later run as Spark SQL with small changes.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 
 from aml_platform import model
+from aml_platform.generator.c6.plan import part_items
 from aml_platform.generator.config import GeneratorConfig
 from aml_platform.quality.loader import Dataset, sql_name
 from aml_platform.quality.sql_rules import table_rule_queries
@@ -30,7 +32,7 @@ class Result:
 def _loaded_tables(data: Dataset) -> dict[str, dict]:
     """Output: the model tables that were loaded."""
     present = {r[0] for r in data.rows("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    return {full: t for full, t in model.tables().items() if sql_name(full) in present}
+    return {full: t for full, t in model.tables(data.data_model).items() if sql_name(full) in present}
 
 
 def table_rules(data: Dataset) -> list[Result]:
@@ -174,10 +176,15 @@ PIPELINE_QUERIES = {
         f"""
         SELECT p.transaction_id FROM {_PAYMENT} p JOIN silver_trade_invoice i USING (invoice_id)
         LEFT JOIN silver_counterparty c ON c.counterparty_id = coalesce(p.beneficiary_counterparty_id, p.originator_counterparty_id)
-        WHERE c.business_id IS NULL OR c.business_id NOT IN (i.seller_business_id, i.buyer_business_id)
+        WHERE ((p.originator_account_id IS NULL OR p.beneficiary_account_id IS NULL)
+        AND (c.business_id IS NULL OR c.business_id NOT IN (i.seller_business_id, i.buyer_business_id)))
         OR NOT EXISTS (SELECT 1 FROM silver_account_holder h JOIN silver_customer u USING (customer_id)
         WHERE h.account_id = coalesce(p.originator_account_id, p.beneficiary_account_id) AND h.holder_role = 'PRIMARY'
-        AND u.business_id IN (i.seller_business_id, i.buyer_business_id))""",
+        AND u.business_id IN (i.seller_business_id, i.buyer_business_id))
+        OR (p.originator_account_id IS NOT NULL AND p.beneficiary_account_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM silver_account_holder h JOIN silver_customer u USING (customer_id)
+        WHERE h.account_id = p.beneficiary_account_id AND h.holder_role = 'PRIMARY'
+        AND u.business_id IN (i.seller_business_id, i.buyer_business_id)))""",
     ),
     "shipment_not_before_invoice": (
         "silver.shipment",
@@ -293,8 +300,11 @@ def pipeline_rules(data: Dataset) -> list[Result]:
     return results
 
 
-def period_rules(data: Dataset, cfg: GeneratorConfig) -> list[Result]:
-    """Output: results of rules about dates, sizes, repeated rows and pattern coverage."""
+def period_rules(data: Dataset, cfg: GeneratorConfig, parts: int = 1) -> list[Result]:
+    """Input: the data, the settings of the whole dataset and its number of parts.
+
+    Output: results of rules about dates, sizes, repeated rows and pattern coverage.
+    """
     start, end, watch = (
         cfg.period_start.isoformat(),
         cfg.period_end.isoformat(),
@@ -352,6 +362,7 @@ def period_rules(data: Dataset, cfg: GeneratorConfig) -> list[Result]:
         ),
     )
     wrong = 0
+    planned = c6_planned_counts(cfg, parts) if cfg.profile == "c6" else {}
     for code, _ in model.typologies():
         illicit = data.one(
             "SELECT count(*) FROM eval_scenario WHERE typology_code = ? AND is_illicit = 1", code
@@ -359,10 +370,10 @@ def period_rules(data: Dataset, cfg: GeneratorConfig) -> list[Result]:
         innocent = data.one(
             "SELECT count(*) FROM eval_scenario WHERE typology_code = ? AND is_illicit = 0", code
         )
-        wrong += (
-            illicit != cfg.illicit_per_typology
-            or innocent != cfg.illicit_per_typology * cfg.lookalikes_per_illicit
-        )
+        expected = (
+            planned.get((code, True), 0), planned.get((code, False), 0)
+        ) if planned else (cfg.illicit_per_typology, cfg.illicit_per_typology * cfg.lookalikes_per_illicit)
+        wrong += (illicit, innocent) != expected
     add("eval.scenario", "all_12_typologies_with_look_alikes", len(model.typologies()), wrong)
     add(
         "eval.scenario_entity",
@@ -378,6 +389,11 @@ def period_rules(data: Dataset, cfg: GeneratorConfig) -> list[Result]:
     return results
 
 
-def run_all(data: Dataset, cfg: GeneratorConfig) -> list[Result]:
+def c6_planned_counts(cfg: GeneratorConfig, parts: int) -> Counter:
+    """Input: c6 settings and the number of parts. Output: (typology, laundering?) -> how many scenarios the plan holds."""
+    return Counter((i.typology, i.illicit) for part in range(1, parts + 1) for i in part_items(cfg, part))
+
+
+def run_all(data: Dataset, cfg: GeneratorConfig, parts: int = 1) -> list[Result]:
     """Output: every data-quality result."""
-    return table_rules(data) + pipeline_rules(data) + period_rules(data, cfg)
+    return table_rules(data) + pipeline_rules(data) + period_rules(data, cfg, parts)
