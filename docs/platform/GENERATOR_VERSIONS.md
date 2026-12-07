@@ -95,7 +95,9 @@ A manifest (`dataset_manifest.json`, in the dataset's private folder) records: g
 
 **Built in step 3:** Bronze and Silver read and load DM2 on the local stand-in (the data model travels in `Places`, default DM1; a DM2 release list is marked and never read as DM1), and listed identifiers are tokenised by type (`docs/platform/IDENTIFIER_PRIVACY.md`). Nothing is provisioned in Databricks and there is no migration.
 
-**Not built yet:** any real DM2 content such as templates, identifiers, price history and late arrival (steps 4 to 6); the leakage checks (step 7); the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.
+**Built in step 4:** the c6 package (vocabulary, interpreter, 108 development templates, signatures, capacity worksheet; D-149). It is separate from the batch writer and imported by nothing else, so the DM1 and c6 data are unchanged and every pinned fingerprint holds.
+
+**Not built yet:** wiring templates into datasets, identifiers, price history and late arrival (steps 5 and 6); the leakage checks (step 7); the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.
 
 ## Measured in step 2
 

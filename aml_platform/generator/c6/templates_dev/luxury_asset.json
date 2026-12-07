@@ -1,0 +1,897 @@
+[
+ {
+  "id": "T1",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Cash-funded purchase",
+  "story": "A car is bought with recently paid-in cash, beyond the buyer's declared income.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "modest_spender",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "dealer": {
+    "kind": "party",
+    "category": "VEHICLES",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "income_multiple": [
+      0.4,
+      0.9
+     ]
+    },
+    "count": [
+     4,
+     8
+    ],
+    "span": [
+     6,
+     14
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 9500,
+    "tag": "cash"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "cash",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dealer",
+    "at": {
+     "after": "cash",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    40
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "near_limit_cash"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Several dealers",
+  "story": "A person pays several dealers in a short time and later receives money from a resale.",
+  "shape": "scatter_gather",
+  "hides_by": "split",
+  "customers": {
+   "type": "modest_spender",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "funder": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "jewellers": {
+    "kind": "party",
+    "category": "JEWELLERY",
+    "count": 2,
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "art": {
+    "kind": "party",
+    "category": "ART",
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "cars": {
+    "kind": "party",
+    "category": "VEHICLES",
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "resale": {
+    "kind": "party",
+    "category": "LUXURY_GOODS",
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     60000,
+     160000
+    ],
+    "from": "funder",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "funding"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.2,
+      0.22
+     ]
+    },
+    "from": "me",
+    "to": "jewellers",
+    "each": true,
+    "stagger": [
+     0.5,
+     2
+    ],
+    "at": {
+     "after": "funding",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "purchases"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.2,
+      0.22
+     ]
+    },
+    "from": "me",
+    "to": "art",
+    "at": {
+     "after": "purchases",
+     "days": [
+      0.5,
+      2
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase_art"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.2,
+      0.22
+     ]
+    },
+    "from": "me",
+    "to": "cars",
+    "at": {
+     "after": "purchase_art",
+     "days": [
+      0.5,
+      2
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase_car"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.3,
+      0.45
+     ]
+    },
+    "from": "resale",
+    "to": "me",
+    "at": {
+     "after": "purchase_car",
+     "days": [
+      8,
+      20
+     ]
+    },
+    "hour": 12,
+    "tag": "resale"
+   }
+  ],
+  "expect": {
+   "payments": [
+    6,
+    6
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    6
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Paid by third parties",
+  "story": "Other people pay the buyer, who pays a jeweller straight away.",
+  "shape": "fan_in",
+  "hides_by": "split",
+  "customers": {
+   "type": "modest_spender",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "others": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     2,
+     4
+    ]
+   },
+   "dealer": {
+    "kind": "party",
+    "category": "JEWELLERY",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     8000,
+     30000
+    ],
+    "from": "others",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.3,
+     1
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "gifts"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "gifts",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dealer",
+    "at": {
+     "after": "gifts",
+     "days": [
+      0.5,
+      2
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    5
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "several_senders",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Art through an agent",
+  "story": "A buyer pays an agent abroad much more than needed and part comes back later.",
+  "shape": "chain",
+  "hides_by": "blend",
+  "customers": {
+   "type": "modest_spender",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "agent": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES",
+    "foreign": true,
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     90000,
+     250000
+    ],
+    "from": "me",
+    "to": "agent",
+    "at": 0.4,
+    "hour": 11,
+    "tag": "purchase"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "purchase",
+     "of": [
+      0.12,
+      0.25
+     ]
+    },
+    "from": "agent",
+    "to": "me",
+    "at": {
+     "after": "purchase",
+     "days": [
+      12,
+      30
+     ]
+    },
+    "hour": 12,
+    "tag": "refund"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "foreign_wire",
+   "round_trip"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Wealthy customer",
+  "story": "A well-paid person buys a car from a dealer out of savings.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "employer": {
+    "kind": "party",
+    "category": "PAYROLL"
+   },
+   "dealer": {
+    "kind": "party",
+    "category": "VEHICLES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     6000,
+     12000
+    ],
+    "from": "employer",
+    "to": "me",
+    "at": 0.3,
+    "hour": 9,
+    "tag": "pay"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     25000,
+     70000
+    ],
+    "from": "me",
+    "to": "dealer",
+    "at": {
+     "after": "pay",
+     "days": [
+      3,
+      12
+     ]
+    },
+    "hour": 12,
+    "tag": "car"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Collector",
+  "story": "A collector buys art twice over six weeks and sells one piece.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "d1": {
+    "kind": "party",
+    "category": "ART"
+   },
+   "d2": {
+    "kind": "party",
+    "category": "ART"
+   },
+   "buyer": {
+    "kind": "party",
+    "category": "ART",
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     12000,
+     60000
+    ],
+    "from": "me",
+    "to": "d1",
+    "at": 0.3,
+    "hour": 11,
+    "tag": "buy1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     12000,
+     60000
+    ],
+    "from": "me",
+    "to": "d2",
+    "at": {
+     "after": "buy1",
+     "days": [
+      15,
+      28
+     ]
+    },
+    "hour": 11,
+    "tag": "buy2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     10000,
+     45000
+    ],
+    "from": "buyer",
+    "to": "me",
+    "at": {
+     "after": "buy2",
+     "days": [
+      4,
+      12
+     ]
+    },
+    "hour": 11,
+    "tag": "sale"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Company vehicle",
+  "story": "A company buys a delivery vehicle from its account.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "customers": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL",
+    "count": 2
+   },
+   "dealer": {
+    "kind": "party",
+    "category": "VEHICLES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     8000,
+     30000
+    ],
+    "from": "customers",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     1,
+     3
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "sales"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     20000,
+     60000
+    ],
+    "from": "me",
+    "to": "dealer",
+    "at": {
+     "after": "sales",
+     "days": [
+      5,
+      15
+     ]
+    },
+    "hour": 12,
+    "tag": "vehicle"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Wedding jewellery",
+  "story": "Family gifts pay for wedding jewellery.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "family": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": 3
+   },
+   "dealer": {
+    "kind": "party",
+    "category": "JEWELLERY"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     2000,
+     6000
+    ],
+    "from": "family",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.5,
+     3
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "gifts"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "gifts",
+     "of": [
+      0.9,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "dealer",
+    "at": {
+     "after": "gifts",
+     "days": [
+      5,
+      15
+     ]
+    },
+    "hour": 12,
+    "tag": "rings"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    4
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "LUXURY_ASSET",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Trade-in sale",
+  "story": "A person buys a car and is paid for the old one by the same dealer.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "dealer": {
+    "kind": "party",
+    "category": "VEHICLES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     25000,
+     70000
+    ],
+    "from": "me",
+    "to": "dealer",
+    "at": 0.3,
+    "hour": 12,
+    "tag": "car"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "car",
+     "of": [
+      0.2,
+      0.4
+     ]
+    },
+    "from": "dealer",
+    "to": "me",
+    "at": {
+     "after": "car",
+     "days": [
+      0.5,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "trade_in"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "round_trip"
+  ]
+ }
+]

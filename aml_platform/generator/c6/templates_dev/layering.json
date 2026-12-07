@@ -1,0 +1,924 @@
+[
+ {
+  "id": "T1",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Three-hop chain",
+  "story": "Money passes through 3 customers' accounts within 72 hours, 1 to 3 percent kept at each hop, and leaves abroad.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "any",
+   "count": 3
+  },
+  "actors": {
+   "a": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "b": {
+    "kind": "subject",
+    "who": 1,
+    "role": "PASS_THROUGH"
+   },
+   "c": {
+    "kind": "subject",
+    "who": 2,
+    "role": "PASS_THROUGH"
+   },
+   "src": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "dst": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     20000,
+     90000
+    ],
+    "from": "src",
+    "to": "a",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "in"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.97,
+      0.99
+     ]
+    },
+    "from": "a",
+    "to": "b",
+    "at": {
+     "after": "in",
+     "days": [
+      0.2,
+      0.8
+     ]
+    },
+    "hour": 11,
+    "tag": "hop1"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "hop1",
+     "of": [
+      0.97,
+      0.99
+     ]
+    },
+    "from": "b",
+    "to": "c",
+    "at": {
+     "after": "hop1",
+     "days": [
+      0.2,
+      0.8
+     ]
+    },
+    "hour": 12,
+    "tag": "hop2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "hop2",
+     "of": [
+      0.97,
+      0.99
+     ]
+    },
+    "from": "c",
+    "to": "dst",
+    "at": {
+     "after": "hop2",
+     "days": [
+      0.2,
+      0.8
+     ]
+    },
+    "hour": 13,
+    "tag": "out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    4
+   ],
+   "kinds": [
+    "WIRE",
+    "INTERNAL_TRANSFER"
+   ],
+   "accounts": [
+    3,
+    3
+   ],
+   "counterparties": [
+    1,
+    2
+   ],
+   "span_days": [
+    0,
+    5
+   ],
+   "own_account_transfers": [
+    2,
+    2
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "quick_pass_through",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Scatter-gather",
+  "story": "One account sends to 4 to 8 intermediaries, who all pay one account.",
+  "shape": "scatter_gather",
+  "hides_by": "split",
+  "customers": {
+   "type": "any",
+   "count": [
+    6,
+    10
+   ]
+  },
+  "actors": {
+   "src": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SOURCE"
+   },
+   "sink": {
+    "kind": "subject",
+    "who": 1,
+    "role": "DESTINATION"
+   },
+   "mids": {
+    "kind": "subject",
+    "who": "rest",
+    "role": "PASS_THROUGH"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": [
+     40000,
+     140000
+    ],
+    "from": "src",
+    "to": "mids",
+    "each": true,
+    "stagger": [
+     0.1,
+     0.4
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "scatter"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "scatter",
+     "of": [
+      0.95,
+      0.98
+     ]
+    },
+    "from": "mids",
+    "to": "sink",
+    "each": true,
+    "stagger": [
+     0.1,
+     0.4
+    ],
+    "at": {
+     "after": "scatter",
+     "days": [
+      0.5,
+      1.5
+     ]
+    },
+    "hour": 13,
+    "tag": "gather"
+   }
+  ],
+  "expect": {
+   "payments": [
+    8,
+    16
+   ],
+   "kinds": [
+    "INTERNAL_TRANSFER"
+   ],
+   "accounts": [
+    6,
+    10
+   ],
+   "span_days": [
+    0,
+    10
+   ],
+   "own_account_transfers": [
+    8,
+    16
+   ]
+  },
+  "resembles": [
+   "quick_pass_through",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Round trip",
+  "story": "Money returns to its source through 3 to 4 accounts.",
+  "shape": "cycle",
+  "hides_by": "none",
+  "customers": {
+   "type": "any",
+   "count": [
+    3,
+    4
+   ]
+  },
+  "actors": {
+   "ring": {
+    "kind": "subject",
+    "who": "all",
+    "role": "PASS_THROUGH"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": [
+     15000,
+     60000
+    ],
+    "from": "ring",
+    "to": "ring",
+    "ring": true,
+    "decay": [
+     0.97,
+     0.99
+    ],
+    "stagger": [
+     0.3,
+     1.2
+    ],
+    "at": 0.3,
+    "hour": 11,
+    "tag": "loop"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    4
+   ],
+   "kinds": [
+    "INTERNAL_TRANSFER"
+   ],
+   "accounts": [
+    3,
+    4
+   ],
+   "span_days": [
+    0,
+    7
+   ],
+   "own_account_transfers": [
+    3,
+    4
+   ]
+  },
+  "resembles": [
+   "round_trip"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Cross-border hop",
+  "story": "A domestic account pays a foreign company, which pays a second domestic account.",
+  "shape": "chain",
+  "hides_by": "split",
+  "customers": {
+   "type": "any",
+   "count": 2
+  },
+  "actors": {
+   "a": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SOURCE"
+   },
+   "b": {
+    "kind": "subject",
+    "who": 1,
+    "role": "DESTINATION"
+   },
+   "firm": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     20000,
+     80000
+    ],
+    "from": "a",
+    "to": "firm",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "out"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "out",
+     "of": [
+      0.95,
+      0.98
+     ]
+    },
+    "from": "firm",
+    "to": "b",
+    "at": {
+     "after": "out",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "back"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    2,
+    2
+   ],
+   "counterparties": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ],
+   "span_days": [
+    1,
+    9
+   ]
+  },
+  "resembles": [
+   "foreign_wire",
+   "round_trip"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Salary to rent to supplier",
+  "story": "A person's pay arrives and most of it goes out to rent and shopping within days.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "employer": {
+    "kind": "party",
+    "category": "PAYROLL"
+   },
+   "landlord": {
+    "kind": "party",
+    "category": "REAL_ESTATE"
+   },
+   "shop": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     3000,
+     7500
+    ],
+    "from": "employer",
+    "to": "me",
+    "at": 0.4,
+    "hour": 9,
+    "tag": "salary"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "salary",
+     "of": [
+      0.3,
+      0.45
+     ]
+    },
+    "from": "me",
+    "to": "landlord",
+    "at": {
+     "after": "salary",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 11,
+    "tag": "rent"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "salary",
+     "of": [
+      0.05,
+      0.15
+     ]
+    },
+    "from": "me",
+    "to": "shop",
+    "at": {
+     "after": "rent",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 15,
+    "tag": "shopping"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "counterparties": [
+    3,
+    3
+   ]
+  },
+  "resembles": [
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Parent and child transfers",
+  "story": "A parent sends money to a grown child, who passes part to a landlord.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 2
+  },
+  "actors": {
+   "parent": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "child": {
+    "kind": "subject",
+    "who": 1,
+    "role": "SUBJECT"
+   },
+   "landlord": {
+    "kind": "party",
+    "category": "REAL_ESTATE"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": [
+     800,
+     3000
+    ],
+    "count": [
+     3,
+     5
+    ],
+    "span": [
+     20,
+     45
+    ],
+    "from": "parent",
+    "to": "child",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "support"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     900,
+     2200
+    ],
+    "from": "child",
+    "to": "landlord",
+    "at": {
+     "after": "support",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 11,
+    "tag": "rent"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    6
+   ],
+   "kinds": [
+    "INTERNAL_TRANSFER",
+    "ACH"
+   ],
+   "accounts": [
+    2,
+    2
+   ],
+   "own_account_transfers": [
+    3,
+    5
+   ]
+  },
+  "resembles": [
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Person moving own savings between own accounts",
+  "story": "A person moves savings from a current account to a savings account and back.",
+  "shape": "cycle",
+  "hides_by": "none",
+  "customers": {
+   "type": "multi_account",
+   "count": 1
+  },
+  "actors": {
+   "mine": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT",
+    "accounts": 2
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": [
+     5000,
+     30000
+    ],
+    "from": "mine[0]",
+    "to": "mine[1]",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "save"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "save",
+     "of": [
+      0.2,
+      0.5
+     ]
+    },
+    "from": "mine[1]",
+    "to": "mine[0]",
+    "at": {
+     "after": "save",
+     "days": [
+      10,
+      25
+     ]
+    },
+    "hour": 14,
+    "tag": "back"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "INTERNAL_TRANSFER"
+   ],
+   "accounts": [
+    2,
+    2
+   ],
+   "own_account_transfers": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "round_trip",
+   "multi_account"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Payroll processor",
+  "story": "A company takes payroll money from clients and pays many employees the same week.",
+  "shape": "scatter_gather",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "clients": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES",
+    "count": 3
+   },
+   "staff": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     6,
+     10
+    ]
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     30000,
+     90000
+    ],
+    "from": "clients",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.1,
+     0.4
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "funding"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "staff",
+    "each": true,
+    "stagger": [
+     0.05,
+     0.2
+    ],
+    "at": {
+     "after": "funding",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 10,
+    "tag": "pay_staff"
+   }
+  ],
+  "expect": {
+   "payments": [
+    9,
+    13
+   ],
+   "kinds": [
+    "WIRE",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "counterparties": [
+    9,
+    13
+   ],
+   "span_days": [
+    0,
+    7
+   ]
+  },
+  "resembles": [
+   "quick_pass_through",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "LAYERING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Reseller passing money through",
+  "story": "A reseller is paid by customers and pays foreign suppliers within days, keeping a margin.",
+  "shape": "gather_scatter",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "buyers": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL",
+    "count": 3
+   },
+   "suppliers": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "count": 2
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     15000,
+     50000
+    ],
+    "from": "buyers",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.3,
+     1
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "sales"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "sales",
+     "of": [
+      0.85,
+      0.92
+     ]
+    },
+    "from": "me",
+    "to": "suppliers",
+    "each": true,
+    "stagger": [
+     0.2,
+     0.8
+    ],
+    "at": {
+     "after": "sales",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "purchases"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    5
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    5
+   ]
+  },
+  "resembles": [
+   "quick_pass_through",
+   "foreign_wire"
+  ]
+ }
+]

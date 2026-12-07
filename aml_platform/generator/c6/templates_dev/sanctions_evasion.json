@@ -1,0 +1,815 @@
+[
+ {
+  "id": "T1",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Listed owner",
+  "story": "A listed company owns 25 to 49 percent of a customer's company, which pays abroad.",
+  "shape": "ownership_graph",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "listed": {
+    "kind": "company",
+    "industry": "HOLDING_COMPANY",
+    "country": "high_risk",
+    "role": "SCREENED_PARTY",
+    "shareable": true
+   },
+   "partner": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "ownership",
+    "owned": 0,
+    "owner": "listed",
+    "percent": [
+     25,
+     49
+    ]
+   },
+   {
+    "op": "list_entry",
+    "entry_type": "ORGANIZATION",
+    "name_from": "listed",
+    "country": "of:listed",
+    "at": -20,
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     8000,
+     42000
+    ],
+    "count": 3,
+    "span": 17,
+    "from": "me",
+    "to": "partner",
+    "at": 1,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name",
+   "high_risk_country"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Listed counterparty",
+  "story": "The customer pays a company that is owned by a listed party.",
+  "shape": "ownership_graph",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "owner": {
+    "kind": "company",
+    "industry": "HOLDING_COMPANY",
+    "country": "high_risk",
+    "role": "SCREENED_PARTY",
+    "shareable": true
+   },
+   "front": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "high_risk",
+    "category": "IMPORT_EXPORT",
+    "history": "old",
+    "business": true,
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "ownership",
+    "owned": "front",
+    "owner": "owner",
+    "percent": [
+     51,
+     100
+    ]
+   },
+   {
+    "op": "list_entry",
+    "entry_type": "ORGANIZATION",
+    "name_from": "owner",
+    "country": "of:owner",
+    "at": -15,
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     8000,
+     42000
+    ],
+    "count": 3,
+    "span": 17,
+    "from": "me",
+    "to": "front",
+    "at": 1,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name",
+   "high_risk_country"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Identifier match",
+  "story": "The customer's own national identifier equals the identifier of a listed person; the names differ.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "partner": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "list_entry",
+    "entry_type": "PERSON",
+    "name_from": "random_person",
+    "country": "home",
+    "identifier_from": 0,
+    "at": -25,
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     4000,
+     15000
+    ],
+    "count": 3,
+    "span": 17,
+    "from": "me",
+    "to": "partner",
+    "at": 1,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  }
+ },
+ {
+  "id": "T4",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Alias or spelling variant",
+  "story": "A listed person has aliases and spelling variants; the customer's identifier matches.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "partner": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "list_entry",
+    "entry_type": "PERSON",
+    "name_from": "random_person",
+    "country": "home",
+    "identifier_from": 0,
+    "at": -25,
+    "tag": "entry"
+   },
+   {
+    "op": "alias",
+    "entry": "entry",
+    "kind": "SPELLING_VARIANT"
+   },
+   {
+    "op": "alias",
+    "entry": "entry",
+    "kind": "ALIAS"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     4000,
+     15000
+    ],
+    "count": 3,
+    "span": 17,
+    "from": "me",
+    "to": "partner",
+    "at": 1,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Common-name false friend",
+  "story": "A listed person's name is like the name of a supplier, but the country and identifier differ.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "supplier": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "role": "SCREENED_PARTY",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "list_entry",
+    "entry_type": "PERSON",
+    "name_from": {
+     "near_copy_of": "supplier"
+    },
+    "country": "high_risk",
+    "at": -10,
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     800,
+     3500
+    ],
+    "count": 3,
+    "span": 20,
+    "from": "me",
+    "to": "supplier",
+    "at": 1,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Entry taken off the list",
+  "story": "A supplier was listed and later removed from the list; the customer pays the supplier before and after.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "supplier": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "medium_risk",
+    "category": "IMPORT_EXPORT",
+    "history": "old",
+    "business": true,
+    "role": "SCREENED_PARTY",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "list_entry",
+    "entry_type": "ORGANIZATION",
+    "name_from": "supplier",
+    "country": "of:supplier",
+    "at": -30,
+    "delisted_after": [
+     20,
+     28
+    ],
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     4000,
+     18000
+    ],
+    "count": 3,
+    "span": 24,
+    "from": "me",
+    "to": "supplier",
+    "at": 1,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Similar company name",
+  "story": "A supplier's name merely resembles that of a listed company, which is in another country.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "supplier": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "medium_risk",
+    "category": "IMPORT_EXPORT",
+    "history": "old",
+    "business": true,
+    "role": "SCREENED_PARTY",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "list_entry",
+    "entry_type": "ORGANIZATION",
+    "name_from": {
+     "near_copy_of": "supplier"
+    },
+    "country": "high_risk",
+    "at": 8,
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     8000,
+     40000
+    ],
+    "count": 3,
+    "span": 24,
+    "from": "me",
+    "to": "supplier",
+    "at": 0.5,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Lawful trade with higher-risk countries",
+  "story": "A trader buys from a partner in a higher-risk country, with invoices and shipments, and no list entry.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "high_risk",
+    "category": "IMPORT_EXPORT",
+    "history": "old",
+    "business": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.1
+    ],
+    "usd": [
+     8000,
+     42000
+    ],
+    "tag": "inv1",
+    "at": 1
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 1
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 5,
+    "hour": 11,
+    "tag": "p_inv1"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.1
+    ],
+    "usd": [
+     8000,
+     42000
+    ],
+    "tag": "inv2",
+    "at": 12
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv2",
+    "fractions": [
+     1.0
+    ],
+    "at": 12
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv2"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv2",
+    "at": 16,
+    "hour": 11,
+    "tag": "p_inv2"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.1
+    ],
+    "usd": [
+     8000,
+     42000
+    ],
+    "tag": "inv3",
+    "at": 23
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv3",
+    "fractions": [
+     1.0
+    ],
+    "at": 23
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv3"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv3",
+    "at": 27,
+    "hour": 11,
+    "tag": "p_inv3"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    3,
+    3
+   ],
+   "shipments": [
+    3,
+    3
+   ],
+   "foreign_payments": [
+    3,
+    3
+   ],
+   "watchlist": [
+    0,
+    0
+   ]
+  },
+  "resembles": [
+   "high_risk_country",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "SANCTIONS_EVASION",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Partly shared name words",
+  "story": "A company's name shares some words with a listed company's name; the listed one is elsewhere.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "supplier": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "medium_risk",
+    "category": "IMPORT_EXPORT",
+    "history": "old",
+    "business": true,
+    "role": "SCREENED_PARTY",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "list_entry",
+    "entry_type": "ORGANIZATION",
+    "name_from": {
+     "near_copy_of": "supplier"
+    },
+    "country": "high_risk",
+    "at": -12,
+    "tag": "entry"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": [
+     8000,
+     40000
+    ],
+    "count": 3,
+    "span": 24,
+    "from": "me",
+    "to": "supplier",
+    "at": 0.5,
+    "hour": 11,
+    "tag": "payments"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "watchlist": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "similar_name"
+  ]
+ }
+]

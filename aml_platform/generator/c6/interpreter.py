@@ -1,0 +1,465 @@
+"""Turns a declarative template into banking activity (D-149).
+
+`run(ctx, template)` plays a template step by step through the same `Context` and `Ledger` the existing scenario
+writers use, so the accounts, payments, invoices, shipments, crypto events, list entries and answer-key
+entities it makes are of exactly the same kind. Every random choice comes from `ctx.rng`, so a template, a seed and
+a scenario number always give the same activity. The interpreter holds no knowledge of any typology: what happens
+is in the template; how it is found is nowhere here.
+
+Nothing in the rows it makes names the template, its identifier or its signature (those go to the evaluation-only
+table `scenario_template`, see `signature.py`).
+"""
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+from itertools import pairwise
+
+from aml_platform.generator import names
+from aml_platform.generator.activity import GenerationError
+from aml_platform.generator.c6 import vocabulary
+from aml_platform.generator.reference import (
+    COMMODITIES,
+    FOREIGN_COUNTRIES,
+    HOME_COUNTRY,
+    RISK_BY_COUNTRY,
+    watchlist_row,
+)
+from aml_platform.generator.scenarios.base import Context, split_amount
+from aml_platform.generator.seeded import opaque_id
+
+RISK_COUNTRIES = {
+    "medium_risk": tuple(c for c, risk in RISK_BY_COUNTRY.items() if risk == "MEDIUM"),
+    "high_risk": tuple(c for c, risk in RISK_BY_COUNTRY.items() if risk == "HIGH"),
+}
+
+
+@dataclass
+class Outcome:
+    """What one template run made. The rows are the ledger's own (input-file rows), plus the DM2 rows kept apart."""
+
+    payments: list[dict] = field(default_factory=list)
+    invoices: list[dict] = field(default_factory=list)
+    shipments: list[dict] = field(default_factory=list)
+    crypto_events: list[dict] = field(default_factory=list)
+    watchlist: list[dict] = field(default_factory=list)
+    aliases: list[dict] = field(default_factory=list)  # rows for the new watchlist_alias table (DM2)
+    ownership: list[dict] = field(default_factory=list)  # ownership rows the template added
+    accounts: set = field(default_factory=set)
+    counterparties: set = field(default_factory=set)
+
+
+def choose_people(cell, template: dict, rng, used: set = frozenset()) -> list:
+    """Input: a batch, a template, a random stream and customers already taken. Output: the customers for one scenario.
+
+    They are of the kind the template asks for, and (when it asks) all joined within a window of days. Raises
+    GenerationError when the batch has too few.
+    """
+    spec = template["customers"]
+    low, high = vocabulary.people_range(template)
+    count = rng.randint(low, high)
+    rule = vocabulary.ELIGIBILITY[spec["type"]]
+    pool = [c for c in cell.customers if c.index not in used and rule(cell, c, "A")]
+    window = spec.get("window_days")
+    if window:
+        rng.shuffle(pool)
+        for seed in pool:
+            near = [c for c in pool if 0 <= c.primary.opened_day - seed.primary.opened_day <= window]
+            if len(near) >= count:
+                return rng.sample(near, count)
+        raise GenerationError(f"{template['typology']}: no {count} customers who joined within {window} days of each other")
+    if len(pool) < count:
+        raise GenerationError(f"{template['typology']}: need {count} {spec['type']} customers, have {len(pool)}")
+    return rng.sample(pool, count)
+
+
+class Player:
+    """Plays one template in one context. Keeps what the steps need to refer to each other."""
+
+    def __init__(self, ctx: Context, template: dict):
+        """Input: the scenario context and a valid template."""
+        self.ctx, self.template, self.rng = ctx, template, ctx.rng
+        self.actors: dict = {}
+        self.owners: dict = {}  # a subject actor's label -> the customer
+        self.ends: dict[str, float] = {}  # tag -> the latest day offset used
+        self.totals: dict[str, float] = {}  # tag -> US dollars paid so far
+        self.invoices: dict[str, dict] = {}
+        self.entries: dict[str, dict] = {}
+        self.out = Outcome()
+
+    # ---- numbers and time ----
+    def num(self, spec):
+        """Input: a number form. Output: one value drawn from it (integers give whole numbers)."""
+        if isinstance(spec, dict) and "normal" in spec:
+            return self.num(spec["hard"] if self.ctx.hard and "hard" in spec else spec["normal"])
+        if isinstance(spec, list):
+            low, high = spec
+            return self.rng.randint(low, high) if isinstance(low, int) and isinstance(high, int) else self.rng.uniform(low, high)
+        return spec
+
+    def offset(self, step: dict) -> float:
+        """Input: a step. Output: its day offset from the scenario start."""
+        at = step.get("at", 0)
+        if isinstance(at, dict):
+            return self.ends.get(at["after"], 0.0) + self.num(at["days"])
+        return self.num(at)
+
+    def when(self, offset: float, step: dict):
+        """Input: a day offset and a step. Output: the time of the event."""
+        hour = self.num(step["hour"]) if "hour" in step else None
+        if hour is None:
+            return self.ctx.at(offset)
+        # a little jitter, so that two events at "the same hour" do not get the same minute of the day
+        return self.ctx.at(offset + self.rng.uniform(-0.02, 0.02), int(hour))
+
+    def amount(self, spec, count: int = 1) -> float:
+        """Input: an amount form (and how many payments share it). Output: US dollars for ONE payment."""
+        if isinstance(spec, dict):
+            if "normal" in spec:
+                return self.amount(spec["hard"] if self.ctx.hard and "hard" in spec else spec["normal"], count)
+            if "share_of" in spec:
+                return self.totals.get(spec["share_of"], 0.0) * self.num(spec["of"]) / count
+            if "declared_cash_multiple" in spec:
+                declared = self.ctx.people[0].business.expected_cash or 0
+                return declared * self.num(spec["declared_cash_multiple"]) / count
+            if "income_multiple" in spec:
+                return (self.ctx.people[0].income or 0) * self.num(spec["income_multiple"]) / count
+            if "invoice_total" in spec:
+                factor = self.num(spec["factor"]) if "factor" in spec else 1.0
+                return float(self.invoices[spec["invoice_total"]]["total_amount"]) * factor / count
+        return float(self.num(spec))
+
+    # ---- actors ----
+    def country(self, word: str) -> str:
+        """Input: a country class. Output: a country code."""
+        if word == "home":
+            return HOME_COUNTRY
+        if word == "foreign":
+            return self.rng.choice(FOREIGN_COUNTRIES)
+        return self.rng.choice(RISK_COUNTRIES[word])
+
+    def make(self, label: str, actor: dict) -> None:
+        """Input: an actor's label and definition. Creates it and remembers it."""
+        ctx, kind = self.ctx, actor["kind"]
+        role = actor.get("role")
+        if kind == "subject":
+            who = actor.get("who", 0)
+            people = {"others": ctx.people[1:], "rest": ctx.people[2:], "all": ctx.people}.get(who) or [ctx.people[who] if isinstance(who, int) else None]
+            found = []
+            for person in people:
+                use = person.accounts[: actor["accounts"]] if "accounts" in actor else ()
+                if "accounts" in actor and len(use) < actor["accounts"]:
+                    raise GenerationError(f"{self.template['typology']}: a customer needs {actor['accounts']} accounts")
+                first = ctx.customer(person, role or "SUBJECT", *use)
+                found.extend(use if use else [first])
+                self.owners[label] = person if len(people) == 1 else people
+            self.actors[label] = found if (who in ("all", "others", "rest") or "accounts" in actor) else found[0]
+        elif kind == "party":
+            count = int(self.num(actor.get("count", 1)))
+            found = ctx.parties(count, category=actor.get("category"), party_type=actor.get("party_type"), foreign=actor.get("foreign"), role=role)
+            self.actors[label] = found if "count" in actor else found[0]
+        elif kind == "new_party":
+            first_day = -self.rng.randint(200, 800) if actor.get("history", "new") == "old" else None
+            self.actors[label] = ctx.new_party(
+                actor["party_type"], actor.get("category"), self.country(actor["country"]), first_day, role, with_business=actor.get("business", False)
+            )
+        elif kind == "wallet":
+            owner = ctx.people[actor["owner"]] if "owner" in actor else None
+            count = int(self.num(actor.get("count", 1)))
+            wallets = [ctx.new_wallet(actor["category"], owner, role) for _ in range(count)]
+            self.actors[label] = wallets if "count" in actor else wallets[0]
+        elif kind == "exchange":
+            self.actors[label] = ctx.parties(1, category="CRYPTO_SERVICES", role=role or "FACILITATOR")[0]
+        elif kind == "company":
+            company = ctx.new_company(actor["industry"], self.country(actor["country"]))
+            if role:
+                ctx.entity("BUSINESS", company.business_id, role)
+            self.actors[label] = company
+        elif kind == "device":
+            who = actor.get("shared_by", "all")
+            sharing = ctx.people if who == "all" else [ctx.people[i] for i in who]
+            self.actors[label] = ctx.cell_device_for(sharing)
+        elif kind == "conductors":
+            self.actors[label] = ctx.conductors(int(self.num(actor["count"])))
+        elif kind == "places":
+            self.actors[label] = ctx.cash_places(int(self.num(actor["count"])), actor.get("different_regions", False))
+
+    def side(self, ref):
+        """Input: an actor reference ('me', or 'accounts[0]' for one element of a list) or None. Output: the actor (None means cash)."""
+        if ref is None:
+            return None
+        if ref in self.actors:
+            return self.actors[ref]
+        label, index = ref[:-1].split("[")
+        return self.actors[label][int(index)]
+
+    # ---- steps ----
+    def remember(self, step: dict, offset: float, usd: float = 0.0) -> None:
+        """Records the latest offset and the dollars of a step's tag."""
+        tag = step.get("tag")
+        if tag:
+            self.ends[tag] = max(self.ends.get(tag, 0.0), offset)
+            self.totals[tag] = self.totals.get(tag, 0.0) + usd
+
+    def pay_one(self, step: dict, offset: float, source, target, usd: float, place=None, conductor=None) -> dict:
+        """Writes one payment of a step. Output: the payment row."""
+        if isinstance(source, list) or isinstance(target, list):
+            raise GenerationError(f"{self.template['typology']}: a list of accounts or parties cannot be one side of a single payment")
+        extra = {}
+        if place is not None:
+            extra["location"] = place
+        if conductor is not None:
+            extra["conductor"] = conductor
+        if "invoice" in step:
+            extra["invoice"] = self.invoices[step["invoice"]]["invoice_id"]
+        if "status" in step:
+            extra["status"] = step["status"]
+        row = self.ctx.pay(self.when(offset, step), step["kind"], usd, source, target, step.get("tag"), **extra)
+        self.remember(step, offset, usd)
+        return row
+
+    def do_pay(self, step: dict) -> None:
+        """Plays a 'pay' step: one payment, or (with 'each') one for each element of a list-valued side.
+
+        'ring' makes each element pay the next one; 'decay' makes each payment a fraction of the one before.
+        """
+        source, target = self.side(step.get("from")), self.side(step.get("to"))
+        offset = self.offset(step)
+        listed = [s for s in (source, target) if isinstance(s, list)]
+        places, conductors = self.actors.get(step.get("places")), self.actors.get(step.get("conductors"))
+        if (step.get("each") or step.get("ring")) and listed:
+            size, usd = len(listed[0]), None
+            for number in range(size):
+                here = offset + number * self.num(step.get("stagger", 0))
+                one = source[number] if isinstance(source, list) else source
+                two = (target[(number + 1) % size] if step.get("ring") else target[number]) if isinstance(target, list) else target
+                usd = usd * self.num(step["decay"]) if (usd is not None and "decay" in step) else self.amount(step["usd"], size)
+                self.pay_one(step, here, one, two, usd, places[number % len(places)] if places else None,
+                             conductors[number % len(conductors)] if conductors else None)
+            return
+        self.pay_one(step, offset, source, target, self.amount(step["usd"]), places[0] if places else None, conductors[0] if conductors else None)
+
+    def do_series(self, step: dict) -> None:
+        """Plays a 'series' step: several payments spread evenly over a span, cycling through lists of accounts, places and people."""
+        count, span = max(int(self.num(step["count"])), 1), self.num(step["span"])
+        start = self.offset(step)
+        source, target = self.side(step.get("from")), self.side(step.get("to"))
+        places, conductors = self.actors.get(step.get("places")), self.actors.get(step.get("conductors"))
+        usd = step["usd"]
+        total_form = isinstance(usd, dict) and any(k in usd for k in ("declared_cash_multiple", "income_multiple"))
+        parts = None
+        if total_form:
+            total = self.amount(usd, 1)
+            if "each_under" in step:  # enough payments that each stays under the size given
+                count = max(count, int(total // self.num(step["each_under"])) + 1)
+            parts = split_amount(self.rng, total, count, 0.12)
+            if step.get("ascending"):
+                parts.sort()
+        for number in range(count):
+            here = start + (span * number / (count - 1) if count > 1 else 0.0)
+            amount = parts[number] if parts else self.amount(usd, count)
+            one = source[number % len(source)] if isinstance(source, list) else source
+            two = target[number % len(target)] if isinstance(target, list) else target
+            self.pay_one(step, here, one, two, amount,
+                         places[number % len(places)] if places else None, conductors[number % len(conductors)] if conductors else None)
+
+    def party_business_id(self, actor) -> str:
+        """Input: a party, a company or a customer's account owner. Output: its business id. Raises GenerationError if it has none."""
+        business = getattr(actor, "business", None) or (actor if hasattr(actor, "business_id") else None)
+        if business is None:
+            raise GenerationError(f"{self.template['typology']}: an invoice side has no company record")
+        return business.business_id
+
+    def do_invoice(self, step: dict) -> None:
+        """Plays an 'invoice' step: an invoice for goods at a price that is a multiple of the usual price."""
+        goods = step.get("goods", "random")
+        hs_code = self.rng.choice(list(COMMODITIES)) if goods == "random" else goods
+        price = COMMODITIES[hs_code][2] * float(self.num(step.get("price_factor", 1.0)))
+        quantity = max(2.0, round(self.amount(step["usd"]) / price))
+        offset = self.offset(step)
+        seller, buyer = self.actors[step["seller"]], self.actors[step["buyer"]]
+        seller_id = self.party_business_id(self.owners.get(step["seller"]) if step["seller"] in self.owners else seller)
+        buyer_id = self.party_business_id(self.owners.get(step["buyer"]) if step["buyer"] in self.owners else buyer)
+        row = self.ctx.ledger.invoice(self.ctx.day(offset), seller_id, buyer_id, hs_code, quantity, price, step["tag"])
+        row["_seller"], row["_buyer"] = seller, buyer
+        self.invoices[step["tag"]] = row
+        self.remember(step, offset)
+
+    def do_shipment(self, step: dict) -> None:
+        """Plays a 'shipment' step: one shipment for each fraction of the invoice's quantity (none at all for an empty list)."""
+        invoice = self.invoices[step["invoice"]]
+        offset = self.offset(step)
+        seller, buyer = invoice["_seller"], invoice["_buyer"]
+
+        def country(word: str) -> str:
+            """Input: 'seller', 'buyer' or 'home'. Output: that side's country (a customer's account is at home)."""
+            side = {"seller": seller, "buyer": buyer}.get(word)
+            return getattr(side, "country", None) or HOME_COUNTRY
+
+        quantity = float(invoice["quantity"])
+        for number, fraction in enumerate(step["fractions"]):
+            self.ctx.ledger.shipment(
+                invoice, self.ctx.day(offset + 2 + 4 * number), quantity * fraction,
+                country(step.get("from_country", "seller")), country(step.get("to_country", "home")),
+                step.get("status", "DELIVERED"), "shipment",
+            )
+
+    def do_crypto(self, step: dict) -> None:
+        """Plays the crypto steps: buy (on-ramp and purchase), move, swap and sell (sale and off-ramp)."""
+        ctx, op = self.ctx, step["op"]
+        if op == "crypto_buy":
+            account, exchange, wallet = self.side(step["from"]), self.side(step["exchange"]), self.side(step["to"])
+            count = max(int(self.num(step.get("count", 1))), 1)
+            start, span = self.offset(step), self.num(step.get("span", 0))
+            for number in range(count):
+                here = start + (span * number / (count - 1) if count > 1 else 0.0)
+                usd = self.amount(step["usd"])
+                self.pay_one({"kind": "CRYPTO_ONRAMP", "tag": step.get("tag"), "hour": step.get("hour", 9)}, here, account, exchange, usd)
+                linked = ctx.ledger.payments[-1]["transaction_id"]
+                target = wallet[number % len(wallet)] if isinstance(wallet, list) else wallet
+                ctx.ledger.crypto(self.when(here, step) + timedelta(minutes=45), "BUY", ctx.venue(exchange), target, "SYNCOIN", usd, linked=linked, step="buy")
+            return
+        offset = self.offset(step)
+        usd = self.amount(step["usd"])
+        if op == "crypto_move" and (step.get("chain") or step.get("each")):
+            wallets, last = self.side(step["from"]), usd
+            pairs = list(pairwise(wallets)) if step.get("chain") else [(w, self.side(step["to"])) for w in wallets]
+            for number, (one, two) in enumerate(pairs):
+                last = last * self.num(step["decay"]) if (number and "decay" in step) else (usd if step.get("chain") else self.amount(step["usd"], len(pairs)))
+                here = offset + number * self.num(step.get("stagger", 0))
+                ctx.ledger.crypto(self.when(here, step), "TRANSFER", one, two, step.get("asset", "SYNCOIN"), last, step="move")
+                self.ends[step["tag"]] = max(self.ends.get(step.get("tag"), 0.0), here) if step.get("tag") else 0.0
+        elif op == "crypto_move":
+            ctx.ledger.crypto(self.when(offset, step), "TRANSFER", self.side(step["from"]), self.side(step["to"]), step.get("asset", "SYNCOIN"), usd, step="move")
+        elif op == "crypto_swap":
+            wallet = self.side(step["wallet"])
+            ctx.ledger.crypto(self.when(offset, step), "SWAP", wallet, wallet, step["asset"], usd, received_asset=step["received_asset"], step="swap")
+        else:  # crypto_sell
+            exchange, wallet = self.side(step["exchange"]), self.side(step["wallet"])
+            self.pay_one({"kind": "CRYPTO_OFFRAMP", "tag": step.get("tag"), "hour": 14}, offset, exchange, self.side(step["to"]), usd)
+            linked = ctx.ledger.payments[-1]["transaction_id"]
+            ctx.ledger.crypto(ctx.at(offset, 13), "SELL", wallet, ctx.venue(exchange), "SYNSTABLE", usd, linked=linked, step="sell")
+        self.remember(step, offset, 0.0)
+
+    def named(self, source) -> str:
+        """Input: 'random_company', 'random_person' or an actor label, or {'near_copy_of': label}. Output: a name."""
+        if isinstance(source, dict):
+            return names.near_copy(self.rng, self.named(source["near_copy_of"]))
+        if source == "random_company":
+            return names.company(self.rng)
+        if source == "random_person":
+            return names.person(self.rng)
+        actor = self.actors[source]
+        return getattr(actor, "legal_name", None) or actor.name
+
+    def do_list_entry(self, step: dict) -> None:
+        """Plays a 'list_entry' step: adds a made-up restricted-party list entry (optionally carrying a customer's identifier)."""
+        offset = self.offset(step)
+        country = step["country"]
+        code = self.country(country) if country in vocabulary.COUNTRY_CLASSES else self.actors[country[3:]].country
+        self.ctx._made += 1
+        row = watchlist_row(self.ctx.cfg, ("scenario", self.ctx.slot.number, self.ctx._made), self.named(step["name_from"]), step["entry_type"], self.ctx.day(offset), code)
+        if "identifier_from" in step:
+            person = self.ctx.people[step["identifier_from"]]
+            row["identifier_type"], row["identifier_value"] = "NATIONAL_ID", person.personal["national_id"]
+        if "delisted_after" in step:
+            row["delisted_date"] = self.ctx.cfg.day(self.ctx.day(offset) + int(self.num(step["delisted_after"]))).isoformat()
+        self.ctx.ledger.watchlist.append(row)
+        self.entries[step.get("tag", f"entry{self.ctx._made}")] = row
+
+    def do_alias(self, step: dict) -> None:
+        """Plays an 'alias' step: another spelling of a list entry's name, for the new alias table."""
+        entry = self.entries[step["entry"]]
+        self.ctx._made += 1
+        self.out.aliases.append({
+            "alias_id": opaque_id(self.ctx.cfg.seed, "WLA", self.ctx.slot.number, self.ctx._made),
+            "watchlist_entry_id": entry["watchlist_entry_id"],
+            "alias_name": names.near_copy(self.rng, entry["listed_name"]),
+            "alias_kind": step["kind"],
+        })
+
+    def business_of(self, ref):
+        """Input: a customer index, or the label of a company, party or customer actor. Output: its Business record."""
+        if isinstance(ref, int):
+            return self.ctx.people[ref].business
+        label = ref.split("[")[0]
+        if label in self.owners:
+            owner = self.owners[label]
+            return (owner[0] if isinstance(owner, list) else owner).business
+        actor = self.actors[label]
+        return getattr(actor, "business", None) or actor
+
+    def do_link(self, step: dict) -> None:
+        """Plays a 'control_link' or 'ownership' step between two companies (a customer's, a new one, or a party's)."""
+        owned, owner = self.business_of(step["owned"]), self.business_of(step["owner"])
+        if step["op"] == "control_link":
+            self.ctx.control_link(owned, owner)
+            return
+        self.ctx._made += 1
+        row = {
+            "ownership_id": opaque_id(self.ctx.cfg.seed, "OWN", "scenario", self.ctx.slot.number, self.ctx._made),
+            "business_id": owned.business_id, "owner_customer_id": None, "owner_business_id": owner.business_id,
+            "role": "OWNER", "ownership_percent": f"{self.num(step['percent']):.2f}",
+            "valid_from": self.ctx.cfg.day(max(owned.incorporated_day, owner.incorporated_day)).isoformat(), "valid_to": None,
+        }
+        self.ctx.cell.ownership.append(row)
+        self.out.ownership.append(row)
+
+    def play(self) -> Outcome:
+        """Output: what the template made. Creates the actors in order, then plays the steps in order."""
+        ledger = self.ctx.ledger
+        before = [len(x) for x in (ledger.payments, ledger.invoices, ledger.shipments, ledger.crypto_events, ledger.watchlist)]
+        for label, actor in self.template["actors"].items():
+            self.make(label, actor)
+        handlers = {"pay": self.do_pay, "series": self.do_series, "invoice": self.do_invoice, "shipment": self.do_shipment,
+                    "list_entry": self.do_list_entry, "alias": self.do_alias, "control_link": self.do_link, "ownership": self.do_link}
+        for step in self.template["steps"]:
+            handlers.get(step["op"], self.do_crypto)(step)
+        out = self.out
+        out.payments = ledger.payments[before[0]:]
+        out.invoices, out.shipments = ledger.invoices[before[1]:], ledger.shipments[before[2]:]
+        out.crypto_events, out.watchlist = ledger.crypto_events[before[3]:], ledger.watchlist[before[4]:]
+        for row in out.payments:
+            for side in (row["_source"], row["_target"]):
+                if hasattr(side, "account_id"):
+                    out.accounts.add(side.account_id)
+                elif hasattr(side, "counterparty_id"):
+                    out.counterparties.add(side.counterparty_id)
+        return out
+
+
+def run(ctx: Context, template: dict) -> Outcome:
+    """Input: a scenario context and a valid template. Output: what the template made (the ledger holds the rows too)."""
+    return Player(ctx, template).play()
+
+
+def check(out: Outcome, expect: dict) -> list[str]:
+    """Input: what a template made and the evidence it promised. Output: every promise not kept (empty when all are).
+
+    The checks are about the data (counts, sizes, days, kinds), never about how anyone would find it.
+    """
+    problems = []
+    usd = [p["_usd"] for p in out.payments]
+    days = [p["_day"] for p in out.payments]
+
+    def within(name: str, value: float) -> None:
+        """Adds a problem when a measured value is outside the promised range."""
+        if name in expect and not expect[name][0] <= value <= expect[name][1]:
+            problems.append(f"{name}: {value:.2f} not in {expect[name]}")
+
+    within("payments", len(out.payments))
+    within("accounts", len(out.accounts))
+    within("counterparties", len(out.counterparties))
+    within("span_days", max(days) - min(days) if days else 0)
+    within("total_usd", sum(usd))
+    within("largest_usd", max(usd) if usd else 0)
+    within("smallest_usd", min(usd) if usd else 0)
+    within("invoices", len(out.invoices))
+    within("shipments", len(out.shipments))
+    within("crypto_events", len(out.crypto_events))
+    within("watchlist", len(out.watchlist))
+    within("foreign_payments", sum(1 for p in out.payments if any(c not in (None, HOME_COUNTRY) for c in (p["originator_country_code"], p["beneficiary_country_code"]))))
+    within("reversals", sum(1 for p in out.payments if p["reversal_of_transaction_id"]))
+    within("own_account_transfers", sum(1 for p in out.payments if p["transaction_type"] == "INTERNAL_TRANSFER"))
+    if "kinds" in expect and {p["transaction_type"] for p in out.payments} != set(expect["kinds"]):
+        problems.append(f"kinds: {sorted({p['transaction_type'] for p in out.payments})} is not {sorted(expect['kinds'])}")
+    return problems

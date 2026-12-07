@@ -277,14 +277,15 @@ flowchart LR
     TAG --> DM2["tested, not integrated (step 1): data model DM2 = DM1 plus 4 tables and 31 columns; DM1 pinned byte for byte; read by nothing yet"]
     DM2 --> PROF["tested, not integrated (step 2): generator 0.2.0, profile c6, manifests and dataset locks; the default profile unchanged; c6 data are empty DM2 fields for now"]
     PROF --> BS["tested, not integrated (step 3, local stand-in only): Bronze and Silver load DM2; listed identifiers become tokens by type; raw identifiers stay in Bronze"]
-    BS --> S2["planned: 6C-2 steps 4 to 10 (templates, independent agent workspace, capacity test)"]
+    BS --> TPL["tested, not integrated (step 4): vocabulary, interpreter, 108 development templates, signatures, capacity worksheet; not wired into any dataset"]
+    TPL --> S2["planned: 6C-2 steps 5 to 10 (wiring and realism, late arrival, leakage checks, agent workspace, dry-run)"]
     S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
     G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
     DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
     classDef tested fill:#fff4c2,stroke:#a08000
     classDef built fill:#d9f2d9,stroke:#2e7d32
     classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
-    class MIG,CON,STATE,SBP,DM2,PROF,BS tested
+    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL tested
     class VAULT,TAG built
     class S2,G2,DATA,D6 planned
 ```

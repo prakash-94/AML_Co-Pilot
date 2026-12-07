@@ -1,0 +1,1180 @@
+[
+ {
+  "id": "T1",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Collector",
+  "story": "One customer receives from many senders and settles through a money-service partner abroad.",
+  "shape": "gather_scatter",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "senders": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     8,
+     12
+    ]
+   },
+   "settler": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     300,
+     2400
+    ],
+    "count": [
+     10,
+     18
+    ],
+    "span": [
+     14,
+     30
+    ],
+    "from": "senders",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "collect",
+     "of": [
+      0.9,
+      0.99
+     ]
+    },
+    "from": "me",
+    "to": "settler",
+    "at": {
+     "after": "collect",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "settle"
+   }
+  ],
+  "expect": {
+   "payments": [
+    11,
+    19
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    19
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "money_service",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Mirror payments",
+  "story": "Matched amounts arrive from one country and leave to another within a day, three times.",
+  "shape": "chain",
+  "hides_by": "split",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "a": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "b": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     3000,
+     9000
+    ],
+    "from": "a",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "in1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in1",
+     "of": [
+      0.98,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "b",
+    "at": {
+     "after": "in1",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 14,
+    "tag": "out1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     3000,
+     9000
+    ],
+    "from": "a",
+    "to": "me",
+    "at": {
+     "after": "out1",
+     "days": [
+      8,
+      12
+     ]
+    },
+    "hour": 10,
+    "tag": "in2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in2",
+     "of": [
+      0.98,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "b",
+    "at": {
+     "after": "in2",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 14,
+    "tag": "out2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     3000,
+     9000
+    ],
+    "from": "a",
+    "to": "me",
+    "at": {
+     "after": "out2",
+     "days": [
+      8,
+      12
+     ]
+    },
+    "hour": 10,
+    "tag": "in3"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in3",
+     "of": [
+      0.98,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "b",
+    "at": {
+     "after": "in3",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 14,
+    "tag": "out3"
+   }
+  ],
+  "expect": {
+   "payments": [
+    6,
+    6
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    6,
+    6
+   ],
+   "span_days": [
+    15,
+    32
+   ]
+  },
+  "resembles": [
+   "money_service",
+   "foreign_wire",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Community collective",
+  "story": "A community account is paid by members twice and sends the pot abroad each time.",
+  "shape": "gather_scatter",
+  "hides_by": "blend",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "members": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     6,
+     10
+    ]
+   },
+   "settler": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     200,
+     1500
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     3,
+     9
+    ],
+    "from": "members",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "round1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "round1",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "settler",
+    "at": {
+     "after": "round1",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "bulk1"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     200,
+     1500
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     3,
+     9
+    ],
+    "from": "members",
+    "to": "me",
+    "at": {
+     "after": "bulk1",
+     "days": [
+      10,
+      15
+     ]
+    },
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "round2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "round2",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "settler",
+    "at": {
+     "after": "round2",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "bulk2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    22
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    22
+   ],
+   "span_days": [
+    13,
+    37
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "money_service"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Trade settlement",
+  "story": "Senders pay a trader, who settles through an over-invoiced import from abroad.",
+  "shape": "trade_triangle",
+  "hides_by": "blend",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "senders": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     4,
+     6
+    ]
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     800,
+     4000
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     7,
+     20
+    ],
+    "from": "senders",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     1.8,
+     3.2
+    ],
+    "usd": [
+     15000,
+     40000
+    ],
+    "tag": "inv1",
+    "at": {
+     "after": "collect",
+     "days": [
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": {
+     "after": "collect",
+     "days": [
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": {
+     "after": "collect",
+     "days": [
+      4,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "settle"
+   }
+  ],
+  "expect": {
+   "payments": [
+    7,
+    11
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    11
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "price_far_from_usual"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Ordinary remittance customer",
+  "story": "A person sends money home through a money-service business every month.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "employer": {
+    "kind": "party",
+    "category": "PAYROLL"
+   },
+   "msb": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     1800,
+     3600
+    ],
+    "from": "employer",
+    "to": "me",
+    "at": 0.3,
+    "hour": 9,
+    "tag": "wage"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     300,
+     1500
+    ],
+    "from": "me",
+    "to": "msb",
+    "at": {
+     "after": "wage",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "remit1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     300,
+     1500
+    ],
+    "from": "me",
+    "to": "msb",
+    "at": {
+     "after": "remit1",
+     "days": [
+      25,
+      30
+     ]
+    },
+    "hour": 12,
+    "tag": "remit2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "money_service",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Savings circle",
+  "story": "Members of a savings circle pay a fixed amount and one member is paid out each round.",
+  "shape": "gather_scatter",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "members": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     4,
+     6
+    ]
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     300,
+     300
+    ],
+    "count": [
+     4,
+     6
+    ],
+    "span": [
+     2,
+     5
+    ],
+    "from": "members",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "round1"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "round1",
+     "of": [
+      1.0,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "members[0]",
+    "at": {
+     "after": "round1",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "payout1"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     300,
+     300
+    ],
+    "count": [
+     4,
+     6
+    ],
+    "span": [
+     2,
+     5
+    ],
+    "from": "members",
+    "to": "me",
+    "at": {
+     "after": "payout1",
+     "days": [
+      8,
+      12
+     ]
+    },
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "round2"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "round2",
+     "of": [
+      1.0,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "members[1]",
+    "at": {
+     "after": "round2",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "payout2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    10,
+    14
+   ],
+   "kinds": [
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    9,
+    30
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Importer paying suppliers",
+  "story": "An importer is paid by shops and pays its overseas supplier against an invoice and a shipment.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "shops": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL",
+    "count": 3
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     3000,
+     12000
+    ],
+    "from": "shops",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     1,
+     3
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "sales"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.15
+    ],
+    "usd": [
+     15000,
+     40000
+    ],
+    "tag": "inv1",
+    "at": {
+     "after": "sales",
+     "days": [
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": {
+     "after": "sales",
+     "days": [
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": {
+     "after": "sales",
+     "days": [
+      5,
+      8
+     ]
+    },
+    "hour": 12,
+    "tag": "supplier"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    4
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    4
+   ]
+  },
+  "resembles": [
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Student paying tuition abroad",
+  "story": "A parent pays a student, who pays a foreign university.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "recent_joiner",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "parent": {
+    "kind": "party",
+    "party_type": "PERSON"
+   },
+   "uni": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES",
+    "foreign": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     3000,
+     9000
+    ],
+    "from": "parent",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "from_parent"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "from_parent",
+     "of": [
+      0.97,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "uni",
+    "at": {
+     "after": "from_parent",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "tuition"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    2
+   ]
+  },
+  "resembles": [
+   "new_account",
+   "foreign_wire",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "HAWALA",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Family support abroad",
+  "story": "A worker sends part of their wage to family abroad twice a month.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "employer": {
+    "kind": "party",
+    "category": "PAYROLL"
+   },
+   "msb": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     1600,
+     3000
+    ],
+    "from": "employer",
+    "to": "me",
+    "at": 0.3,
+    "hour": 9,
+    "tag": "wage"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     200,
+     600
+    ],
+    "from": "me",
+    "to": "msb",
+    "at": {
+     "after": "wage",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "family1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     200,
+     600
+    ],
+    "from": "me",
+    "to": "msb",
+    "at": {
+     "after": "family1",
+     "days": [
+      12,
+      16
+     ]
+    },
+    "hour": 12,
+    "tag": "family2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "money_service",
+   "foreign_wire"
+  ]
+ }
+]

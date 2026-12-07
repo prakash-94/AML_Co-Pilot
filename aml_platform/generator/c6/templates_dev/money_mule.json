@@ -1,0 +1,949 @@
+[
+ {
+  "id": "T1",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Recruited student",
+  "story": "A new account receives from 3 to 6 payers and forwards to one destination within 24 hours, keeping 5 to 10 percent.",
+  "shape": "gather_scatter",
+  "hides_by": "none",
+  "customers": {
+   "type": "recent_joiner",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "payers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     3,
+     6
+    ]
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     500,
+     2500
+    ],
+    "from": "payers",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.2,
+     0.8
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "inflow"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "inflow",
+     "of": [
+      0.9,
+      0.95
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "inflow",
+     "days": [
+      0.2,
+      0.7
+     ]
+    },
+    "hour": 14,
+    "tag": "forward"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    7
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    0,
+    7
+   ]
+  },
+  "resembles": [
+   "new_account",
+   "quick_pass_through",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Ring",
+  "story": "5 to 12 accounts opened within 30 days, sharing a device, all pass money to one hub.",
+  "shape": "fan_in",
+  "hides_by": "split",
+  "customers": {
+   "type": "recent_joiner",
+   "count": [
+    5,
+    12
+   ],
+   "window_days": 30
+  },
+  "actors": {
+   "members": {
+    "kind": "subject",
+    "who": "all",
+    "role": "PASS_THROUGH"
+   },
+   "phone": {
+    "kind": "device",
+    "shared_by": "all",
+    "shareable": true
+   },
+   "payers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": 12
+   },
+   "hub": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     300,
+     1800
+    ],
+    "count": [
+     10,
+     24
+    ],
+    "span": [
+     3,
+     9
+    ],
+    "from": "payers",
+    "to": "members",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "inflow"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "inflow",
+     "of": [
+      0.9,
+      0.95
+     ]
+    },
+    "from": "members",
+    "to": "hub",
+    "each": true,
+    "stagger": [
+     0.1,
+     0.6
+    ],
+    "at": {
+     "after": "inflow",
+     "days": [
+      0.3,
+      1.5
+     ]
+    },
+    "hour": 14,
+    "tag": "forward"
+   }
+  ],
+  "expect": {
+   "payments": [
+    15,
+    36
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    5,
+    12
+   ],
+   "span_days": [
+    0,
+    20
+   ]
+  },
+  "resembles": [
+   "new_account",
+   "shared_device",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Job-scam mule",
+  "story": "Many small inbound payments, then most goes to a money-service business abroad.",
+  "shape": "gather_scatter",
+  "hides_by": "blend",
+  "customers": {
+   "type": "recent_joiner",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "payers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     6,
+     10
+    ]
+   },
+   "msb": {
+    "kind": "party",
+    "category": "MONEY_SERVICES",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     150,
+     900
+    ],
+    "count": [
+     8,
+     14
+    ],
+    "span": [
+     4,
+     12
+    ],
+    "from": "payers",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "inflow"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "inflow",
+     "of": [
+      0.85,
+      0.93
+     ]
+    },
+    "from": "me",
+    "to": "msb",
+    "at": {
+     "after": "inflow",
+     "days": [
+      0.5,
+      2
+     ]
+    },
+    "hour": 14,
+    "tag": "forward"
+   }
+  ],
+  "expect": {
+   "payments": [
+    9,
+    15
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    15
+   ]
+  },
+  "resembles": [
+   "new_account",
+   "money_service",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Two-tier",
+  "story": "First-level mules pass money to a second-level mule, who passes it to a hub.",
+  "shape": "chain",
+  "hides_by": "split",
+  "customers": {
+   "type": "recent_joiner",
+   "count": [
+    4,
+    6
+   ],
+   "window_days": 45
+  },
+  "actors": {
+   "tier2": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "tier1": {
+    "kind": "subject",
+    "who": "others",
+    "role": "PASS_THROUGH"
+   },
+   "payers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": 12
+   },
+   "hub": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     400,
+     2200
+    ],
+    "count": [
+     6,
+     12
+    ],
+    "span": [
+     3,
+     9
+    ],
+    "from": "payers",
+    "to": "tier1",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "inflow"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "inflow",
+     "of": [
+      0.9,
+      0.95
+     ]
+    },
+    "from": "tier1",
+    "to": "tier2",
+    "each": true,
+    "stagger": [
+     0.1,
+     0.5
+    ],
+    "at": {
+     "after": "inflow",
+     "days": [
+      0.3,
+      1.2
+     ]
+    },
+    "hour": 12,
+    "tag": "level1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "level1",
+     "of": [
+      0.9,
+      0.95
+     ]
+    },
+    "from": "tier2",
+    "to": "hub",
+    "at": {
+     "after": "level1",
+     "days": [
+      0.3,
+      1.2
+     ]
+    },
+    "hour": 15,
+    "tag": "level2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    10,
+    21
+   ],
+   "kinds": [
+    "ACH",
+    "INTERNAL_TRANSFER",
+    "WIRE"
+   ],
+   "accounts": [
+    4,
+    6
+   ],
+   "span_days": [
+    0,
+    20
+   ]
+  },
+  "resembles": [
+   "new_account",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Family sharing a device",
+  "story": "A family shares a phone; each earns a wage and pays household bills.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": [
+    2,
+    4
+   ]
+  },
+  "actors": {
+   "family": {
+    "kind": "subject",
+    "who": "all",
+    "role": "SUBJECT"
+   },
+   "phone": {
+    "kind": "device",
+    "shared_by": "all",
+    "shareable": true
+   },
+   "employer": {
+    "kind": "party",
+    "category": "PAYROLL"
+   },
+   "bills": {
+    "kind": "party",
+    "category": "UTILITIES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     1800,
+     4200
+    ],
+    "from": "employer",
+    "to": "family",
+    "each": true,
+    "stagger": [
+     0.2,
+     0.6
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "wages"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     80,
+     260
+    ],
+    "from": "family",
+    "to": "bills",
+    "each": true,
+    "stagger": [
+     0.2,
+     0.6
+    ],
+    "at": {
+     "after": "wages",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 15,
+    "tag": "bills"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    8
+   ],
+   "kinds": [
+    "ACH"
+   ],
+   "accounts": [
+    2,
+    4
+   ]
+  },
+  "resembles": [
+   "shared_device"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Student with allowance and part-time pay",
+  "story": "A new student receives an allowance and wages and spends on cards.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "recent_joiner",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "parent": {
+    "kind": "party",
+    "party_type": "PERSON"
+   },
+   "employer": {
+    "kind": "party",
+    "category": "PAYROLL"
+   },
+   "shops": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL",
+    "count": 3
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     400,
+     900
+    ],
+    "from": "parent",
+    "to": "me",
+    "at": 0.3,
+    "hour": 9,
+    "tag": "allowance"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     300,
+     800
+    ],
+    "count": [
+     2,
+     3
+    ],
+    "span": [
+     10,
+     30
+    ],
+    "from": "employer",
+    "to": "me",
+    "at": 2,
+    "hour": 9,
+    "tag": "wages"
+   },
+   {
+    "op": "series",
+    "kind": "CARD_PURCHASE",
+    "usd": [
+     8,
+     60
+    ],
+    "count": [
+     10,
+     20
+    ],
+    "span": [
+     3,
+     40
+    ],
+    "from": "me",
+    "to": "shops",
+    "at": 1,
+    "hour": [
+     10,
+     20
+    ],
+    "tag": "spending"
+   }
+  ],
+  "expect": {
+   "payments": [
+    13,
+    24
+   ],
+   "kinds": [
+    "ACH",
+    "CARD_PURCHASE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "new_account",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Marketplace seller payouts",
+  "story": "A seller on an online marketplace receives payouts and moves most to a savings bank.",
+  "shape": "gather_scatter",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "market": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL",
+    "count": 2
+   },
+   "bank": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     50,
+     400
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     10,
+     30
+    ],
+    "from": "market",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "payouts"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "payouts",
+     "of": [
+      0.6,
+      0.8
+     ]
+    },
+    "from": "me",
+    "to": "bank",
+    "at": {
+     "after": "payouts",
+     "days": [
+      2,
+      8
+     ]
+    },
+    "hour": 14,
+    "tag": "savings"
+   }
+  ],
+  "expect": {
+   "payments": [
+    7,
+    11
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Flatmates splitting bills",
+  "story": "Three flatmates each pay the lead tenant, who pays the landlord.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 3
+  },
+  "actors": {
+   "lead": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "mates": {
+    "kind": "subject",
+    "who": "others",
+    "role": "SUBJECT"
+   },
+   "landlord": {
+    "kind": "party",
+    "category": "REAL_ESTATE"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": [
+     300,
+     700
+    ],
+    "from": "mates",
+    "to": "lead",
+    "each": true,
+    "stagger": [
+     0.2,
+     0.6
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "shares"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "shares",
+     "of": [
+      1.5,
+      2.2
+     ]
+    },
+    "from": "lead",
+    "to": "landlord",
+    "at": {
+     "after": "shares",
+     "days": [
+      0.5,
+      2
+     ]
+    },
+    "hour": 12,
+    "tag": "rent"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "INTERNAL_TRANSFER",
+    "ACH"
+   ],
+   "accounts": [
+    3,
+    3
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "MONEY_MULE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Charity fundraiser paying one beneficiary",
+  "story": "A fundraiser collects small gifts and passes nearly all to one beneficiary.",
+  "shape": "gather_scatter",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "givers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     8,
+     14
+    ]
+   },
+   "cause": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     20,
+     300
+    ],
+    "count": [
+     10,
+     18
+    ],
+    "span": [
+     10,
+     30
+    ],
+    "from": "givers",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "gifts"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "gifts",
+     "of": [
+      0.97,
+      1.0
+     ]
+    },
+    "from": "me",
+    "to": "cause",
+    "at": {
+     "after": "gifts",
+     "days": [
+      3,
+      10
+     ]
+    },
+    "hour": 12,
+    "tag": "beneficiary"
+   }
+  ],
+  "expect": {
+   "payments": [
+    11,
+    19
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "quick_pass_through"
+  ]
+ }
+]

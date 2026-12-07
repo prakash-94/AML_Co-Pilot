@@ -217,7 +217,7 @@ Approved design (profiles inside the existing generator; declarative held-out te
 | 1 | DM2 design and the pinned DM1 view (`model_spec.py`, `model.py`, `tests/test_platform_versions.py`, `tests/dm1_baseline.json`, `DM2_ADDITIONS.md`) | **Done 2026-12-06**, commit `ad61d80` (design only; nothing reads DM2 yet; 1,710 passed) |
 | 2 | Profile `c6`, version `0.2.0`, recipes, dataset manifest and lock (`config.py`, `writer.py`, `batches.py`, `manifest.py`, `__main__.py`, `tests/test_platform_generator_versions.py`) | **Done 2026-12-06** (the c6 data are the existing scenarios plus empty DM2 fields; DM2 content comes in steps 4 to 6) |
 | 3 | Bronze and Silver contracts accept the DM2 fields; list identifiers become tokens by type (local stand-in only; `docs/platform/IDENTIFIER_PRIVACY.md`, D-148) | **Done 2026-12-06** (no Databricks, no migration) |
-| 4 | Template vocabulary, validator, interpreter, development templates 1 to 4 and families 1 to 5, capacity worksheet | Not started |
+| 4 | Template vocabulary, validator, interpreter, development templates 1 to 4 and families 1 to 5, signatures, capacity worksheet (`aml_platform/generator/c6/`, `docs/platform/C6_TEMPLATE_VOCABULARY.md`, `PHASE6C_CAPACITY_WORKSHEET.md`, D-149) | **Done 2026-12-06** (templates are not wired into any dataset yet; capacity finding: 5% companies is too few, see D-149) |
 | 5 | Realism, referential-integrity checks, the 72-scenario sharing cap | Not started |
 | 6 | Late posting, late feeds, backfill release | Not started |
 | 7 | Hidden-clue and leakage checks with the margins pinned in code and the grouped-split AUC protocol | Not started |

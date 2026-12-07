@@ -1,0 +1,1161 @@
+[
+ {
+  "id": "T1",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Mixer route",
+  "story": "Bank money buys crypto, passes a mixing service and is sold at another exchange.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SOURCE"
+   },
+   "funder": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w1": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "mix": {
+    "kind": "wallet",
+    "category": "MIXING_SERVICE",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w2": {
+    "kind": "wallet",
+    "category": "UNKNOWN",
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "ex2": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     16000,
+     68000
+    ],
+    "from": "funder",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "in"
+   },
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "w1",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.94,
+      0.98
+     ]
+    },
+    "at": {
+     "after": "in",
+     "days": [
+      0.4,
+      1
+     ]
+    },
+    "hour": 9,
+    "tag": "buy"
+   },
+   {
+    "op": "crypto_move",
+    "from": "w1",
+    "to": "mix",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.9,
+      0.95
+     ]
+    },
+    "at": {
+     "after": "buy",
+     "days": [
+      0.4,
+      1.1
+     ]
+    },
+    "hour": 12,
+    "tag": "m1"
+   },
+   {
+    "op": "crypto_move",
+    "from": "mix",
+    "to": "w2",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.86,
+      0.92
+     ]
+    },
+    "at": {
+     "after": "m1",
+     "days": [
+      0.4,
+      1.1
+     ]
+    },
+    "hour": 12,
+    "tag": "m2"
+   },
+   {
+    "op": "crypto_sell",
+    "wallet": "w2",
+    "exchange": "ex2",
+    "to": "me",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.8,
+      0.88
+     ]
+    },
+    "at": {
+     "after": "m2",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 14,
+    "tag": "sell"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE",
+    "CRYPTO_ONRAMP",
+    "CRYPTO_OFFRAMP"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    4,
+    4
+   ]
+  },
+  "resembles": [
+   "crypto_conversion",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Peel chain",
+  "story": "Coins are passed along six wallets, each passing most of the coins on, then sold.",
+  "shape": "chain",
+  "hides_by": "split",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SOURCE"
+   },
+   "funder": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w1": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "hops": {
+    "kind": "wallet",
+    "category": "UNKNOWN",
+    "count": 5,
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "ex2": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     16000,
+     68000
+    ],
+    "from": "funder",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "in"
+   },
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "w1",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.94,
+      0.98
+     ]
+    },
+    "at": {
+     "after": "in",
+     "days": [
+      0.4,
+      1
+     ]
+    },
+    "hour": 9,
+    "tag": "buy"
+   },
+   {
+    "op": "crypto_move",
+    "from": "w1",
+    "to": "hops[0]",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.92,
+      0.96
+     ]
+    },
+    "at": {
+     "after": "buy",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 11,
+    "tag": "first"
+   },
+   {
+    "op": "crypto_move",
+    "from": "hops",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.88,
+      0.92
+     ]
+    },
+    "chain": true,
+    "decay": [
+     0.93,
+     0.98
+    ],
+    "stagger": [
+     0.3,
+     0.9
+    ],
+    "at": {
+     "after": "first",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 12,
+    "tag": "peel"
+   },
+   {
+    "op": "crypto_sell",
+    "wallet": "hops[4]",
+    "exchange": "ex2",
+    "to": "me",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.65,
+      0.78
+     ]
+    },
+    "at": {
+     "after": "peel",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 14,
+    "tag": "sell"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    7,
+    7
+   ]
+  },
+  "resembles": [
+   "crypto_conversion"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Chain hopping",
+  "story": "Coins are swapped between assets between hops before being sold.",
+  "shape": "chain",
+  "hides_by": "blend",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SOURCE"
+   },
+   "funder": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w1": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "w2": {
+    "kind": "wallet",
+    "category": "UNKNOWN",
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "ex2": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     16000,
+     68000
+    ],
+    "from": "funder",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "in"
+   },
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "w1",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.94,
+      0.98
+     ]
+    },
+    "at": {
+     "after": "in",
+     "days": [
+      0.4,
+      1
+     ]
+    },
+    "hour": 9,
+    "tag": "buy"
+   },
+   {
+    "op": "crypto_swap",
+    "wallet": "w1",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.9,
+      0.95
+     ]
+    },
+    "asset": "SYNCOIN",
+    "received_asset": "SYNETH",
+    "at": {
+     "after": "buy",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 11,
+    "tag": "swap1"
+   },
+   {
+    "op": "crypto_move",
+    "from": "w1",
+    "to": "w2",
+    "asset": "SYNETH",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.88,
+      0.93
+     ]
+    },
+    "at": {
+     "after": "swap1",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 12,
+    "tag": "move"
+   },
+   {
+    "op": "crypto_swap",
+    "wallet": "w2",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.85,
+      0.9
+     ]
+    },
+    "asset": "SYNETH",
+    "received_asset": "SYNSTABLE",
+    "at": {
+     "after": "move",
+     "days": [
+      0.3,
+      0.9
+     ]
+    },
+    "hour": 13,
+    "tag": "swap2"
+   },
+   {
+    "op": "crypto_sell",
+    "wallet": "w2",
+    "exchange": "ex2",
+    "to": "me",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.8,
+      0.86
+     ]
+    },
+    "at": {
+     "after": "swap2",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 14,
+    "tag": "sell"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    5,
+    5
+   ]
+  },
+  "resembles": [
+   "crypto_conversion"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Small deposits",
+  "story": "Many small purchases go to several wallets and are then consolidated and sold.",
+  "shape": "fan_in",
+  "hides_by": "split",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SOURCE"
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "ws": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "count": 3,
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "pool": {
+    "kind": "wallet",
+    "category": "UNKNOWN",
+    "role": "PASS_THROUGH",
+    "shareable": true
+   },
+   "ex2": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "ws",
+    "usd": [
+     900,
+     3000
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     7,
+     21
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "buys"
+   },
+   {
+    "op": "crypto_move",
+    "from": "ws",
+    "to": "pool",
+    "usd": [
+     2500,
+     9000
+    ],
+    "each": true,
+    "stagger": [
+     0.2,
+     0.8
+    ],
+    "at": {
+     "after": "buys",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "consolidate"
+   },
+   {
+    "op": "crypto_sell",
+    "wallet": "pool",
+    "exchange": "ex2",
+    "to": "me",
+    "usd": [
+     5000,
+     18000
+    ],
+    "at": {
+     "after": "consolidate",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 14,
+    "tag": "sell"
+   }
+  ],
+  "expect": {
+   "payments": [
+    7,
+    11
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    10,
+    14
+   ]
+  },
+  "resembles": [
+   "crypto_conversion",
+   "many_small_deposits"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Frequent trader",
+  "story": "A person buys small amounts of crypto often, into their own wallet, and holds it.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "w",
+    "usd": [
+     200,
+     1800
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     20,
+     45
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "buys"
+   }
+  ],
+  "expect": {
+   "payments": [
+    6,
+    10
+   ],
+   "kinds": [
+    "CRYPTO_ONRAMP"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    6,
+    10
+   ]
+  },
+  "resembles": [
+   "crypto_conversion",
+   "many_small_deposits"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "DeFi user",
+  "story": "A person buys crypto, swaps it and moves it between their own wallets.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w1": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   },
+   "w2": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "w1",
+    "usd": [
+     1500,
+     9000
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "buy"
+   },
+   {
+    "op": "crypto_swap",
+    "wallet": "w1",
+    "usd": {
+     "share_of": "buy",
+     "of": [
+      0.9,
+      0.99
+     ]
+    },
+    "asset": "SYNCOIN",
+    "received_asset": "SYNETH",
+    "at": {
+     "after": "buy",
+     "days": [
+      2,
+      7
+     ]
+    },
+    "hour": 11,
+    "tag": "swap"
+   },
+   {
+    "op": "crypto_move",
+    "from": "w1",
+    "to": "w2",
+    "asset": "SYNETH",
+    "usd": {
+     "share_of": "buy",
+     "of": [
+      0.85,
+      0.95
+     ]
+    },
+    "at": {
+     "after": "swap",
+     "days": [
+      3,
+      9
+     ]
+    },
+    "hour": 12,
+    "tag": "move"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    3,
+    3
+   ]
+  },
+  "resembles": [
+   "crypto_conversion"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Miner",
+  "story": "A miner receives coins from an unknown pool and sells some at an exchange for cash each month.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "pool": {
+    "kind": "wallet",
+    "category": "UNKNOWN",
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "w": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "crypto_move",
+    "from": "pool",
+    "to": "w",
+    "usd": [
+     1500,
+     6000
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "reward1"
+   },
+   {
+    "op": "crypto_move",
+    "from": "pool",
+    "to": "w",
+    "usd": [
+     1500,
+     6000
+    ],
+    "at": {
+     "after": "reward1",
+     "days": [
+      8,
+      14
+     ]
+    },
+    "hour": 9,
+    "tag": "reward2"
+   },
+   {
+    "op": "crypto_sell",
+    "wallet": "w",
+    "exchange": "ex",
+    "to": "me",
+    "usd": [
+     1200,
+     4500
+    ],
+    "at": {
+     "after": "reward2",
+     "days": [
+      3,
+      8
+     ]
+    },
+    "hour": 14,
+    "tag": "sell"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "kinds": [
+    "CRYPTO_OFFRAMP"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    3,
+    3
+   ]
+  },
+  "resembles": [
+   "crypto_conversion"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Pay in crypto",
+  "story": "A person buys crypto and sends part of it to a merchant who accepts it.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "w": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   },
+   "shop": {
+    "kind": "wallet",
+    "category": "UNKNOWN",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "w",
+    "usd": [
+     800,
+     4000
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "buy"
+   },
+   {
+    "op": "crypto_move",
+    "from": "w",
+    "to": "shop",
+    "usd": {
+     "share_of": "buy",
+     "of": [
+      0.6,
+      0.9
+     ]
+    },
+    "at": {
+     "after": "buy",
+     "days": [
+      1,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "pay"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "crypto_conversion"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "CRYPTO_CYCLING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Self-custody mover",
+  "story": "A person moves coins bought at an exchange into their own cold-storage wallet.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "ex": {
+    "kind": "exchange",
+    "role": "FACILITATOR",
+    "shareable": true
+   },
+   "hot": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   },
+   "cold": {
+    "kind": "wallet",
+    "category": "SELF_HOSTED",
+    "owner": 0,
+    "role": "SUBJECT",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "crypto_buy",
+    "from": "me",
+    "exchange": "ex",
+    "to": "hot",
+    "usd": [
+     3000,
+     20000
+    ],
+    "at": 0.3,
+    "hour": 9,
+    "tag": "buy"
+   },
+   {
+    "op": "crypto_move",
+    "from": "hot",
+    "to": "cold",
+    "usd": {
+     "share_of": "buy",
+     "of": [
+      0.97,
+      1.0
+     ]
+    },
+    "at": {
+     "after": "buy",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "store"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "crypto_events": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "crypto_conversion"
+  ]
+ }
+]

@@ -1,0 +1,1001 @@
+[
+ {
+  "id": "T1",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Regional cash funnel",
+  "story": "Cash is paid in by many people at places in 4 to 8 regions, then sent abroad in one transfer.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "where": {
+    "kind": "places",
+    "count": [
+     4,
+     8
+    ],
+    "different_regions": true
+   },
+   "people": {
+    "kind": "conductors",
+    "count": [
+     6,
+     12
+    ]
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     1500,
+     6500
+    ],
+    "count": [
+     10,
+     20
+    ],
+    "span": [
+     7,
+     21
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "conductors": "people",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "collect",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "collect",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "abroad"
+   }
+  ],
+  "expect": {
+   "payments": [
+    11,
+    21
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    1
+   ],
+   "span_days": [
+    6,
+    27
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "cash_heavy",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Two-level funnel",
+  "story": "Two collector accounts pay an intermediate account, which pays the destination abroad.",
+  "shape": "chain",
+  "hides_by": "split",
+  "customers": {
+   "type": "person",
+   "count": 3
+  },
+  "actors": {
+   "c1": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "c2": {
+    "kind": "subject",
+    "who": 1,
+    "role": "COLLECTOR"
+   },
+   "mid": {
+    "kind": "subject",
+    "who": 2,
+    "role": "PASS_THROUGH"
+   },
+   "where": {
+    "kind": "places",
+    "count": 2,
+    "different_regions": true
+   },
+   "people": {
+    "kind": "conductors",
+    "count": 5
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     1500,
+     6000
+    ],
+    "count": [
+     4,
+     8
+    ],
+    "span": [
+     7,
+     18
+    ],
+    "from": null,
+    "to": "c1",
+    "places": "where",
+    "conductors": "people",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect1"
+   },
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     1500,
+     6000
+    ],
+    "count": [
+     4,
+     8
+    ],
+    "span": [
+     7,
+     18
+    ],
+    "from": null,
+    "to": "c2",
+    "places": "where",
+    "conductors": "people",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect2"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "collect1",
+     "of": [
+      0.9,
+      0.96
+     ]
+    },
+    "from": "c1",
+    "to": "mid",
+    "at": {
+     "after": "collect1",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 11,
+    "tag": "up1"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "collect2",
+     "of": [
+      0.9,
+      0.96
+     ]
+    },
+    "from": "c2",
+    "to": "mid",
+    "at": {
+     "after": "collect2",
+     "days": [
+      1,
+      2
+     ]
+    },
+    "hour": 11,
+    "tag": "up2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "up1",
+     "of": [
+      1.7,
+      1.9
+     ]
+    },
+    "from": "mid",
+    "to": "dest",
+    "at": {
+     "after": "up2",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 13,
+    "tag": "abroad"
+   }
+  ],
+  "expect": {
+   "payments": [
+    11,
+    19
+   ],
+   "accounts": [
+    3,
+    3
+   ],
+   "foreign_payments": [
+    1,
+    1
+   ],
+   "own_account_transfers": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Online funnel",
+  "story": "Many small online payers, not cash, pay one collector, who sends most abroad.",
+  "shape": "fan_in",
+  "hides_by": "blend",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "payers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     10,
+     16
+    ]
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     150,
+     900
+    ],
+    "count": [
+     14,
+     24
+    ],
+    "span": [
+     7,
+     21
+    ],
+    "from": "payers",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "collect",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "collect",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 13,
+    "tag": "abroad"
+   }
+  ],
+  "expect": {
+   "payments": [
+    15,
+    25
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    25
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Scheduled cash-out",
+  "story": "Cash is collected every week and sent on every week.",
+  "shape": "fan_in",
+  "hides_by": "slow",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "COLLECTOR"
+   },
+   "where": {
+    "kind": "places",
+    "count": 2,
+    "different_regions": true
+   },
+   "people": {
+    "kind": "conductors",
+    "count": 4
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     2500,
+     7000
+    ],
+    "count": 4,
+    "span": 21,
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "conductors": "people",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collect"
+   },
+   {
+    "op": "series",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "collect",
+     "of": [
+      0.88,
+      0.95
+     ]
+    },
+    "count": 4,
+    "span": 21,
+    "from": "me",
+    "to": "dest",
+    "at": 1.5,
+    "hour": 13,
+    "tag": "cashout"
+   }
+  ],
+  "expect": {
+   "payments": [
+    8,
+    8
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    4,
+    4
+   ],
+   "span_days": [
+    20,
+    26
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Club dues",
+  "story": "A club treasurer collects dues from members and pays the hall.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "members": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     10,
+     16
+    ]
+   },
+   "hall": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     20,
+     120
+    ],
+    "count": [
+     12,
+     20
+    ],
+    "span": [
+     10,
+     30
+    ],
+    "from": "members",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "dues"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "dues",
+     "of": [
+      0.4,
+      0.7
+     ]
+    },
+    "from": "me",
+    "to": "hall",
+    "at": {
+     "after": "dues",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "hall"
+   }
+  ],
+  "expect": {
+   "payments": [
+    13,
+    21
+   ],
+   "kinds": [
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Landlord with several properties",
+  "story": "A landlord receives rent from many tenants and pays a mortgage.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "tenants": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     6,
+     9
+    ]
+   },
+   "lender": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     900,
+     2400
+    ],
+    "count": [
+     6,
+     10
+    ],
+    "span": [
+     10,
+     30
+    ],
+    "from": "tenants",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "rent"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "rent",
+     "of": [
+      0.5,
+      0.7
+     ]
+    },
+    "from": "me",
+    "to": "lender",
+    "at": {
+     "after": "rent",
+     "days": [
+      1,
+      5
+     ]
+    },
+    "hour": 12,
+    "tag": "mortgage"
+   }
+  ],
+  "expect": {
+   "payments": [
+    7,
+    11
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Online seller",
+  "story": "An online seller is paid by many buyers and pays a supplier.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "buyers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     12,
+     18
+    ]
+   },
+   "supplier": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     15,
+     250
+    ],
+    "count": [
+     20,
+     32
+    ],
+    "span": [
+     10,
+     35
+    ],
+    "from": "buyers",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "sales"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "sales",
+     "of": [
+      0.45,
+      0.7
+     ]
+    },
+    "from": "me",
+    "to": "supplier",
+    "at": {
+     "after": "sales",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "supplier"
+   }
+  ],
+  "expect": {
+   "payments": [
+    21,
+    33
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Crowdfunding",
+  "story": "A campaign organiser collects pledges and pays a contractor.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "backers": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     10,
+     16
+    ]
+   },
+   "contractor": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     25,
+     500
+    ],
+    "count": [
+     16,
+     28
+    ],
+    "span": [
+     14,
+     35
+    ],
+    "from": "backers",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "pledges"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "pledges",
+     "of": [
+      0.6,
+      0.85
+     ]
+    },
+    "from": "me",
+    "to": "contractor",
+    "at": {
+     "after": "pledges",
+     "days": [
+      2,
+      8
+     ]
+    },
+    "hour": 12,
+    "tag": "contractor"
+   }
+  ],
+  "expect": {
+   "payments": [
+    17,
+    29
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "FUNNEL_ACCOUNT",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Church collections",
+  "story": "A parish treasurer banks weekly collections handed in by volunteers and pays a charity partner.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 2
+   },
+   "helpers": {
+    "kind": "conductors",
+    "count": [
+     2,
+     3
+    ]
+   },
+   "partner": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     800,
+     3500
+    ],
+    "count": [
+     4,
+     6
+    ],
+    "span": [
+     21,
+     35
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "conductors": "helpers",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collections"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "collections",
+     "of": [
+      0.5,
+      0.8
+     ]
+    },
+    "from": "me",
+    "to": "partner",
+    "at": {
+     "after": "collections",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "partner"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    7
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "several_senders",
+   "many_small_deposits"
+  ]
+ }
+]

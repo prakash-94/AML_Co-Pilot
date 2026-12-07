@@ -1,0 +1,74 @@
+{
+ "STRUCTURING": {
+  "name": "Structuring",
+  "definition": "Splitting cash into several smaller payments so that no single payment reaches the size at which a bank must report it.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (structuring)"
+ },
+ "LAYERING": {
+  "name": "Layering",
+  "definition": "Moving money through several accounts, people or companies so that its origin is hard to follow.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (rapid wire transfers)"
+ },
+ "MONEY_MULE": {
+  "name": "Money mule",
+  "definition": "A person whose account receives money for someone else and passes it on, often recruited with a false offer.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (money mules)"
+ },
+ "FUNNEL_ACCOUNT": {
+  "name": "Funnel account",
+  "definition": "An account that collects deposits from many people in many places and sends the money on, often abroad.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (funnel accounts)"
+ },
+ "SHELL_COMPANY": {
+  "name": "Shell company",
+  "definition": "A company with little or no real business whose accounts are used to pass or hide money; ownership may run through other companies.",
+  "evidence": ["TRANSACTION", "INVOICE"],
+  "source": "public typology notes (shell companies)"
+ },
+ "TRADE_BASED": {
+  "name": "Trade-based laundering",
+  "definition": "Moving value through trade documents: goods priced far from their usual price, shipped in part or not at all, or invoiced twice.",
+  "evidence": ["TRANSACTION", "INVOICE", "SHIPMENT"],
+  "source": "public typology notes (trade-based laundering)"
+ },
+ "CASH_INTENSIVE": {
+  "name": "Cash-intensive business",
+  "definition": "A business that normally handles cash is used to bring in more cash than its trade can explain.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (cash-intensive businesses)"
+ },
+ "CRYPTO_CYCLING": {
+  "name": "Crypto conversion and cycling",
+  "definition": "Turning bank money into crypto assets, moving them through wallets, mixers or swaps, and turning them back into bank money.",
+  "evidence": ["TRANSACTION", "CRYPTO_EVENT"],
+  "source": "public typology notes (crypto conversion and cycling)"
+ },
+ "REAL_ESTATE": {
+  "name": "Real estate",
+  "definition": "Buying property with money whose source does not fit the buyer, often pooled, borrowed from related people or paid through a company.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (real estate integration)"
+ },
+ "LUXURY_ASSET": {
+  "name": "Luxury assets",
+  "definition": "Buying cars, jewellery or art with money that does not fit the buyer's means, often followed by resale.",
+  "evidence": ["TRANSACTION"],
+  "source": "public typology notes (high-value goods)"
+ },
+ "HAWALA": {
+  "name": "Hawala and informal value transfer",
+  "definition": "Value moved by matching payments in one place with payments out in another, with little or no direct money movement between the places.",
+  "evidence": ["TRANSACTION", "INVOICE", "SHIPMENT"],
+  "source": "public typology notes (hawala and informal value transfer)"
+ },
+ "SANCTIONS_EVASION": {
+  "name": "Sanctions evasion",
+  "definition": "Dealing with parties on a restricted-party list, directly or through owners, front companies, aliases or another name, against a made-up list only.",
+  "evidence": ["TRANSACTION", "INVOICE", "SHIPMENT", "WATCHLIST"],
+  "source": "public typology notes (sanctions screening)"
+ }
+}

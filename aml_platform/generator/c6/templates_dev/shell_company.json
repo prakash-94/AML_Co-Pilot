@@ -1,0 +1,1219 @@
+[
+ {
+  "id": "T1",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Young shell",
+  "story": "A young company with 0 to 3 staff at a shared address passes large sums from abroad to abroad within days.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "shell_like",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "src": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "dst": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     25000,
+     115000
+    ],
+    "from": "src",
+    "to": "me",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "in1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in1",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dst",
+    "at": {
+     "after": "in1",
+     "days": [
+      1,
+      3.5
+     ]
+    },
+    "hour": 12,
+    "tag": "out1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     25000,
+     115000
+    ],
+    "from": "src",
+    "to": "me",
+    "at": {
+     "after": "out1",
+     "days": [
+      8,
+      11
+     ]
+    },
+    "hour": 10,
+    "tag": "in2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in2",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dst",
+    "at": {
+     "after": "in2",
+     "days": [
+      1,
+      3.5
+     ]
+    },
+    "hour": 12,
+    "tag": "out2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    4
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "counterparties": [
+    1,
+    2
+   ],
+   "foreign_payments": [
+    4,
+    4
+   ],
+   "span_days": [
+    9,
+    27
+   ]
+  },
+  "resembles": [
+   "company_young",
+   "quick_pass_through",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Nominee chain",
+  "story": "The company is owned through two holding companies abroad, and money passes through it.",
+  "shape": "ownership_graph",
+  "hides_by": "split",
+  "customers": {
+   "type": "shell_like",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "h1": {
+    "kind": "company",
+    "industry": "HOLDING_COMPANY",
+    "country": "foreign",
+    "role": "CONTROLLER",
+    "shareable": true
+   },
+   "h2": {
+    "kind": "company",
+    "industry": "HOLDING_COMPANY",
+    "country": "foreign",
+    "role": "CONTROLLER",
+    "shareable": true
+   },
+   "src": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "dst": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "ownership",
+    "owned": 0,
+    "owner": "h1",
+    "percent": [
+     60,
+     100
+    ]
+   },
+   {
+    "op": "ownership",
+    "owned": "h1",
+    "owner": "h2",
+    "percent": [
+     60,
+     100
+    ]
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     25000,
+     115000
+    ],
+    "from": "src",
+    "to": "me",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "in"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "dst",
+    "at": {
+     "after": "in",
+     "days": [
+      1,
+      3.5
+     ]
+    },
+    "hour": 12,
+    "tag": "out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "company_young",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Circular group",
+  "story": "Three companies own each other in a circle and trade invoices.",
+  "shape": "ownership_graph",
+  "hides_by": "split",
+  "customers": {
+   "type": "company",
+   "count": 3
+  },
+  "actors": {
+   "p0": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "p1": {
+    "kind": "subject",
+    "who": 1,
+    "role": "PASS_THROUGH"
+   },
+   "p2": {
+    "kind": "subject",
+    "who": 2,
+    "role": "PASS_THROUGH"
+   }
+  },
+  "steps": [
+   {
+    "op": "ownership",
+    "owned": 0,
+    "owner": "p1",
+    "percent": [
+     30,
+     45
+    ]
+   },
+   {
+    "op": "ownership",
+    "owned": 1,
+    "owner": "p2",
+    "percent": [
+     30,
+     45
+    ]
+   },
+   {
+    "op": "ownership",
+    "owned": 2,
+    "owner": "p0",
+    "percent": [
+     30,
+     45
+    ]
+   },
+   {
+    "op": "invoice",
+    "seller": "p0",
+    "buyer": "p1",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.1
+    ],
+    "usd": [
+     20000,
+     60000
+    ],
+    "tag": "inv1",
+    "at": 1
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "p1",
+    "to": "p0",
+    "invoice": "inv1",
+    "at": {
+     "after": "inv1",
+     "days": [
+      2,
+      5
+     ]
+    },
+    "hour": 11,
+    "tag": "pay1"
+   },
+   {
+    "op": "invoice",
+    "seller": "p1",
+    "buyer": "p2",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.1
+    ],
+    "usd": [
+     20000,
+     60000
+    ],
+    "tag": "inv2",
+    "at": {
+     "after": "pay1",
+     "days": [
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "invoice_total": "inv2"
+    },
+    "from": "p2",
+    "to": "p1",
+    "invoice": "inv2",
+    "at": {
+     "after": "inv2",
+     "days": [
+      2,
+      5
+     ]
+    },
+    "hour": 11,
+    "tag": "pay2"
+   },
+   {
+    "op": "invoice",
+    "seller": "p2",
+    "buyer": "p0",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.1
+    ],
+    "usd": [
+     20000,
+     60000
+    ],
+    "tag": "inv3",
+    "at": {
+     "after": "pay2",
+     "days": [
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "invoice_total": "inv3"
+    },
+    "from": "p0",
+    "to": "p2",
+    "invoice": "inv3",
+    "at": {
+     "after": "inv3",
+     "days": [
+      2,
+      5
+     ]
+    },
+    "hour": 11,
+    "tag": "pay3"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "INTERNAL_TRANSFER"
+   ],
+   "accounts": [
+    3,
+    3
+   ],
+   "invoices": [
+    3,
+    3
+   ],
+   "own_account_transfers": [
+    3,
+    3
+   ],
+   "span_days": [
+    5,
+    22
+   ]
+  },
+  "resembles": [
+   "round_trip"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Shared registered group",
+  "story": "Two companies share a parent that directs both, and money fans across them.",
+  "shape": "ownership_graph",
+  "hides_by": "split",
+  "customers": {
+   "type": "shell_like",
+   "count": 2
+  },
+  "actors": {
+   "a": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "b": {
+    "kind": "subject",
+    "who": 1,
+    "role": "PASS_THROUGH"
+   },
+   "parent": {
+    "kind": "company",
+    "industry": "HOLDING_COMPANY",
+    "country": "foreign",
+    "role": "CONTROLLER",
+    "shareable": true
+   },
+   "src": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "dst": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "control_link",
+    "owned": 0,
+    "owner": "parent"
+   },
+   {
+    "op": "control_link",
+    "owned": 1,
+    "owner": "parent"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     40000,
+     140000
+    ],
+    "from": "src",
+    "to": "a",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "in"
+   },
+   {
+    "op": "pay",
+    "kind": "INTERNAL_TRANSFER",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.45,
+      0.55
+     ]
+    },
+    "from": "a",
+    "to": "b",
+    "at": {
+     "after": "in",
+     "days": [
+      0.8,
+      1.9
+     ]
+    },
+    "hour": 11,
+    "tag": "across"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "in",
+     "of": [
+      0.4,
+      0.46
+     ]
+    },
+    "from": "a",
+    "to": "dst",
+    "at": {
+     "after": "in",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "out_a"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "across",
+     "of": [
+      0.9,
+      0.96
+     ]
+    },
+    "from": "b",
+    "to": "dst",
+    "at": {
+     "after": "across",
+     "days": [
+      0.8,
+      1.9
+     ]
+    },
+    "hour": 12,
+    "tag": "out_b"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    4
+   ],
+   "kinds": [
+    "WIRE",
+    "INTERNAL_TRANSFER"
+   ],
+   "accounts": [
+    2,
+    2
+   ],
+   "foreign_payments": [
+    3,
+    3
+   ],
+   "own_account_transfers": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "company_young",
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Start-up",
+  "story": "A young company gets funding and then pays real running costs over several weeks.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "shell_like",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "investor": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   },
+   "costs": {
+    "kind": "party",
+    "category": "UTILITIES"
+   },
+   "advice": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     25000,
+     115000
+    ],
+    "from": "investor",
+    "to": "me",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "funding"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.03,
+      0.09
+     ]
+    },
+    "from": "me",
+    "to": "costs",
+    "at": {
+     "after": "funding",
+     "days": [
+      8,
+      14
+     ]
+    },
+    "hour": 11,
+    "tag": "running1"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.03,
+      0.09
+     ]
+    },
+    "from": "me",
+    "to": "advice",
+    "at": {
+     "after": "running1",
+     "days": [
+      8,
+      14
+     ]
+    },
+    "hour": 11,
+    "tag": "running2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    15,
+    32
+   ]
+  },
+  "resembles": [
+   "company_young"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Holding company",
+  "story": "A holding company receives a dividend, passes part on quickly and pays its costs.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "sub": {
+    "kind": "party",
+    "party_type": "BUSINESS",
+    "category": "IMPORT_EXPORT"
+   },
+   "owners": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION"
+   },
+   "advice": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     30000,
+     90000
+    ],
+    "from": "sub",
+    "to": "me",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "dividend_in"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "dividend_in",
+     "of": [
+      0.55,
+      0.7
+     ]
+    },
+    "from": "me",
+    "to": "owners",
+    "at": {
+     "after": "dividend_in",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "dividend_out"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "dividend_in",
+     "of": [
+      0.03,
+      0.08
+     ]
+    },
+    "from": "me",
+    "to": "advice",
+    "at": {
+     "after": "dividend_out",
+     "days": [
+      4,
+      10
+     ]
+    },
+    "hour": 11,
+    "tag": "costs"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "quick_pass_through"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Property vehicle",
+  "story": "A company that owns buildings receives rent and pays a mortgage and a manager.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "tenants": {
+    "kind": "party",
+    "party_type": "BUSINESS",
+    "count": 3
+   },
+   "lender": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION"
+   },
+   "manager": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     8000,
+     30000
+    ],
+    "from": "tenants",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.5,
+     2
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "rent"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "rent",
+     "of": [
+      0.4,
+      0.55
+     ]
+    },
+    "from": "me",
+    "to": "lender",
+    "at": {
+     "after": "rent",
+     "days": [
+      2,
+      5
+     ]
+    },
+    "hour": 12,
+    "tag": "mortgage"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "rent",
+     "of": [
+      0.05,
+      0.1
+     ]
+    },
+    "from": "me",
+    "to": "manager",
+    "at": {
+     "after": "mortgage",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "manager"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    5
+   ],
+   "kinds": [
+    "WIRE",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "company_young"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Firm at a shared virtual office",
+  "story": "A small firm at a shared office address is paid by clients and pays its costs.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "shell_like",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "clients": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES",
+    "count": 2
+   },
+   "costs": {
+    "kind": "party",
+    "category": "UTILITIES"
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     6000,
+     25000
+    ],
+    "from": "clients",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     2,
+     6
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "fees"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "fees",
+     "of": [
+      0.2,
+      0.4
+     ]
+    },
+    "from": "me",
+    "to": "costs",
+    "at": {
+     "after": "fees",
+     "days": [
+      3,
+      8
+     ]
+    },
+    "hour": 11,
+    "tag": "office"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "company_young"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "SHELL_COMPANY",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Franchise outlet with a shared parent",
+  "story": "Two franchise outlets share a parent, are paid by customers and pay royalties.",
+  "shape": "ownership_graph",
+  "hides_by": "none",
+  "customers": {
+   "type": "company",
+   "count": 2
+  },
+  "actors": {
+   "a": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "b": {
+    "kind": "subject",
+    "who": 1,
+    "role": "SUBJECT"
+   },
+   "parent": {
+    "kind": "company",
+    "industry": "HOLDING_COMPANY",
+    "country": "home",
+    "role": "CONTROLLER",
+    "shareable": true
+   },
+   "royalty": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   },
+   "shoppers": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL",
+    "count": 2
+   }
+  },
+  "steps": [
+   {
+    "op": "control_link",
+    "owned": 0,
+    "owner": "parent"
+   },
+   {
+    "op": "control_link",
+    "owned": 1,
+    "owner": "parent"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     3000,
+     12000
+    ],
+    "count": [
+     4,
+     6
+    ],
+    "span": [
+     14,
+     30
+    ],
+    "from": "shoppers",
+    "to": "a",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "sales_a"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     3000,
+     12000
+    ],
+    "count": [
+     4,
+     6
+    ],
+    "span": [
+     14,
+     30
+    ],
+    "from": "shoppers",
+    "to": "b",
+    "at": 0.5,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "sales_b"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "sales_a",
+     "of": [
+      0.05,
+      0.1
+     ]
+    },
+    "from": "a",
+    "to": "royalty",
+    "at": {
+     "after": "sales_a",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "royalty_a"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "sales_b",
+     "of": [
+      0.05,
+      0.1
+     ]
+    },
+    "from": "b",
+    "to": "royalty",
+    "at": {
+     "after": "sales_b",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "royalty_b"
+   }
+  ],
+  "expect": {
+   "payments": [
+    10,
+    14
+   ],
+   "kinds": [
+    "ACH"
+   ],
+   "accounts": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "company_young"
+  ]
+ }
+]

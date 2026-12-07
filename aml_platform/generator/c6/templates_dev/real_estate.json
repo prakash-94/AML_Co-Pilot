@@ -1,0 +1,885 @@
+[
+ {
+  "id": "T1",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Pooled purchase",
+  "story": "Several unrelated people pay in just before a purchase, beyond the buyer's declared income.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "pool": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": [
+     3,
+     6
+    ]
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": {
+     "income_multiple": [
+      1.2,
+      2.5
+     ]
+    },
+    "count": [
+     3,
+     6
+    ],
+    "span": [
+     3,
+     10
+    ],
+    "from": "pool",
+    "to": "me",
+    "at": 0.3,
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "pool"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "pool",
+     "of": [
+      0.95,
+      0.99
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "pool",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    7
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Through a company",
+  "story": "A young company is funded from abroad and buys a property.",
+  "shape": "chain",
+  "hides_by": "split",
+  "customers": {
+   "type": "shell_like",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "PASS_THROUGH"
+   },
+   "src": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     150000,
+     450000
+    ],
+    "from": "src",
+    "to": "me",
+    "at": 0.4,
+    "hour": 10,
+    "tag": "funding"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "funding",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "funding",
+     "days": [
+      2,
+      8
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    2
+   ],
+   "span_days": [
+    1,
+    11
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "company_young",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Flip with related loans",
+  "story": "Related people lend money, a property is bought and quickly resold at a profit.",
+  "shape": "chain",
+  "hides_by": "blend",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "lenders": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": 2
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "buyer": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     40000,
+     120000
+    ],
+    "from": "lenders",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.3,
+     1
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "loans"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "loans",
+     "of": [
+      1.7,
+      1.95
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "loans",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "purchase",
+     "of": [
+      1.08,
+      1.3
+     ]
+    },
+    "from": "buyer",
+    "to": "me",
+    "at": {
+     "after": "purchase",
+     "days": [
+      20,
+      35
+     ]
+    },
+    "hour": 12,
+    "tag": "resale"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    4
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    20,
+    44
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "round_trip"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "New customer, all cash",
+  "story": "A recently onboarded customer pays in cash and then buys a property.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "recent_joiner",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     6000,
+     9500
+    ],
+    "count": [
+     10,
+     18
+    ],
+    "span": [
+     10,
+     25
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "cash"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "cash",
+     "of": [
+      0.9,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "cash",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    11,
+    19
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "smallest_usd": [
+    6000,
+    9500
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "new_account",
+   "near_limit_cash"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Mortgage purchase",
+  "story": "A buyer pays a deposit from savings and the lender pays the rest.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "lender": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     150000,
+     350000
+    ],
+    "from": "lender",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "mortgage"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "mortgage",
+     "of": [
+      1.1,
+      1.3
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "mortgage",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Inheritance",
+  "story": "A solicitor pays out an inheritance and the heir buys a home.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "estate": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     120000,
+     320000
+    ],
+    "from": "estate",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "estate"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "estate",
+     "of": [
+      0.85,
+      0.97
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "estate",
+     "days": [
+      10,
+      30
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Sale of a previous home",
+  "story": "A person sells one home and buys another a few weeks later.",
+  "shape": "chain",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "old": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "SOURCE",
+    "shareable": true
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     120000,
+     300000
+    ],
+    "from": "old",
+    "to": "me",
+    "at": 0.3,
+    "hour": 10,
+    "tag": "sale"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "sale",
+     "of": [
+      0.95,
+      1.3
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "sale",
+     "days": [
+      14,
+      30
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "round_trip"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Family gift",
+  "story": "Two relatives gift money towards a first home and the buyer completes the purchase.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "family": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": 2
+   },
+   "seller": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     20000,
+     70000
+    ],
+    "from": "family",
+    "to": "me",
+    "each": true,
+    "stagger": [
+     0.5,
+     2
+    ],
+    "at": 0.3,
+    "hour": 10,
+    "tag": "gifts"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "gifts",
+     "of": [
+      1.8,
+      2.4
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "at": {
+     "after": "gifts",
+     "days": [
+      10,
+      25
+     ]
+    },
+    "hour": 12,
+    "tag": "purchase"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "REAL_ESTATE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Investor with several properties",
+  "story": "An investor buys two properties weeks apart and receives rent.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person_with_income",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "s1": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "s2": {
+    "kind": "party",
+    "category": "REAL_ESTATE",
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "tenants": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "count": 3
+   }
+  },
+  "steps": [
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     100000,
+     250000
+    ],
+    "from": "me",
+    "to": "s1",
+    "at": 0.3,
+    "hour": 11,
+    "tag": "buy1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     100000,
+     250000
+    ],
+    "from": "me",
+    "to": "s2",
+    "at": {
+     "after": "buy1",
+     "days": [
+      20,
+      30
+     ]
+    },
+    "hour": 11,
+    "tag": "buy2"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     900,
+     2200
+    ],
+    "count": [
+     4,
+     6
+    ],
+    "span": [
+     20,
+     40
+    ],
+    "from": "tenants",
+    "to": "me",
+    "at": {
+     "after": "buy1",
+     "days": [
+      5,
+      10
+     ]
+    },
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "rent"
+   }
+  ],
+  "expect": {
+   "payments": [
+    6,
+    8
+   ],
+   "kinds": [
+    "WIRE",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "large_purchase"
+  ]
+ }
+]

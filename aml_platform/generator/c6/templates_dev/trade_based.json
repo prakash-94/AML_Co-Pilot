@@ -1,0 +1,1055 @@
+[
+ {
+  "id": "T1",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Over-invoiced import",
+  "story": "A trader pays foreign invoices at 2 to 4.5 times the usual price, for goods that arrive.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     2.1,
+     4.6
+    ],
+    "usd": [
+     12000,
+     55000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 4,
+    "hour": 11,
+    "tag": "p_inv1"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     2.1,
+     4.6
+    ],
+    "usd": [
+     12000,
+     55000
+    ],
+    "tag": "inv2",
+    "at": 14
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv2",
+    "fractions": [
+     1.0
+    ],
+    "at": 14
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv2"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv2",
+    "at": 18,
+    "hour": 11,
+    "tag": "p_inv2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    2,
+    2
+   ],
+   "shipments": [
+    2,
+    2
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ],
+   "span_days": [
+    13,
+    22
+   ]
+  },
+  "resembles": [
+   "price_far_from_usual",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Under-invoiced export",
+  "story": "A trader exports at a price far below the usual and is also paid a side payment.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "buyer": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "me",
+    "buyer": "buyer",
+    "goods": "random",
+    "price_factor": [
+     0.3,
+     0.7
+    ],
+    "usd": [
+     12000,
+     40000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "from_country": "home",
+    "to_country": "buyer",
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "buyer",
+    "to": "me",
+    "invoice": "inv1",
+    "at": 5,
+    "hour": 11,
+    "tag": "p_inv1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": [
+     5000,
+     20000
+    ],
+    "from": "buyer",
+    "to": "me",
+    "at": {
+     "after": "p_inv1",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 12,
+    "tag": "side"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "price_far_from_usual",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Phantom shipment",
+  "story": "An invoice is paid in full but only a small part of the goods is shipped.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.95,
+     1.4
+    ],
+    "usd": [
+     20000,
+     60000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     0.15
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 3,
+    "hour": 11,
+    "tag": "p_inv1"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Duplicate invoicing",
+  "story": "The same goods are invoiced twice a few days apart and both invoices are paid, with one shipment.",
+  "shape": "trade_triangle",
+  "hides_by": "split",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "990101",
+    "price_factor": 1.1,
+    "usd": [
+     24000,
+     24000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "990101",
+    "price_factor": 1.1,
+    "usd": [
+     24000,
+     24000
+    ],
+    "tag": "inv2",
+    "at": 3
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 4,
+    "hour": 11,
+    "tag": "p_inv1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv2"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv2",
+    "at": 7,
+    "hour": 11,
+    "tag": "p_inv2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    2,
+    2
+   ],
+   "shipments": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Real price swings",
+  "story": "A trader's prices move with the market, sometimes well above or below the usual, and the goods arrive.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.7,
+     1.5
+    ],
+    "usd": [
+     12000,
+     55000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 4,
+    "hour": 11,
+    "tag": "p_inv1"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.7,
+     1.5
+    ],
+    "usd": [
+     12000,
+     55000
+    ],
+    "tag": "inv2",
+    "at": 16
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv2",
+    "fractions": [
+     1.0
+    ],
+    "at": 16
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv2"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv2",
+    "at": 20,
+    "hour": 11,
+    "tag": "p_inv2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    2,
+    2
+   ],
+   "shipments": [
+    2,
+    2
+   ],
+   "span_days": [
+    15,
+    24
+   ]
+  },
+  "resembles": [
+   "price_far_from_usual",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Part shipments and instalments",
+  "story": "One order is shipped in three parts and paid in three instalments.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.15
+    ],
+    "usd": [
+     30000,
+     90000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     0.4,
+     0.3,
+     0.3
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1",
+     "factor": [
+      0.32,
+      0.34
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 3,
+    "hour": 11,
+    "tag": "i1"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1",
+     "factor": [
+      0.32,
+      0.34
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": {
+     "after": "i1",
+     "days": [
+      5,
+      8
+     ]
+    },
+    "hour": 11,
+    "tag": "i2"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1",
+     "factor": [
+      0.32,
+      0.34
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": {
+     "after": "i2",
+     "days": [
+      5,
+      8
+     ]
+    },
+    "hour": 11,
+    "tag": "i3"
+   }
+  ],
+  "expect": {
+   "payments": [
+    3,
+    3
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    3,
+    3
+   ]
+  },
+  "resembles": [
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Currency effects",
+  "story": "An order is paid slightly more or less than invoiced because of exchange moves.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.9,
+     1.15
+    ],
+    "usd": [
+     15000,
+     60000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1",
+     "factor": [
+      0.97,
+      1.03
+     ]
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 4,
+    "hour": 11,
+    "tag": "p_inv1"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Bulk discounts",
+  "story": "A large order earns a bulk discount: a price below the usual, with goods shipped in full.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "foreign": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     0.55,
+     0.8
+    ],
+    "usd": [
+     40000,
+     90000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 4,
+    "hour": 11,
+    "tag": "p_inv1"
+   }
+  ],
+  "expect": {
+   "payments": [
+    1,
+    1
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    1,
+    1
+   ],
+   "shipments": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "price_far_from_usual",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "TRADE_BASED",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Intercompany pricing, documented",
+  "story": "A trader buys from a related company abroad at a documented higher transfer price.",
+  "shape": "trade_triangle",
+  "hides_by": "none",
+  "customers": {
+   "type": "trader",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "seller": {
+    "kind": "new_party",
+    "party_type": "BUSINESS",
+    "country": "foreign",
+    "category": "IMPORT_EXPORT",
+    "history": "old",
+    "business": true,
+    "role": "SOURCE",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     1.2,
+     1.5
+    ],
+    "usd": [
+     20000,
+     70000
+    ],
+    "tag": "inv1",
+    "at": 0
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv1",
+    "fractions": [
+     1.0
+    ],
+    "at": 0
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv1"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv1",
+    "at": 4,
+    "hour": 11,
+    "tag": "p_inv1"
+   },
+   {
+    "op": "invoice",
+    "seller": "seller",
+    "buyer": "me",
+    "goods": "random",
+    "price_factor": [
+     1.2,
+     1.5
+    ],
+    "usd": [
+     20000,
+     70000
+    ],
+    "tag": "inv2",
+    "at": 20
+   },
+   {
+    "op": "shipment",
+    "invoice": "inv2",
+    "fractions": [
+     1.0
+    ],
+    "at": 20
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "invoice_total": "inv2"
+    },
+    "from": "me",
+    "to": "seller",
+    "invoice": "inv2",
+    "at": 24,
+    "hour": 11,
+    "tag": "p_inv2"
+   }
+  ],
+  "expect": {
+   "payments": [
+    2,
+    2
+   ],
+   "kinds": [
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "invoices": [
+    2,
+    2
+   ],
+   "shipments": [
+    2,
+    2
+   ]
+  },
+  "resembles": [
+   "price_far_from_usual",
+   "foreign_wire"
+  ]
+ }
+]

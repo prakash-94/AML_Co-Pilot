@@ -1,0 +1,915 @@
+[
+ {
+  "id": "T1",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Over capacity",
+  "story": "A car wash or restaurant deposits 3 to 5 times its declared monthly cash, then sends most of it abroad.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      3,
+      5
+     ]
+    },
+    "count": [
+     14,
+     22
+    ],
+    "span": [
+     24,
+     28
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "tag": "takings"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.7,
+      0.85
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "takings",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 12,
+    "tag": "out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "cash_heavy",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Ramp-up",
+  "story": "Cash deposits rise steadily over about 7 weeks to 3 to 5 times the declared level.",
+  "shape": "single_account",
+  "hides_by": "slow",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      3,
+      5
+     ]
+    },
+    "count": [
+     14,
+     22
+    ],
+    "span": [
+     50,
+     56
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "ascending": true,
+    "tag": "takings"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    48,
+    59
+   ]
+  },
+  "resembles": [
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Commingled",
+  "story": "Extra cash is mixed with the real daily takings in the same account.",
+  "shape": "single_account",
+  "hides_by": "blend",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     300,
+     2200
+    ],
+    "count": [
+     18,
+     26
+    ],
+    "span": [
+     24,
+     28
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "real"
+   },
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     3000,
+     8500
+    ],
+    "count": [
+     5,
+     8
+    ],
+    "span": [
+     24,
+     28
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "extra"
+   }
+  ],
+  "expect": {
+   "payments": [
+    23,
+    34
+   ],
+   "kinds": [
+    "CASH_DEPOSIT"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    19,
+    31
+   ]
+  },
+  "resembles": [
+   "cash_heavy",
+   "many_small_deposits"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "To the owner",
+  "story": "Cash deposits are passed on to the owner's private account and abroad.",
+  "shape": "single_account",
+  "hides_by": "split",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "owner": {
+    "kind": "party",
+    "party_type": "PERSON",
+    "role": "DESTINATION",
+    "shareable": true
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      2,
+      3.5
+     ]
+    },
+    "count": [
+     12,
+     18
+    ],
+    "span": [
+     24,
+     28
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "tag": "takings"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.45,
+      0.6
+     ]
+    },
+    "from": "me",
+    "to": "owner",
+    "at": {
+     "after": "takings",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "owner"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.2,
+      0.3
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "owner",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 13,
+    "tag": "abroad"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "foreign_payments": [
+    1,
+    2
+   ]
+  },
+  "resembles": [
+   "cash_heavy",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Holiday peak",
+  "story": "A shop's cash takings rise before a holiday and its supplier payments rise with them.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "suppliers": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "count": 2
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      1.3,
+      1.8
+     ]
+    },
+    "count": [
+     14,
+     18
+    ],
+    "span": [
+     24,
+     28
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "tag": "takings"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.55,
+      0.7
+     ]
+    },
+    "count": [
+     2,
+     3
+    ],
+    "span": [
+     6,
+     20
+    ],
+    "from": "me",
+    "to": "suppliers",
+    "at": 3,
+    "hour": 12,
+    "tag": "suppliers"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Growing business",
+  "story": "A business grows month by month; cash rises with new suppliers' costs.",
+  "shape": "single_account",
+  "hides_by": "slow",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "suppliers": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "count": 2
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      1.1,
+      1.5
+     ]
+    },
+    "count": [
+     14,
+     20
+    ],
+    "span": [
+     49,
+     56
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "ascending": true,
+    "tag": "takings"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.55,
+      0.7
+     ]
+    },
+    "count": [
+     3,
+     4
+    ],
+    "span": [
+     20,
+     50
+    ],
+    "from": "me",
+    "to": "suppliers",
+    "at": 5,
+    "hour": 12,
+    "tag": "suppliers"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    48,
+    59
+   ]
+  },
+  "resembles": [
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Festival spike",
+  "story": "A food stall has a big cash week at a festival and pays its helpers.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "helpers": {
+    "kind": "party",
+    "category": "PAYROLL"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      1.5,
+      2.5
+     ]
+    },
+    "count": [
+     8,
+     12
+    ],
+    "span": [
+     3,
+     6
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "tag": "takings"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.25,
+      0.4
+     ]
+    },
+    "from": "me",
+    "to": "helpers",
+    "at": {
+     "after": "takings",
+     "days": [
+      1,
+      3
+     ]
+    },
+    "hour": 12,
+    "tag": "helpers"
+   }
+  ],
+  "expect": {
+   "payments": [
+    8,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    2,
+    12
+   ]
+  },
+  "resembles": [
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Laundromat declared correctly",
+  "story": "A laundromat's deposits match its declared level and its costs.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "utilities": {
+    "kind": "party",
+    "category": "UTILITIES"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      0.8,
+      1.1
+     ]
+    },
+    "count": [
+     14,
+     20
+    ],
+    "span": [
+     24,
+     28
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "tag": "takings"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.35,
+      0.5
+     ]
+    },
+    "count": [
+     2,
+     3
+    ],
+    "span": [
+     8,
+     24
+    ],
+    "from": "me",
+    "to": "utilities",
+    "at": 3,
+    "hour": 12,
+    "tag": "costs"
+   }
+  ],
+  "expect": {
+   "payments": [
+    14,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "CASH_INTENSIVE",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Reopening after closure",
+  "story": "A business reopens after a closure: little cash at first, then a catch-up.",
+  "shape": "single_account",
+  "hides_by": "slow",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      0.1,
+      0.2
+     ]
+    },
+    "count": [
+     3,
+     4
+    ],
+    "span": [
+     5,
+     10
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "restart"
+   },
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": {
+     "declared_cash_multiple": [
+      1.0,
+      1.6
+     ]
+    },
+    "count": [
+     10,
+     14
+    ],
+    "span": [
+     14,
+     20
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "at": {
+     "after": "restart",
+     "days": [
+      14,
+      22
+     ]
+    },
+    "hour": [
+     9,
+     16
+    ],
+    "each_under": 7500,
+    "tag": "catchup"
+   }
+  ],
+  "expect": {
+   "payments": [
+    12,
+    120
+   ],
+   "kinds": [
+    "CASH_DEPOSIT"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    28,
+    54
+   ]
+  },
+  "resembles": [
+   "cash_heavy"
+  ]
+ }
+]

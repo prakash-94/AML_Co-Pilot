@@ -1,0 +1,933 @@
+[
+ {
+  "id": "T1",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "One-person smurfing",
+  "story": "One person pays 3 to 8 cash deposits of 7,000 to 9,900 dollars into one account at one branch over 2 to 6 weeks, then sends most of it away.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     7000,
+     9900
+    ],
+    "count": [
+     3,
+     8
+    ],
+    "span": [
+     14,
+     42
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "placement"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "placement",
+     "of": [
+      0.75,
+      0.93
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "placement",
+     "days": [
+      1,
+      5
+     ]
+    },
+    "hour": 11,
+    "tag": "move_out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    9
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    13,
+    50
+   ],
+   "smallest_usd": [
+    7000,
+    9900
+   ],
+   "foreign_payments": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "near_limit_cash",
+   "foreign_wire"
+  ]
+ },
+ {
+  "id": "T2",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Rotating places",
+  "story": "The same pattern spread over 3 to 6 branches and machines.",
+  "shape": "fan_in",
+  "hides_by": "split",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": [
+     3,
+     6
+    ]
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     7000,
+     9900
+    ],
+    "count": [
+     5,
+     9
+    ],
+    "span": [
+     14,
+     42
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "placement"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "placement",
+     "of": [
+      0.75,
+      0.93
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "placement",
+     "days": [
+      1,
+      5
+     ]
+    },
+    "hour": 11,
+    "tag": "move_out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    6,
+    10
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    13,
+    50
+   ],
+   "smallest_usd": [
+    7000,
+    9900
+   ]
+  },
+  "resembles": [
+   "near_limit_cash"
+  ]
+ },
+ {
+  "id": "T3",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Several depositors",
+  "story": "3 to 6 different people hand in cash for one account, then it is sent away.",
+  "shape": "fan_in",
+  "hides_by": "split",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": [
+     1,
+     2
+    ]
+   },
+   "people": {
+    "kind": "conductors",
+    "count": [
+     3,
+     6
+    ]
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     7000,
+     9900
+    ],
+    "count": [
+     4,
+     8
+    ],
+    "span": [
+     10,
+     35
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "conductors": "people",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "placement"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "placement",
+     "of": [
+      0.75,
+      0.93
+     ]
+    },
+    "from": "me",
+    "to": "dest",
+    "at": {
+     "after": "placement",
+     "days": [
+      1,
+      5
+     ]
+    },
+    "hour": 11,
+    "tag": "move_out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    9
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "span_days": [
+    9,
+    43
+   ],
+   "smallest_usd": [
+    7000,
+    9900
+   ]
+  },
+  "resembles": [
+   "near_limit_cash",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "T4",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_TEMPLATE",
+  "name": "Own accounts",
+  "story": "Deposits are spread over 2 of the customer's own accounts, then each sends its part away.",
+  "shape": "fan_in",
+  "hides_by": "split",
+  "customers": {
+   "type": "multi_account",
+   "count": 1
+  },
+  "actors": {
+   "mine": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT",
+    "accounts": 2
+   },
+   "where": {
+    "kind": "places",
+    "count": 2
+   },
+   "dest": {
+    "kind": "party",
+    "party_type": "FINANCIAL_INSTITUTION",
+    "foreign": true,
+    "role": "DESTINATION",
+    "shareable": true
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     6500,
+     9900
+    ],
+    "count": [
+     4,
+     8
+    ],
+    "span": [
+     14,
+     35
+    ],
+    "from": null,
+    "to": "mine",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "placement"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "placement",
+     "of": [
+      0.8,
+      0.9
+     ]
+    },
+    "from": "mine",
+    "to": "dest",
+    "each": true,
+    "stagger": [
+     0.5,
+     2
+    ],
+    "at": {
+     "after": "placement",
+     "days": [
+      1,
+      4
+     ]
+    },
+    "hour": 11,
+    "tag": "move_out"
+   }
+  ],
+  "expect": {
+   "payments": [
+    6,
+    10
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    2,
+    2
+   ],
+   "span_days": [
+    13,
+    43
+   ],
+   "smallest_usd": [
+    6500,
+    9900
+   ]
+  },
+  "resembles": [
+   "near_limit_cash",
+   "multi_account"
+  ]
+ },
+ {
+  "id": "L1",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Market trader banking daily",
+  "story": "A market trader banks the day's takings, mostly small, and pays suppliers.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "suppliers": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "count": 3
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     900,
+     3800
+    ],
+    "count": [
+     20,
+     26
+    ],
+    "span": [
+     26,
+     34
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "takings"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": [
+     2500,
+     9000
+    ],
+    "count": [
+     3,
+     5
+    ],
+    "span": [
+     10,
+     30
+    ],
+    "from": "me",
+    "to": "suppliers",
+    "at": 4,
+    "hour": 11,
+    "tag": "suppliers"
+   }
+  ],
+  "expect": {
+   "payments": [
+    23,
+    31
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "smallest_usd": [
+    900,
+    3800
+   ]
+  },
+  "resembles": [
+   "many_small_deposits"
+  ]
+ },
+ {
+  "id": "L2",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Landlord taking cash rent",
+  "story": "A landlord banks cash rent from several tenants and pays for repairs.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "repairs": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     1500,
+     3800
+    ],
+    "count": [
+     4,
+     8
+    ],
+    "span": [
+     28,
+     45
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "rent"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": [
+     800,
+     2500
+    ],
+    "from": "me",
+    "to": "repairs",
+    "at": {
+     "after": "rent",
+     "days": [
+      2,
+      6
+     ]
+    },
+    "hour": 11,
+    "tag": "repairs"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    9
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "many_small_deposits"
+  ]
+ },
+ {
+  "id": "L3",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Club collections with several people",
+  "story": "Several members of a club hand in collections, which pay for the club's costs.",
+  "shape": "fan_in",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "members": {
+    "kind": "conductors",
+    "count": [
+     3,
+     5
+    ]
+   },
+   "costs": {
+    "kind": "party",
+    "category": "GENERAL_RETAIL"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     3000,
+     8200
+    ],
+    "count": [
+     4,
+     7
+    ],
+    "span": [
+     20,
+     40
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "conductors": "members",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "collections"
+   },
+   {
+    "op": "pay",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "collections",
+     "of": [
+      0.5,
+      0.8
+     ]
+    },
+    "from": "me",
+    "to": "costs",
+    "at": {
+     "after": "collections",
+     "days": [
+      2,
+      7
+     ]
+    },
+    "hour": 11,
+    "tag": "costs"
+   }
+  ],
+  "expect": {
+   "payments": [
+    5,
+    8
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ]
+  },
+  "resembles": [
+   "near_limit_cash",
+   "several_senders"
+  ]
+ },
+ {
+  "id": "L4",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "Seasonal cash shop",
+  "story": "A seasonal shop banks big takings in its busy weeks and pays its suppliers.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "cash_business",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "suppliers": {
+    "kind": "party",
+    "category": "IMPORT_EXPORT",
+    "count": 2
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     4500,
+     9400
+    ],
+    "count": [
+     10,
+     16
+    ],
+    "span": [
+     20,
+     30
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "takings"
+   },
+   {
+    "op": "series",
+    "kind": "ACH",
+    "usd": {
+     "share_of": "takings",
+     "of": [
+      0.4,
+      0.6
+     ]
+    },
+    "count": [
+     2,
+     3
+    ],
+    "span": [
+     8,
+     20
+    ],
+    "from": "me",
+    "to": "suppliers",
+    "at": 3,
+    "hour": 11,
+    "tag": "suppliers"
+   }
+  ],
+  "expect": {
+   "payments": [
+    12,
+    19
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "ACH"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "smallest_usd": [
+    1500,
+    9400
+   ]
+  },
+  "resembles": [
+   "near_limit_cash",
+   "cash_heavy"
+  ]
+ },
+ {
+  "id": "L5",
+  "typology": "STRUCTURING",
+  "set": "DEVELOPMENT_FAMILY",
+  "name": "One-off large cash sale paid in pieces",
+  "story": "A person sold something valuable for cash and banks it over a week or two before paying a builder.",
+  "shape": "single_account",
+  "hides_by": "none",
+  "customers": {
+   "type": "person",
+   "count": 1
+  },
+  "actors": {
+   "me": {
+    "kind": "subject",
+    "who": 0,
+    "role": "SUBJECT"
+   },
+   "where": {
+    "kind": "places",
+    "count": 1
+   },
+   "builder": {
+    "kind": "party",
+    "category": "PROFESSIONAL_SERVICES"
+   }
+  },
+  "steps": [
+   {
+    "op": "series",
+    "kind": "CASH_DEPOSIT",
+    "usd": [
+     6500,
+     9500
+    ],
+    "count": [
+     3,
+     4
+    ],
+    "span": [
+     5,
+     12
+    ],
+    "from": null,
+    "to": "me",
+    "places": "where",
+    "hour": [
+     9,
+     16
+    ],
+    "tag": "sale"
+   },
+   {
+    "op": "pay",
+    "kind": "WIRE",
+    "usd": {
+     "share_of": "sale",
+     "of": [
+      0.6,
+      0.9
+     ]
+    },
+    "from": "me",
+    "to": "builder",
+    "at": {
+     "after": "sale",
+     "days": [
+      3,
+      10
+     ]
+    },
+    "hour": 11,
+    "tag": "builder"
+   }
+  ],
+  "expect": {
+   "payments": [
+    4,
+    5
+   ],
+   "kinds": [
+    "CASH_DEPOSIT",
+    "WIRE"
+   ],
+   "accounts": [
+    1,
+    1
+   ],
+   "smallest_usd": [
+    6500,
+    9500
+   ]
+  },
+  "resembles": [
+   "near_limit_cash",
+   "quick_pass_through"
+  ]
+ }
+]
