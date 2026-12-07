@@ -1,11 +1,21 @@
 # Stage 6C-2 step 5: report after remediation
 
-Date: 2026-12-06. Everything ran on this computer. Nothing ran in Databricks, no sealed seed or held-out content was read,
-and no agent was started. Decision records: D-150 (the build) and D-151 (the remediation); challenges C-074 to C-078.
+Date: 2026-12-07. Everything ran on this computer. Nothing ran in Databricks, no sealed seed or held-out content was read,
+and no agent was started. Decision records: D-150 (the build) and D-151 (the remediation); challenges C-074 to C-079.
 
 **State: the checker passes both complete development datasets; one statistical requirement fails and is open (pooled
-payments per customer). Step 6 not started. Waiting for the owner's acceptance.** The full-suite result is in
-`TEST_BASELINE.md` (row "5, remediation").
+payments per customer). Step 6 not started. Waiting for the owner's acceptance; step 5 is not accepted yet.**
+
+## Tests and baselines
+
+- Full suite on a clean copy of commit `e5ef4b2`: **2,031 passed, 0 failed, 0 skipped, 1 third-party warning**, 26 min 4 s.
+- The first run, on `4583b47`, had 1 failure (2,030 passed): a guard test not rerun after a late change (C-079). Only that
+  test changed between the two commits.
+- Both Ruff checks clean.
+- DM1: pinned pilot and half-size fingerprints, the four recipe hashes, the view hash and the baseline id list unchanged;
+  the half-size set was made again and matched (`c8379cde4ab99e9a`).
+- Identifier privacy tests pass, including the one on identifiers the generator itself made (Bronze to Silver).
+- Both complete datasets were made by the committed generator code (code fingerprint `19be3a531d09e35d`).
 
 ## What step 5 built
 

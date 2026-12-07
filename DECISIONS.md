@@ -2003,6 +2003,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Options considered: direct ties only (placed everything on the first draw, but a chain A-B-C could then join two typologies, so not what "connected" means); chains with a single draw (the dry run could not place two trade stories); ordering placement by typology (placed fewer); counting family ties as ordinary background (rejected by the owner); removing ties (forbidden).
 - Effect: both development datasets place all 720 on the first draw; the dry run uses its third; 640 and 662 of 720 scenarios have other customers than before.
 - Evidence: both complete datasets pass 462 of 462 rules and 36 of 36 hint tests; numbers in docs/platform/PHASE6C_STEP5_REPORT.md.
+- Tests: full suite on a clean copy of commit `e5ef4b2`: 2,031 passed, 0 failed, 0 skipped, 1 third-party warning, 26 min 4 s; 19 new, none removed. The first run, on `4583b47`, failed one guard test (C-079).
 - Who decided: the owner (A, B, C and the related-customers option); Claude (chains rather than direct ties, the retries).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
@@ -2068,6 +2069,13 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: the planner took each customer once but never looked at their ties.
 - Fix: D-151 (connected customers play one typology; the checker covers every kind of tie).
 - Lesson: a small dry run does not stand for a whole dataset; run the checker on the full size before saying a step works.
+
+### C-079 - A guard test failed in the full run after a late change
+- Date: 2026-12-07
+- Symptom: the full run of the remediation commit gave 2,030 passed, 1 failed: the guard listing which files may name DM2.
+- Cause: the checker was changed to pick the c6 invoice rule by data model, and only the c6 test files were rerun before committing.
+- Fix: the guard's list includes the checker, and it now asserts that Bronze, Silver, Gold, detection and cloud code never name DM2.
+- Lesson: after a change to shared code, run the guard tests too, not only the tests of the feature.
 
 ## Challenge log
 
