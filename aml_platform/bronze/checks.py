@@ -45,7 +45,7 @@ def counts(run_sql, places: Places, feed: str, released: dict[str, int]) -> list
 
 def schema(run_sql, places: Places, feed: str) -> Result:
     """Output: whether the table has exactly the feed's columns as text, plus the metadata columns."""
-    wanted = [(c, "string") for c in contract.feeds()[feed]]
+    wanted = [(c, "string") for c in contract.feeds(places.data_model)[feed]]
     wanted += [(column, kind.lower()) for column, kind, _ in METADATA]
     described = run_sql(f"DESCRIBE TABLE {places.table(feed)}")
     found = []
@@ -82,7 +82,7 @@ def _source_select(entry: dict, found: list[str], files: Path) -> str:
     It does not reuse the loader's expressions for the source columns: a check must not repeat the
     mistake it is looking for.
     """
-    expected = contract.feeds()[entry["feed"]]
+    expected = contract.feeds(entry.get("data_model", "DM1"))[entry["feed"]]
     chosen = [f"`{c}`" if c in found else f"CAST(NULL AS STRING) AS `{c}`" for c in expected]
     extra = [c for c in found if c not in expected]
     chosen.append(f"'{entry['path']}' AS `source_file`")
@@ -100,7 +100,7 @@ def values(
     unexpected values kept aside, and the file each row names. A released file that can no longer be
     verified is not compared, so any rows kept from it count as unconfirmed (D-006).
     """
-    columns = [*contract.feeds()[feed], "source_file", "rescued_data"]
+    columns = [*contract.feeds(places.data_model)[feed], "source_file", "rescued_data"]
     selects, sent = [], 0
     for entry in released:
         found, problem = loader.verify_file(entry, files)
@@ -163,7 +163,7 @@ def _repeats(table: str, columns: str) -> str:
 def duplicates(run_sql, places: Places, feed: str, rows: int) -> list[Result]:
     """Output: source rows that are identical, and source rows that repeat an id."""
     table = places.table(feed)
-    key = ", ".join(f"`{c}`" for c in contract.keys()[feed])
+    key = ", ".join(f"`{c}`" for c in contract.keys(places.data_model)[feed])
     found = _counts_by_label(
         run_sql,
         [("identical", _repeats(table, "`record_hash`")), ("same_id", _repeats(table, key))],
@@ -177,7 +177,7 @@ def duplicates(run_sql, places: Places, feed: str, rows: int) -> list[Result]:
 
 def required_values(run_sql, places: Places, feed: str) -> list[Result]:
     """Output: for each required column, the rows where it is empty."""
-    columns = contract.required()[feed]
+    columns = contract.required(places.data_model)[feed]
     if not columns:
         return []
     conditions = [(f"required:{c}", f"`{c}` IS NULL OR trim(`{c}`) = ''") for c in columns]
@@ -191,7 +191,7 @@ def required_values(run_sql, places: Places, feed: str) -> list[Result]:
 
 def links(run_sql, places: Places, feed: str, rows: int, feeds: tuple) -> list[Result]:
     """Output: for each link from this feed, the rows whose target is not in the target table."""
-    mine = [link for link in contract.links() if link[0] == feed and link[2] in feeds]
+    mine = [link for link in contract.links(places.data_model) if link[0] == feed and link[2] in feeds]
     if not mine:
         return []
     found = _counts_by_label(
@@ -222,7 +222,7 @@ def run(
 
     Output: every check's result.
     """
-    feeds, results = feeds or tuple(contract.feeds()), []
+    feeds, results = feeds or tuple(contract.feeds(places.data_model)), []
     for feed in feeds:
         mine = [e for e in released if e["feed"] == feed]
         counted = counts(run_sql, places, feed, {e["path"]: e["rows"] for e in mine})

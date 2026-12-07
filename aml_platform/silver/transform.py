@@ -146,13 +146,14 @@ def make_token(key: str):
     The token is a keyed fingerprint (HMAC-SHA256): the same value always gives the same token, so
     rows can still be matched, but without the key the value cannot be found again (D-099). The
     field name is part of what is fingerprinted, so an e-mail address never matches a phone number.
+    A value with no field (an unknown identifier type) gets no token at all.
     """
     secret = key.encode()
 
     def silver_token(value, field):
         """Input: raw text and the name of its field. Output: the token; None for a blank value."""
         found = text(value)
-        if found is None:
+        if found is None or field is None:
             return None
         if field in LOWER_FIELDS:
             found = found.lower()
@@ -203,13 +204,25 @@ def register(spark, key: str, pickler=None) -> None:
         spark.udf.register(name, function, kind)
 
 
-def typed(col: contract.Col, ref: str) -> str:
-    """Input: a Silver column and the SQL that reads its raw text. Output: SQL for the typed value."""
+def token_domain(col: contract.Col, alias: str) -> str:
+    """Input: a token column and the alias of the raw row. Output: SQL for the token's field name (domain).
+
+    Usually the raw column's name; for a listed identifier it follows the identifier's type (D-148).
+    """
+    if col.by is None:
+        return f"'{col.raw}'"
+    type_column, domains = col.by
+    cases = " ".join(f"WHEN '{kind}' THEN '{domain}'" for kind, domain in domains)
+    return f"CASE silver_text({alias}.`{type_column}`) {cases} END"
+
+
+def typed(col: contract.Col, ref: str, alias: str = "b") -> str:
+    """Input: a Silver column, the SQL that reads its raw text and the alias of the raw row. Output: SQL for the typed value."""
     if col.how == "decimal":
         precision, scale = map(int, contract.DECIMAL.fullmatch(col.kind).groups())
         return f"silver_dec_{precision}_{scale}({ref})"
     if col.how == "token":
-        return f"silver_token({ref}, '{col.raw}')"
+        return f"silver_token({ref}, {token_domain(col, alias)})"
     names = {
         "text": "silver_text",
         "code": "silver_code",

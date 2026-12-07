@@ -62,6 +62,15 @@ def local_rules(unit: contract.Unit) -> list[Rule]:
                     f"{col.name} is not a valid {col.kind.lower()} value",
                 )
             )
+    for col in sent:
+        if col.by is not None:  # a listed identifier whose type is missing or unknown cannot be protected (D-148)
+            rules.append(
+                Rule(
+                    f"TOKEN_DOMAIN:{col.name}",
+                    f"s.`_bad_{col.name}` = 1",
+                    f"{col.name}: an identifier is present but its type is missing or unknown, so it cannot be protected",
+                )
+            )
     rules += [
         Rule(f"REQUIRED:{c.name}", f"s.`{c.name}` IS NULL", f"{c.name} must have a value but is empty")
         for c in sent

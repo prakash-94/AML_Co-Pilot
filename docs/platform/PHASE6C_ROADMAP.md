@@ -216,7 +216,7 @@ Approved design (profiles inside the existing generator; declarative held-out te
 | 0B | Documents and board only: version register, test baseline, access-control record, withdrawn drafts, decisions | **Done 2026-12-06** (this step; no code changed) |
 | 1 | DM2 design and the pinned DM1 view (`model_spec.py`, `model.py`, `tests/test_platform_versions.py`, `tests/dm1_baseline.json`, `DM2_ADDITIONS.md`) | **Done 2026-12-06**, commit `ad61d80` (design only; nothing reads DM2 yet; 1,710 passed) |
 | 2 | Profile `c6`, version `0.2.0`, recipes, dataset manifest and lock (`config.py`, `writer.py`, `batches.py`, `manifest.py`, `__main__.py`, `tests/test_platform_generator_versions.py`) | **Done 2026-12-06** (the c6 data are the existing scenarios plus empty DM2 fields; DM2 content comes in steps 4 to 6) |
-| 3 | Bronze and Silver contracts accept the DM2 fields; list identifiers become tokens (local stand-in only) | Not started |
+| 3 | Bronze and Silver contracts accept the DM2 fields; list identifiers become tokens by type (local stand-in only; `docs/platform/IDENTIFIER_PRIVACY.md`, D-148) | **Done 2026-12-06** (no Databricks, no migration) |
 | 4 | Template vocabulary, validator, interpreter, development templates 1 to 4 and families 1 to 5, capacity worksheet | Not started |
 | 5 | Realism, referential-integrity checks, the 72-scenario sharing cap | Not started |
 | 6 | Late posting, late feeds, backfill release | Not started |

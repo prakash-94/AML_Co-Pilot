@@ -50,7 +50,7 @@ def stage_one(unit: contract.Unit, places: Places) -> str:
         ref = f"b.`{col.raw}`"
         expression = transform.typed(col, ref)
         typed.append(f"{expression} AS `{col.name}`")
-        if col.how in CHECKED_TYPES:
+        if col.how in CHECKED_TYPES or col.by is not None:  # a listed identifier with no usable type is flagged too
             flags.append(
                 f"CASE WHEN silver_text({ref}) IS NOT NULL AND {expression} IS NULL "
                 f"THEN 1 ELSE 0 END AS `_bad_{col.name}`"
@@ -59,7 +59,7 @@ def stage_one(unit: contract.Unit, places: Places) -> str:
             flags.append(
                 f"CASE WHEN silver_ts_naive({ref}) THEN 1 ELSE 0 END AS `_nozone_{col.name}`"
             )
-    raw = ", ".join(f"b.`{c}`" for c in bronze_contract.feeds()[unit.feed])
+    raw = ", ".join(f"b.`{c}`" for c in bronze_contract.feeds(places.data_model)[unit.feed])
     held = [
         f"(h{n}.`_record_hash` IS NOT NULL) AS `_in_{n}`" for n, _ in enumerate(unit.parts)
     ]
@@ -301,7 +301,7 @@ def build(run_sql, places: Places, run_id: str, now: str, feeds=None, say=lambda
     Output: feed -> what happened to its rows. Units are built parents first.
     """
     done = {}
-    for unit in contract.units():
+    for unit in contract.units(places.data_model):
         if feeds is not None and unit.feed not in feeds:
             continue
         done[unit.feed] = build_unit(run_sql, places, unit, run_id, now)

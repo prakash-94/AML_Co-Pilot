@@ -34,9 +34,9 @@ def describe(name: str) -> tuple[list[tuple[str, str, bool]], list[str], bool]:
     return columns, list(table["checks"]), bool(table["append_only"])
 
 
-def bronze_table(feed: str) -> tuple[list[tuple[str, str, bool]], list[str], bool]:
-    """Input: a feed. Output: the description of its Bronze table: source columns as text, then metadata."""
-    source = [(column, "STRING", True) for column in contract.feeds()[feed]]
+def bronze_table(feed: str, data_model: str = "DM1") -> tuple[list[tuple[str, str, bool]], list[str], bool]:
+    """Input: a feed and the data model. Output: the description of its Bronze table: source columns as text, then metadata."""
+    source = [(column, "STRING", True) for column in contract.feeds(data_model)[feed]]
     listed = ", ".join(f"'{status}'" for status in STATUSES)
     return [*source, *METADATA], [f"ingestion_status IN ({listed})"], True
 
@@ -85,7 +85,10 @@ def provision(run_sql, places: Places, volumes: list[str], feeds: tuple | None =
         run_sql(f"CREATE SCHEMA IF NOT EXISTS {places.catalog}.{schema}")
     for volume in volumes:
         run_sql(f"CREATE VOLUME IF NOT EXISTS {places.catalog}.{volume}")
-    wanted = [(places.table(feed), bronze_table(feed)) for feed in feeds or contract.feeds()]
+    wanted = [
+        (places.table(feed), bronze_table(feed, places.data_model))
+        for feed in feeds or contract.feeds(places.data_model)
+    ]
     records = ("ingest_batch", "ingest_error", "pipeline_run", "data_quality_result")
     wanted += [(places.record(name), describe(name)) for name in records]
     wanted.append((places.events, describe("platform_event")))

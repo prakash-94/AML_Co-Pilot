@@ -72,7 +72,7 @@ def verify_file(entry: dict, files: Path) -> tuple[list[str] | None, str | None]
         return None, "ROW_COUNT_MISMATCH"
     # Names come from a file and go into SQL. Spark ignores capitals, so those count as repeats.
     names = schema.names
-    expected = {c.lower(): c for c in contract.feeds()[entry["feed"]]}
+    expected = {c.lower(): c for c in contract.feeds(entry.get("data_model", "DM1"))[entry["feed"]]}
     if (
         not all(SAFE_COLUMN.fullmatch(n) for n in names)
         or len({n.lower() for n in names}) != len(names)
@@ -100,8 +100,8 @@ def hash_expression(columns: list[tuple[str, str]]) -> str:
 
 def file_select(entry: dict, columns: list[str], files: Path, batch_id: str, loaded_at: str) -> str:
     """Input: a verified release entry and its file's columns. Output: the SELECT giving its Bronze rows."""
-    feed = entry["feed"]
-    expected = contract.feeds()[feed]
+    feed, data_model = entry["feed"], entry.get("data_model", "DM1")
+    expected = contract.feeds(data_model)[feed]
     extra = [c for c in columns if c not in expected]
     missing = [c for c in expected if c not in columns]
     values = [(c, "CAST(NULL AS STRING)" if c in missing else f"`{c}`") for c in expected]
@@ -109,7 +109,7 @@ def file_select(entry: dict, columns: list[str], files: Path, batch_id: str, loa
         status = f"'{SCHEMA_MISMATCH}'"
     else:
         empty = " OR ".join(
-            f"(`{c}` IS NULL OR trim(`{c}`) = '')" for c in contract.required()[feed]
+            f"(`{c}` IS NULL OR trim(`{c}`) = '')" for c in contract.required(data_model)[feed]
         )
         status = f"CASE WHEN {empty} THEN '{MISSING_REQUIRED}' ELSE '{OK}' END" if empty else f"'{OK}'"
     rescued = (
@@ -128,9 +128,9 @@ def file_select(entry: dict, columns: list[str], files: Path, batch_id: str, loa
     return f"SELECT {', '.join(chosen)} FROM parquet.`{(files / entry['path']).as_posix()}`"
 
 
-def insert_statement(table: str, feed: str, selects: list[str]) -> str:
-    """Input: a table, its feed and one SELECT per file. Output: the one statement that loads them."""
-    names = [c[0] for c in tables.bronze_table(feed)[0]]
+def insert_statement(table: str, feed: str, selects: list[str], data_model: str = "DM1") -> str:
+    """Input: a table, its feed, one SELECT per file and the data model. Output: the one statement that loads them."""
+    names = [c[0] for c in tables.bronze_table(feed, data_model)[0]]
     listed = ", ".join(f"`{n}`" for n in names)
     return f"INSERT INTO {table} ({listed}) " + " UNION ALL ".join(selects)
 
@@ -241,7 +241,7 @@ class Load:
                 file_select(entry, columns, self.files, batch_id, started) for entry, columns in new
             ]
             try:
-                self.run_sql(insert_statement(table, feed, selects))
+                self.run_sql(insert_statement(table, feed, selects, self.places.data_model))
             except Exception as error:  # noqa: BLE001 - any Spark error: record it, never hide it
                 self.log(f"{feed}: the load statement failed ({type(error).__name__})")
                 problems += [(entry["path"], "LOAD_FAILED") for entry, _ in new]
@@ -315,10 +315,10 @@ def load(
     something failed). Raises release.ReleaseError for an unusable release list and LoadError when
     nothing has been released.
     """
-    entries = release.read_releases(releases)
+    entries = release.read_releases(releases, places.data_model)
     if not entries:
         raise LoadError("nothing has been released, so there is nothing to load. This is not a success.")
-    feeds = tuple(feeds or contract.feeds())
+    feeds = tuple(feeds or contract.feeds(places.data_model))
     outside = sorted({entry["feed"] for entry in entries} - set(feeds))
     if outside:
         raise LoadError(f"released files belong to feeds with no table here: {', '.join(outside)}")

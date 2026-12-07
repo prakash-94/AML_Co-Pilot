@@ -52,6 +52,8 @@ class Places:
     tables: str = "bronze"
     records: str = "monitoring"
     audit: str = "audit"
+    # The data model of the data this load holds: DM1, the frozen original, unless the c6 profile made it (D-144).
+    data_model: str = "DM1"
 
     def table(self, feed: str) -> str:
         """Input: a feed. Output: the full name of its Bronze table."""

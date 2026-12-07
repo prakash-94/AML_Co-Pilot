@@ -85,7 +85,7 @@ def is_token(col: contract.Col) -> bool:
 
 def bronze_rows(places: Places, feed: str) -> str:
     """Output: the feed's Bronze rows, one for each distinct row, file and batch."""
-    columns = ", ".join(f"`{c}`" for c in bronze_contract.feeds()[feed])
+    columns = ", ".join(f"`{c}`" for c in bronze_contract.feeds(places.data_model)[feed])
     return (
         f"(SELECT DISTINCT `record_hash`, `source_file`, `batch_id`, {columns} "
         f"FROM {places.bronze_table(feed)})"
@@ -163,17 +163,28 @@ def table_values(run_sql, places: Places, feed: str, part: contract.Part) -> lis
     ]
 
 
-def token_fields(feeds: tuple | None = None) -> dict[str, list[tuple[str, contract.Part, contract.Col]]]:
-    """Output: field label -> every (feed, table, column) holding a token made from that field."""
+def token_fields(feeds: tuple | None = None, data_model: str = "DM1") -> dict[str, list[tuple]]:
+    """Output: field label -> every (feed, table, column, condition) holding a token made from that field.
+
+    The condition is empty, except for a listed identifier: it is filed under the domain of each of its types
+    (national_id, registration_identifier), so that its tokens are checked together with the customers' and
+    the companies' tokens of the same domain (D-148).
+    """
     found: dict[str, list] = {}
-    for unit in contract.units():
+    for unit in contract.units(data_model):
         if feeds is not None and unit.feed not in feeds:
             continue
         for part in unit.parts:
             for col in part.columns:
-                if is_token(col):
+                if not is_token(col):
+                    continue
+                if col.by is not None:
+                    type_column, domains = col.by
+                    for kind, domain in domains:
+                        found.setdefault(domain, []).append((unit.feed, part, col, f"s.`{type_column}` = '{kind}'"))
+                else:
                     label = ADDRESS if col.how == "derived" else col.raw
-                    found.setdefault(label, []).append((unit.feed, part, col))
+                    found.setdefault(label, []).append((unit.feed, part, col, None))
     return found
 
 
@@ -192,11 +203,11 @@ def mapping_query(pairs: str) -> str:
 def token_mapping(run_sql, places: Places, feeds: tuple | None = None) -> list[Result]:
     """Output: for each protected field, across every table using it, tokens that do not match one to one."""
     results = []
-    for label, uses in token_fields(feeds).items():
+    for label, uses in token_fields(feeds, places.data_model).items():
         pairs = " UNION ALL ".join(
             f"SELECT {original(col)} AS v, s.`{col.name}` AS t FROM {source(places, feed, part)} "
-            f"WHERE s.`{col.name}` IS NOT NULL"
-            for feed, part, col in uses
+            f"WHERE s.`{col.name}` IS NOT NULL" + (f" AND {where}" if where else "")
+            for feed, part, col, where in uses
         )
         found = run_sql(mapping_query(pairs))[0]
         checked = int(found["pairs"])
@@ -209,7 +220,7 @@ def token_mapping(run_sql, places: Places, feeds: tuple | None = None) -> list[R
 def run(run_sql, places: Places, feeds: tuple | None = None) -> list[Result]:
     """Input: a SQL runner, the places and optionally which feeds. Output: every value check's result."""
     results = []
-    for unit in contract.units():
+    for unit in contract.units(places.data_model):
         if feeds is not None and unit.feed not in feeds:
             continue
         for part in unit.parts:

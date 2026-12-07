@@ -121,7 +121,7 @@ def keys_and_links(run_sql, places: Places, part: contract.Part) -> list[Result]
 
 def repeated_unique_values(run_sql, places: Places, part: contract.Part) -> list[Result]:
     """Output: for one table, values the design says are unique that repeat (a warning)."""
-    table_model = model.tables()[part.full]
+    table_model = model.tables(places.data_model)[part.full]
     groups = [[c["name"]] for c in table_model["columns"] if c["unique"]] + table_model["unique"]
     results = []
     for group in groups:
@@ -225,7 +225,7 @@ def relationships(run_sql, places: Places) -> list[Result]:
 def run(run_sql, places: Places, feeds: tuple | None = None) -> list[Result]:
     """Input: a SQL runner, the places and optionally which feeds to check. Output: every result."""
     results = []
-    for unit in contract.units():
+    for unit in contract.units(places.data_model):
         if feeds is not None and unit.feed not in feeds:
             continue
         results += accounting(run_sql, places, unit)
