@@ -53,6 +53,7 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 | 2, after the fix | `59a4f6d` | 1,742 | 1,742 | 0 | 0 | 32 (`tests/test_platform_generator_versions.py`) | 0 | 21 min 6 s |
 | 3 | `b87e472` | 1,767 | 1,767 | 0 | 0 | 25 (`tests/test_platform_c6_contracts.py`) | 0 | 40 min 3 s |
 | 4 | `59582ac` | 1,958 | 1,958 | 0 | 0 | 191 (`test_platform_c6_templates.py` 140, `test_platform_c6_vocabulary.py` 36, `test_platform_c6_capacity.py` 15) | 0 | 53 min 58 s |
+| 5 | `90665ee` | 2,012 | 2,012 | 0 | 0 | 58 ids: 54 new tests and 4 renamed | 4 (renamed, listed below) | 55 min 3 s |
 
 **Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
 
@@ -61,3 +62,14 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 **Step 3 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; one file was added (`tests/test_platform_c6_contracts.py`). Code changed: `bronze/__init__.py`, `checks.py`, `contract.py`, `loader.py`, `release.py`, `tables.py` and `silver/__init__.py`, `checks.py`, `contract.py`, `load.py`, `rules.py`, `tables.py`, `transform.py`, `values.py`; they are exercised by the new tests, by every existing Bronze and Silver test (unchanged and passing) and, through the Silver contract, by the Gold tests. The run took longer than earlier ones (40 min 3 s against 21 min 6 s for step 2); the new tests build two small Bronze and Silver worlds. The cause was not measured.
 
 **Step 4 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; three files were added. Against the baseline the run has 270 test ids more and none fewer (the 79 of steps 1 to 3 and the 191 of step 4). Code added: the package `aml_platform/generator/c6/` (nothing else imports it, a test checks this); no existing code changed. The pinned pilot and half-size fingerprints and the DM1 hashes held (`tests/test_platform_parts.py`, `test_platform_versions.py`, `test_platform_generator_versions.py` passed unchanged). Both Ruff checks were clean. The test ids of the run were compared by line with `TEST_BASELINE_IDS.txt`.
+
+**Step 5 details.** The same one third-party warning as the baseline. Against the baseline: 324 ids added, none removed. New tests (54): `test_platform_c6_integration.py` 51, `test_platform_c6_capacity.py` 2, `test_platform_c6_contracts.py` 1 (generated identifiers never reach Silver or the run records). Four tests of steps 2 to 4 asserted the placeholder state and were renamed with their new assertions:
+
+| Old name | New name |
+|---|---|
+| `c6_contracts::test_bronze_loads_the_dm2_data_and_holds_the_new_columns_empty` | `test_bronze_loads_the_dm2_data_with_its_new_columns` |
+| `c6_contracts::test_silver_holds_every_bronze_row_and_the_new_tables_are_empty` | `test_silver_holds_every_bronze_row_including_the_alias_rows` |
+| `c6_templates::test_no_landing_bronze_silver_gold_detection_or_quality_code_imports_the_templates` | `test_no_bronze_silver_gold_detection_or_cloud_code_imports_the_templates` |
+| `generator_versions::test_the_default_profile_writes_no_dm2_column_or_table_and_c6_writes_them_empty` | `test_the_default_profile_writes_no_dm2_column_or_table_and_c6_fills_the_ones_built_so_far` |
+
+Other assertions that changed in pre-existing tests: the capacity test's "companies are few" bound went from under a tenth to under a sixth of individuals (companies are now 12.5%), and its 5% shortage is now a what-if; the c6 recipes test names exactly which settings differ instead of "only name, seed and profile"; the DM2 guard allows four named files; the contract tests expect the new fields filled; the template tests choose start days as the generator does, on the c6 dry-run settings. The pinned pilot and half-size fingerprints, the DM1 recipe hashes and the DM1 view hash are unchanged. Both Ruff checks were clean.

@@ -4,6 +4,11 @@ Date: 2026-12-06. **State: built and tested, NOT complete** (see "Not met"). Eve
 dataset (`c6-dev`) was written to disk; the small dry-run dataset was written to temporary folders for checking. Nothing ran in
 Databricks, no sealed seed or held-out content was read, and no agent was started. Decision record: D-150 (C-074 to C-077).
 
+## Tests
+
+Full suite on a clean copy of commit `90665ee`: 2,012 passed, 0 failed, 0 skipped, 1 third-party warning, 55 min 3 s. Both Ruff
+checks clean. Pinned DM1 fingerprints and hashes unchanged. Details: `TEST_BASELINE.md`.
+
 ## What was built
 
 | Item the owner asked for | Where | State |
