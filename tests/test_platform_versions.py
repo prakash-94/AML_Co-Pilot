@@ -126,8 +126,10 @@ def test_nothing_outside_the_model_reader_asks_for_dm2_yet():
             users.append(path.relative_to(ROOT).as_posix())
     assert sorted(users) == [
         "aml_platform/generator/batches.py", "aml_platform/generator/c6/interpreter.py", "aml_platform/generator/config.py",
+        "aml_platform/quality/checks.py",  # picks the c6 invoice rule for DM2 data only (D-151)
         "aml_platform/quality/loader.py",
     ]
+    assert not [u for u in users if u.split("/")[1] in ("bronze", "silver", "gold", "detection", "cloud")]
 
 
 def test_an_unknown_version_is_refused(spec):
