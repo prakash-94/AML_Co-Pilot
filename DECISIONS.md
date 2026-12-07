@@ -2015,6 +2015,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Evidence: both complete development datasets pass 467 of 467 rules and 36 of 36 hint tests; mixtures 84.84/12.06/3.10 and 85.16/11.87/2.98%; scenario payments are delayed as often as others; docs/platform/PHASE6C_STEP6_REPORT.md.
 - Options considered for the cap on posting at the period end: keep capping at the last day (rejected: it would pile records on one day and nothing would ever arrive later).
 - Limits: time-of-day and day-of-week rhythm (spec 7.3) and the start-day items of spec 7.2 are not built; late processing in detection is later work.
+- Tests: full suite on a clean copy of commit `90d90d5`: 2,068 passed, 0 failed, 0 skipped, 1 third-party warning, 27 min 47 s; 37 new, none removed.
 - Who decided: the owner (step 6 and the design); Claude (the details and constants).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found

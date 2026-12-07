@@ -6,6 +6,11 @@ held-out content or sealed answer key was read, and no agent was started. Decisi
 **State: built and tested; waiting for the owner's approval before step 7.** The full-suite result is in `TEST_BASELINE.md`
 (row "6"). Step 5's open failures are unchanged and carried into step 7.
 
+## Tests
+
+Full suite on a clean copy of commit `90d90d5`: **2,068 passed, 0 failed, 0 skipped, 1 third-party warning**, 27 min 47 s.
+37 new tests, none removed. Both Ruff checks clean. Pinned DM1 fingerprints unchanged.
+
 ## What was built (c6 only; the first generator is unchanged)
 
 | Item | How |
