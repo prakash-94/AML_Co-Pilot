@@ -60,10 +60,12 @@ def rules(data: Dataset) -> list[Result]:
     """Input: a loaded c6 dataset. Output: the results of the c6 rules."""
     ages = new_account_ages(data)
     audit = sharing.audit(data)
+    related, across = sharing.related_across_typologies(data)
     scenarios = data.one("SELECT count(*) FROM eval_scenario")
     return [
         Result("eval.scenario_template", "every_scenario_names_its_template", scenarios, scenarios - data.one("SELECT count(DISTINCT scenario_id) FROM eval_scenario_template")),
         *_link_rules(data),
         Result("eval.scenario_entity", "a_new_account_story_uses_new_accounts", len(ages), sum(not 0 <= age <= limit for age, limit in ages)),
         Result("eval.scenario_entity", "no_incidental_sharing_between_typologies", audit.shared, audit.incidental),
+        Result("eval.scenario_entity", "related_customers_play_one_typology", related, across),
     ]

@@ -1974,7 +1974,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 
 ## D-150 - Gate G2 design decisions and stage 6C-2 step 5: the templates inside the c6 data
 - Date: 2026-12-06
-- Status: Approved by the owner (the seven G2 decisions, with step 5); built and tested on this computer. **Step 5 is not complete: an answer leak in payment amounts (C-077) and the pooled payment margin are open, waiting for the owner.** No development dataset (c6-dev) was written to disk; the small dry-run dataset was written to temporary folders for checking. Nothing ran in Databricks, no sealed content was read and no agent was started.
+- Status: Approved by the owner (the seven G2 decisions, with step 5); built and tested on this computer. The answer leak found afterwards (C-077) and the related-customers failure (C-078) are fixed (D-151); the pooled payment margin is open. No development dataset (c6-dev) was written to disk; the small dry-run dataset was written to temporary folders for checking. Nothing ran in Databricks, no sealed content was read and no agent was started.
 - Owner's decisions: 12.5% companies; suitable stories re-expressed with self-employed individuals and outside group companies, entity types kept legally right, SHELL T3 keeps its three company customers; 180 days of history plus 365 monitored days (c6 only) with continuous onboarding and new-account stories that match account opening; at most 72 intentionally shared scenarios, ordinary hubs allowed, k = 3 ordinary users (report k = 5 too), no uncontrolled incidental sharing; the pooled payment margin of D-146 stays (type-by-type comparisons are added, not substituted; volume is not raised to force a pass); stories up to 180 days, "slow" means at least 60; D-146's leakage test unchanged.
 - Population (c6 only; every DM1 recipe is byte for byte as before): exactly 12.5% companies (31 or 32 per 250); 30% of customers join between shortly before the period and 45 days before its end, 45% of those in one of six campaign weeks per group; ordinary activity is weighted by the time an account has been open, so a newcomer does not squeeze a year of payments into a few weeks; a list of outside parties with more of the specialised kinds (`party_mix` "c6", 164 per batch).
 - Recipes: `c6-dev` is 545 days, 12.5% companies and 121,120 payments per part of 2,000 customers. The count keeps the normal recipe's payments per month (D-080); the same 40,000 over 545 days would have cut every account's activity to a third. It is a consequence of the period, not a change made to pass a check. `c6-dry` keeps its 500 customers and 5,000 payments (it tries the machinery and says nothing about volumes) and holds each of the 108 templates once. A new setting `scenario_plan` ("full" or "templates") is left out of the saved settings when empty, so no earlier recipe's hash changes.
@@ -1991,6 +1991,19 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Limits: price history (DM2) is still empty (not in step 5's list); late arrival is step 6; past cases still fall on days 35 to 60 of the history; 22 of 46 scenario wallets and every scenario-made parent company are used by no ordinary customer (a possible clue for step 7).
 - Tests: full suite on a clean copy of commit `90665ee`: 2,012 passed, 0 failed, 0 skipped, 1 third-party warning, 55 min 3 s; 54 new tests; 4 tests renamed because they asserted the placeholder state (docs/platform/TEST_BASELINE.md).
 - Who decided: the owner (the seven decisions); Claude (the build, the c6 payment count and the party list).
+
+## D-151 - Step 5 remediation: amounts, look-alike expectation, invoice rule, related customers
+- Date: 2026-12-06
+- Status: Approved by the owner (items A, B and C, then "keep related customers apart"); built, tested and run on both complete development datasets on this computer. Step 6 not started.
+- A, amounts: every scenario amount is now shown as ordinary payments are (`background.ROUND_SHARE`: cents, except 7% round to the nearest ten); an invoice is paid for what it says. HAWALA L2's savings circle agrees one amount per circle (new form `agreed`) instead of exactly 300 in every circle. Rejected: rounding only the whole-number ranges (shares of earlier amounts would then never be round).
+- B, payments per customer: no change made; the failure stays open for step 7 with its limits unchanged.
+- C, look-alikes: the hint test expects 2 per laundering story for c6 and still 5 for the first generator (`leakage.LOOK_ALIKES_NEEDED`). The small dry run (every template once, 1.25) still misses it, informationally.
+- Invoice rule: the first generator's rule is restored word for word; c6 (DM2) uses its own replacement (`checks.C6_QUERIES`).
+- Related customers (the owner chose to keep them apart): customers connected by any chain of shared device, network address, account, street address, owner or parent company, or owning another's company, only play stories of one typology (`generator/c6/sharing.relatives`). When a seeded draw leaves a scenario without customers the next is tried (`plan.PLACE_ATTEMPTS`); the first is used whenever it works. The checker rebuilds the ties from the data with its own code and adds the rule `related_customers_play_one_typology`; devices and companies shared by a planned link are the recorded exception.
+- Options considered: direct ties only (placed everything on the first draw, but a chain A-B-C could then join two typologies, so not what "connected" means); chains with a single draw (the dry run could not place two trade stories); ordering placement by typology (placed fewer); counting family ties as ordinary background (rejected by the owner); removing ties (forbidden).
+- Effect: both development datasets place all 720 on the first draw; the dry run uses its third; 640 and 662 of 720 scenarios have other customers than before.
+- Evidence: both complete datasets pass 462 of 462 rules and 36 of 36 hint tests; numbers in docs/platform/PHASE6C_STEP5_REPORT.md.
+- Who decided: the owner (A, B, C and the related-customers option); Claude (chains rather than direct ties, the retries).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
@@ -2041,13 +2054,20 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Fix: (1) the existing owner keeps only what is left; (2) the rule accepts two accounts when both holders are the invoice's parties, and still refuses a stranger (tested both ways).
 - Lesson: run the checker on new kinds of data before trusting that it still means what it says.
 
-### C-077 - Scenario payments are mostly whole dollar amounts (OPEN)
+### C-077 - Scenario payments were mostly whole dollar amounts
 - Date: 2026-12-06
 - Symptom: found while preparing the step 5 report: on four batches of c6-dev, 58.9% of scenario payments have no cents against 6.4% of all other payments (the first generator: 12.7% against 6.5% on its half-size set).
 - Cause: the c6 interpreter (written in step 4) draws a whole number when a template gives a range of whole numbers, so most scenario amounts are whole dollars. Ordinary payments are drawn to the cent.
 - Why the tests missed it: the older checker prints this clue as information and nothing in the c6 tests compares amounts of scenario and ordinary payments.
-- Fix: none yet; the owner asked that failed checks be reported and wait for approval. Proposed: draw cents for template amounts in the way ordinary payments do (about 7% round), and a test that holds the two shares close.
+- Fix (approved, D-151): template amounts are drawn as ordinary payments are; a test holds the two shares within 3 points. Measured on the complete datasets: 8.0% against 6.5% (A) and 8.0% against 6.6% (B).
 - Lesson: a new writer of payments needs the same-look test before its data are called ready.
+
+### C-078 - Relatives landed in stories of different typologies
+- Date: 2026-12-06
+- Symptom: the dry run passed, but both complete development datasets failed one rule: two customers sharing a household phone played stories of different typologies. About 25 further pairs per dataset were tied by a joint account or by owning the other's company, which no check looked at.
+- Cause: the planner took each customer once but never looked at their ties.
+- Fix: D-151 (connected customers play one typology; the checker covers every kind of tie).
+- Lesson: a small dry run does not stand for a whole dataset; run the checker on the full size before saying a step works.
 
 ## Challenge log
 

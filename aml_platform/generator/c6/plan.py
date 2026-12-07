@@ -13,7 +13,7 @@ from aml_platform import model
 from aml_platform.generator import reference
 from aml_platform.generator.activity import GenerationError
 from aml_platform.generator.c6 import vocabulary
-from aml_platform.generator.c6.sharing import SPECIALISED
+from aml_platform.generator.c6.sharing import SPECIALISED, relatives
 from aml_platform.generator.config import GeneratorConfig
 from aml_platform.generator.population import build_cell
 from aml_platform.generator.seeded import stream
@@ -25,6 +25,7 @@ END_MARGIN = 6  # days kept free after a story's last step, for shipments and po
 SETTLED_DAYS = 30  # a story that is not about a new account uses accounts at least this old
 NEW_ACCOUNT_DELAY = (3, 30)  # days from the newest member's account opening to a new-account story's start
 BATCH_SLACK = 4  # scenarios a batch may hold above an equal share
+PLACE_ATTEMPTS = 25  # seeded draws tried until every scenario has customers; the first is used whenever it works
 # Customer kinds from the rarest to the commonest; placement takes the rarest first.
 SCARCITY = ("trader", "shell_like", "cash_business", "company", "recent_joiner", "sole_trader", "multi_account",
             "modest_spender", "person_with_income", "person", "any")
@@ -144,8 +145,25 @@ def choose(cfg: GeneratorConfig, cell, template: dict, rng, used: set) -> tuple[
 
 def place(cfg: GeneratorConfig, cells: list, items: list[Item], part: int) -> tuple[dict[int, list[Placed]], list[Item]]:
     """Input: a recipe, the part's populations, its scenarios and its number. Output: (batch -> placed scenarios, the ones
-    that found no customers). The rarest kinds of customer are placed first, and batches are filled evenly."""
-    rng = stream(cfg.seed, "c6-place", part)
+    that found no customers).
+
+    A draw that leaves a scenario without customers is followed by the next seeded draw, so the result is the same every
+    time. When no draw places everything, the best one is returned with what it missed.
+    """
+    best = None
+    for attempt in range(PLACE_ATTEMPTS):
+        found = place_once(cfg, cells, items, part, attempt)
+        if best is None or len(found[1]) < len(best[1]):
+            best = found
+        if not found[1]:
+            break
+    return best
+
+
+def place_once(cfg: GeneratorConfig, cells: list, items: list[Item], part: int, attempt: int) -> tuple[dict[int, list[Placed]], list[Item]]:
+    """One seeded draw of place(). The rarest kinds of customer are placed first, and batches are filled evenly. A customer
+    connected by family or business ties to someone in a story of another typology is passed over (D-151)."""
+    rng = stream(cfg.seed, "c6-place", part, *(() if attempt == 0 else (attempt,)))
     order = list(items)
     rng.shuffle(order)
     order.sort(key=lambda i: (
@@ -155,6 +173,8 @@ def place(cfg: GeneratorConfig, cells: list, items: list[Item], part: int) -> tu
     cap = ceil(len(items) / len(cells)) + BATCH_SLACK
     placed: dict[int, list[Placed]] = {cell.batch: [] for cell in cells}
     used: dict[int, set] = {cell.batch: set() for cell in cells}
+    kin = {cell.batch: relatives(cell) for cell in cells}
+    near: dict[int, dict[int, set]] = {cell.batch: {} for cell in cells}  # customer -> typologies their relatives play
     missed = []
     for item in order:
         template = templates()[(item.typology, item.template)]
@@ -164,11 +184,15 @@ def place(cfg: GeneratorConfig, cells: list, items: list[Item], part: int) -> tu
         for cell in ranked:
             if len(placed[cell.batch]) >= cap:
                 continue
-            found = choose(cfg, cell, template, rng, used[cell.batch])
+            blocked = {index for index, played in near[cell.batch].items() if played - {item.typology}}
+            found = choose(cfg, cell, template, rng, used[cell.batch] | blocked)
             if found is None:
                 continue
             people, start = found
             used[cell.batch].update(c.index for c in people)
+            for person in people:
+                for index in kin[cell.batch].get(person.index, ()):
+                    near[cell.batch].setdefault(index, set()).add(item.typology)
             placed[cell.batch].append(Placed(item, tuple(c.index for c in people), start))
             break
         else:

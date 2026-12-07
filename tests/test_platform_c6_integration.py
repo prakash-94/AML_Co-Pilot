@@ -19,13 +19,13 @@ from aml_platform.generator import reference, writer
 from aml_platform.generator.activity import Ledger
 from aml_platform.generator.batches import build_batch
 from aml_platform.generator.c6 import interpreter, plan, vocabulary
-from aml_platform.generator.c6.sharing import SPECIALISED, Claims
-from aml_platform.generator.config import C6_DEV, C6_DRY, NORMAL_HALF, ConfigError
+from aml_platform.generator.c6.sharing import SPECIALISED, Claims, connected, relatives
+from aml_platform.generator.config import C6_DEV, C6_DRY, HALF_PART, NORMAL_HALF, ConfigError
 from aml_platform.generator.population import build_cell, customer_is_business, onboarding_day
 from aml_platform.generator.reference import registration_identifier
 from aml_platform.generator.scenarios.base import Context, Slot
 from aml_platform.generator.seeded import stream
-from aml_platform.quality import c6, checks, loader, report, sharing
+from aml_platform.quality import c6, checks, leakage, loader, report, sharing
 
 DEV_B = replace(C6_DEV, seed=62000001)
 TEMPLATES = plan.templates()
@@ -164,6 +164,55 @@ def test_accounts_are_open_before_a_story_and_new_account_stories_use_new_accoun
             assert all(3 <= a <= plan.NEW_ACCOUNT_DELAY[1] + window for a in ages), ages
         else:
             assert all(s.start - a.opened_day >= plan.SETTLED_DAYS for p in people for a in p.accounts)
+
+
+def test_connected_customers_never_play_stories_of_different_typologies(planned):
+    _, _, cells = planned
+    played = {i: s.item.typology for _, s in scenarios(planned) for i in s.people}
+    together = 0
+    for cell in cells.values():
+        for index, others in relatives(cell).items():
+            for other in others:
+                if index in played and other in played:
+                    together += 1
+                    assert played[index] == played[other], (index, other)
+    assert together > 0  # relatives still play together within one typology: the ties are kept, not removed
+
+
+def test_relatives_are_found_through_every_kind_of_tie_and_along_chains():
+    ref = reference.build(C6_DEV, model.typologies())
+    cell = build_cell(C6_DEV, ref, 1)
+    found = relatives(cell)
+    assert all(index in found[other] for index, others in found.items() for other in others)  # a tie goes both ways
+    position = {c.customer_id: c.index for c in cell.customers}
+    joint = [h for h in cell.holders if h["holder_role"] != "PRIMARY"]
+    owner_of = {a.account_id: a.owner_index for a in cell.accounts.values()}
+    assert joint and all(position[h["customer_id"]] in found[owner_of[h["account_id"]]] for h in joint)
+    company = {c.business.business_id: c.index for c in cell.customers if c.business}
+    owned = [o for o in cell.ownership if o["business_id"] in company and o["owner_customer_id"] in position]
+    assert owned and all(position[o["owner_customer_id"]] in found[company[o["business_id"]]] for o in owned)
+    pairs = [(a, b) for a in cell.customers for b in cell.customers if a.index < b.index]
+    for ties_of in (lambda c: {d.device_id for d in c.devices}, lambda c: {i.ip_id for i in c.ips}, lambda c: {c.address}):
+        shared = [(a, b) for a, b in pairs if ties_of(a) & ties_of(b)]
+        assert shared and all(b.index in found[a.index] for a, b in shared)
+    assert all(found[other] - {index} == others - {other} for index, others in found.items() for other in others)  # whole chains
+
+
+def test_a_chain_of_ties_is_one_group():
+    assert sorted(map(sorted, connected([{1, 2}, {2, 3}, {7, 8}]))) == [[1, 2, 3], [7, 8]]
+
+
+def test_a_later_seeded_draw_is_used_only_when_the_first_leaves_a_story_without_customers():
+    ref = reference.build(C6_DRY, model.typologies())
+    cells = [build_cell(C6_DRY, ref, b) for b in C6_DRY.part_batches(1)]
+    items = plan.part_items(C6_DRY, 1)
+    first = plan.place_once(C6_DRY, cells, items, 1, 0)
+    chosen = plan.place(C6_DRY, cells, items, 1)
+    assert not chosen[1] and chosen == plan.place(C6_DRY, cells, items, 1)  # complete, and the same every time
+    assert (chosen == first) == (not first[1])
+    full = reference.build(C6_DEV, model.typologies())
+    dev = [build_cell(C6_DEV, full, b) for b in C6_DEV.part_batches(1)]
+    assert plan.place(C6_DEV, dev, plan.part_items(C6_DEV, 1), 1) == plan.place_once(C6_DEV, dev, plan.part_items(C6_DEV, 1), 1, 0)
 
 
 def test_planned_links_are_few_join_two_typologies_and_use_each_scenario_once(planned):
@@ -334,7 +383,7 @@ def test_the_checker_passes_the_dry_run(dry):
     assert result.usable
     assert {r.rule_id for r in result.rules} >= {
         "linked_scenarios_within_the_cap", "a_new_account_story_uses_new_accounts", "no_incidental_sharing_between_typologies",
-        "every_scenario_names_its_template",
+        "every_scenario_names_its_template", "related_customers_play_one_typology",
     }
 
 
@@ -375,6 +424,42 @@ def test_the_input_files_never_name_a_scenario_or_a_template(data):
             assert not (set(row) & {"scenario_id", "template_code", "template_set", "signature", "typology_code"}) or feed == "ref_typology", feed
             assert not any(v in ids or v in signatures for v in row.values() if v), feed
             assert not any(re.fullmatch(r"DEVELOPMENT_(TEMPLATE|FAMILY)", str(v)) for v in row.values()), feed
+
+
+def two_story_customers(data) -> tuple[str, str]:
+    """Output: one customer of a structuring story and one of a hawala story."""
+    rows = data.rows(
+        "SELECT e.entity_id, s.typology_code FROM eval_scenario_entity e JOIN eval_scenario s USING (scenario_id) WHERE e.entity_type = 'CUSTOMER' "
+        "AND s.typology_code IN ('STRUCTURING', 'HAWALA') GROUP BY s.typology_code"
+    )
+    return rows[0]["entity_id"], rows[1]["entity_id"]
+
+
+@pytest.mark.parametrize("tie", ["joint account", "chain through an ordinary customer", "same street address", "owns the other's company"])
+def test_connected_customers_in_the_files_play_one_typology_and_the_check_notices_when_not(data, tie):
+    groups, across = sharing.related_across_typologies(data)
+    assert groups > 0 and across == 0
+    damaged = copy_of(data)
+    first, second = two_story_customers(damaged)
+    account = lambda c: damaged.one("SELECT account_id FROM silver_account_holder WHERE customer_id = ? AND holder_role = 'PRIMARY' LIMIT 1", c)
+    joint = lambda a, c: damaged.db.execute("INSERT INTO silver_account_holder (account_id, customer_id, holder_role) VALUES (?, ?, 'JOINT')", (a, c))
+    if tie == "joint account":
+        joint(account(first), second)
+    elif tie == "same street address":
+        damaged.db.execute("UPDATE silver_restricted_customer_pii SET street_address = 'one street' WHERE customer_id IN (?, ?)", (first, second))
+    elif tie == "owns the other's company":
+        company = damaged.one("SELECT business_id FROM silver_customer WHERE business_id IS NOT NULL LIMIT 1")
+        damaged.db.execute("UPDATE silver_customer SET business_id = ? WHERE customer_id = ?", (company, first))
+        damaged.db.execute(
+            "INSERT INTO silver_business_ownership (ownership_id, business_id, owner_customer_id, role) VALUES ('OWN_TEST', ?, ?, 'OWNER')",
+            (company, second),
+        )
+    else:
+        middle = damaged.one("SELECT customer_id FROM silver_customer WHERE customer_id NOT IN (SELECT entity_id FROM eval_scenario_entity) LIMIT 1")
+        joint(account(first), middle)
+        joint(account(second), middle)
+    assert sharing.related_across_typologies(damaged)[1] >= 1
+    assert next(r for r in c6.rules(damaged) if r.rule_id == "related_customers_play_one_typology").rows_failed >= 1
 
 
 def test_the_planned_links_are_exactly_the_intentional_sharing_found(data):
@@ -419,20 +504,111 @@ def test_too_many_links_break_the_cap(data):
     assert next(r for r in c6.rules(damaged) if r.rule_id == "linked_scenarios_within_the_cap").rows_failed > 0
 
 
+def invoice_failures(data) -> int:
+    """Output: how many payments fail the invoice-parties rule as the checker runs it for this data model."""
+    return next(r for r in checks.pipeline_rules(data) if r.rule_id == "invoice_payment_is_between_its_parties").rows_failed
+
+
+BETWEEN_TWO_ACCOUNTS = "invoice_id IS NOT NULL AND originator_account_id IS NOT NULL AND beneficiary_account_id IS NOT NULL"
+
+
 def test_an_invoice_between_two_customers_is_accepted_and_a_stranger_is_not(data):
-    query = checks.PIPELINE_QUERIES.get("invoice_payment_is_between_its_parties") or checks.GENERATOR_QUERIES["invoice_payment_is_between_its_parties"]
-    between = data.one(
-        "SELECT count(*) FROM silver_payment_transaction WHERE invoice_id IS NOT NULL "
-        "AND originator_account_id IS NOT NULL AND beneficiary_account_id IS NOT NULL"
-    )
-    assert between == 3 and data.rows(query[1]) == []  # the circle of three customer companies
+    assert data.one(f"SELECT count(*) FROM silver_payment_transaction WHERE {BETWEEN_TWO_ACCOUNTS}") == 3
+    assert invoice_failures(data) == 0  # the circle of three customer companies
     damaged = copy_of(data)
     stranger = damaged.one("SELECT account_id FROM silver_account_holder h JOIN silver_customer c USING (customer_id) WHERE c.business_id IS NULL LIMIT 1")
-    damaged.db.execute(
-        "UPDATE silver_payment_transaction SET beneficiary_account_id = ? WHERE invoice_id IS NOT NULL "
-        "AND originator_account_id IS NOT NULL AND beneficiary_account_id IS NOT NULL", (stranger,),
-    )
-    assert len(damaged.rows(query[1])) == 3
+    damaged.db.execute(f"UPDATE silver_payment_transaction SET beneficiary_account_id = ? WHERE {BETWEEN_TWO_ACCOUNTS}", (stranger,))
+    assert invoice_failures(damaged) == 3
+
+
+def test_the_first_generators_data_are_still_judged_by_its_own_invoice_rule(data):
+    first = copy_of(data)
+    first.data_model = "DM1"  # the same rows, judged as first-generator data: two accounts were never allowed there
+    assert invoice_failures(first) == 3
+    assert "originator_account_id IS NULL OR" not in checks.PIPELINE_QUERIES.get(
+        "invoice_payment_is_between_its_parties", checks.GENERATOR_QUERIES.get("invoice_payment_is_between_its_parties"))[1]
+
+
+def look_alike_check(folder, cfg):
+    """Output: the checker's look-alikes-per-laundering-story result for a recipe, on a freshly loaded dataset."""
+    return next(c for c in leakage.shortcuts(loader.load(folder, "DM2"), cfg) if c.check_name == "look_alike_coverage")
+
+
+def test_c6_is_asked_for_two_look_alikes_per_laundering_story_and_the_first_generator_still_for_five(dry):
+    assert leakage.LOOK_ALIKES_NEEDED == {"v1": 5.0, "c6": 2.0}
+    c6_check, first = look_alike_check(dry, C6_DRY), look_alike_check(dry, HALF_PART)
+    assert (c6_check.max_allowed, first.max_allowed) == (2.0, 5.0)
+    # the dry run holds every template once, 5 look-alikes to 4 laundering stories: below what a full dataset gives
+    assert c6_check.metric_value == first.metric_value == 1.25 and not c6_check.passed
+
+
+def test_a_full_development_plan_gives_exactly_two_look_alikes_per_laundering_story():
+    counts = Counter((i.typology, i.illicit) for part in (1, 2, 3) for i in plan.part_items(C6_DEV, part))
+    assert {counts[(t, False)] / counts[(t, True)] for t in vocabulary.TYPOLOGY_CODES} == {2.0}
+
+
+# ---------- how amounts look (D-151) ----------
+
+
+def amount_shares(batches: list[dict]) -> dict:
+    """Input: generated batches. Output: (group, shape) -> share, for monitored payments of scenarios and of everyone else."""
+    found, total = Counter(), Counter()
+    for out in batches:
+        planted = {r["record_id"] for r in out[("eval", "scenario_record")] if r["record_type"] == "TRANSACTION"}
+        watch = C6_DEV.day(C6_DEV.history_days).isoformat()
+        for payment in out[("landing", "payment_transaction")]:
+            if payment["event_ts"][:10] < watch:
+                continue
+            group = "scenario" if payment["transaction_id"] in planted else "other"
+            cents = round(float(payment["amount"]) * 100)
+            total[group] += 1
+            found[(group, "no cents")] += cents % 100 == 0
+            found[(group, "whole hundreds")] += cents % 10000 == 0
+    return {key: found[key] / total[key[0]] for key in found}
+
+
+@pytest.fixture(scope="module", params=[C6_DEV, DEV_B], ids=["seed_a", "seed_b"])
+def dev_batches(request):
+    """Six batches of one development dataset, made in memory."""
+    return [build_batch(request.param, batch, 3) for batch in range(1, 7)]
+
+
+def test_scenario_amounts_look_like_ordinary_amounts(dev_batches):
+    shares = amount_shares(dev_batches)
+    # before the fix 59% of scenario payments had no cents against 6%
+    assert abs(shares[("scenario", "no cents")] - shares[("other", "no cents")]) <= 0.03
+    assert abs(shares[("scenario", "whole hundreds")] - shares[("other", "whole hundreds")]) <= 0.01
+    assert 0.04 <= shares[("scenario", "no cents")] <= 0.11
+
+
+def test_a_template_amount_has_cents_except_a_small_share_and_stays_in_its_range():
+    ref = reference.build(C6_DRY, model.typologies())
+    cell = build_cell(C6_DRY, ref, 1)
+    context = Context(Ledger(cell), Slot(1, "STRUCTURING", True, "A", "EASY"), [cell.customers[0]])
+    player = interpreter.Player(context, TEMPLATES[("STRUCTURING", "T1")])
+    drawn = [player.amount([7000, 9900]) for _ in range(2000)]
+    assert all(7000 <= value <= 9900 and round(value, 2) == value for value in drawn)
+    assert 0.05 <= sum(value == int(value) for value in drawn) / len(drawn) <= 0.10
+
+
+def test_a_savings_circle_agrees_one_amount_which_differs_between_circles():
+    template = TEMPLATES[("HAWALA", "L2")]
+    ref = reference.build(C6_DRY, model.typologies())
+    cell = build_cell(C6_DRY, ref, 1)
+    amounts = []
+    for number in range(1, 7):
+        context = Context(Ledger(cell), Slot(number, "HAWALA", False, "A", "EASY"), [cell.customers[1]])
+        context.start = 300
+        out = interpreter.run(context, template)
+        paid_in = {p["_usd"] for p in out.payments if p["beneficiary_account_id"]}
+        assert len(paid_in) == 1 and 150 <= next(iter(paid_in)) <= 450
+        amounts.append(next(iter(paid_in)))
+    assert len(set(amounts)) == 6
+
+
+@pytest.mark.parametrize("form, problem", [({"agreed": [1, 5]}, None), ({"agreed": 5}, "bad_form"), ({"agreed": [5, 1]}, "bad_range")])
+def test_the_vocabulary_knows_an_agreed_amount(form, problem):
+    assert vocabulary.number_problem(form) == problem
 
 
 def test_new_account_stories_in_the_files_use_accounts_a_few_weeks_old(data):

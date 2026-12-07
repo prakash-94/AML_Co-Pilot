@@ -105,7 +105,9 @@ Each step has an `op`:
 - **goods** on an invoice: `random` or one of the synthetic goods codes 990101 to 990108.
 - **Amounts** (`usd`) are written in one of these forms only: a constant, a range `[low, high]`, `{normal, hard}` (one amount
   for an ordinary build and a different one for a hard build), `share_of` another step, `declared_cash_multiple`,
-  `income_multiple`, or `invoice_total` with a `factor`.
+  `income_multiple`, `invoice_total` with a `factor`, or `agreed` (one amount agreed for the whole story, such as a savings
+  circle's contribution). Every payment amount is shown as ordinary payments are: with cents, except a small share of round
+  figures; an invoice is paid for exactly what it says (D-151).
 - **Time** is written as days from the start (`at`), at most 180 days, with an optional `hour`; a small random shift of under
   three quarters of an hour is added from the generator's seeded random numbers. A story with `hides_by: slow` runs at least
   60 days, and promises it in `expect.span_days`.
@@ -123,7 +125,8 @@ data.
 
 ## How the generator uses a template (step 5)
 
-- **Customers** are of the kind the template asks for, one story each. A story about new accounts (`recent_joiner`) starts 3
+- **Customers** are of the kind the template asks for, one story each. Customers connected by a chain of shared device,
+  network address, account, street address, owner or parent company play stories of one typology only (D-151). A story about new accounts (`recent_joiner`) starts 3
   to 30 days after the newest member's account was opened; every other story uses accounts at least 30 days old at its start.
 - **Start day:** chosen so that the whole story fits inside the 365 monitored days.
 - **Outside parties:** a specialised party (import and export, professional services, property, luxury goods, jewellery,

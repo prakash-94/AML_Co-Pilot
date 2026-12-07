@@ -176,15 +176,10 @@ PIPELINE_QUERIES = {
         f"""
         SELECT p.transaction_id FROM {_PAYMENT} p JOIN silver_trade_invoice i USING (invoice_id)
         LEFT JOIN silver_counterparty c ON c.counterparty_id = coalesce(p.beneficiary_counterparty_id, p.originator_counterparty_id)
-        WHERE ((p.originator_account_id IS NULL OR p.beneficiary_account_id IS NULL)
-        AND (c.business_id IS NULL OR c.business_id NOT IN (i.seller_business_id, i.buyer_business_id)))
+        WHERE c.business_id IS NULL OR c.business_id NOT IN (i.seller_business_id, i.buyer_business_id)
         OR NOT EXISTS (SELECT 1 FROM silver_account_holder h JOIN silver_customer u USING (customer_id)
         WHERE h.account_id = coalesce(p.originator_account_id, p.beneficiary_account_id) AND h.holder_role = 'PRIMARY'
-        AND u.business_id IN (i.seller_business_id, i.buyer_business_id))
-        OR (p.originator_account_id IS NOT NULL AND p.beneficiary_account_id IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM silver_account_holder h JOIN silver_customer u USING (customer_id)
-        WHERE h.account_id = p.beneficiary_account_id AND h.holder_role = 'PRIMARY'
-        AND u.business_id IN (i.seller_business_id, i.buyer_business_id)))""",
+        AND u.business_id IN (i.seller_business_id, i.buyer_business_id))""",
     ),
     "shipment_not_before_invoice": (
         "silver.shipment",
@@ -291,10 +286,32 @@ GENERATOR_QUERIES = {
 }
 
 
+# c6 stories also settle invoices between two customers of the bank (a circle of companies, D-150). The rule above assumes
+# one side is outside the bank and is left exactly as it was for the first generator's data; this one replaces it for DM2 only.
+C6_QUERIES = {
+    "invoice_payment_is_between_its_parties": (
+        "silver.payment_transaction",
+        f"""
+        SELECT p.transaction_id FROM {_PAYMENT} p JOIN silver_trade_invoice i USING (invoice_id)
+        LEFT JOIN silver_counterparty c ON c.counterparty_id = coalesce(p.beneficiary_counterparty_id, p.originator_counterparty_id)
+        WHERE ((p.originator_account_id IS NULL OR p.beneficiary_account_id IS NULL)
+        AND (c.business_id IS NULL OR c.business_id NOT IN (i.seller_business_id, i.buyer_business_id)))
+        OR NOT EXISTS (SELECT 1 FROM silver_account_holder h JOIN silver_customer u USING (customer_id)
+        WHERE h.account_id = coalesce(p.originator_account_id, p.beneficiary_account_id) AND h.holder_role = 'PRIMARY'
+        AND u.business_id IN (i.seller_business_id, i.buyer_business_id))
+        OR (p.originator_account_id IS NOT NULL AND p.beneficiary_account_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM silver_account_holder h JOIN silver_customer u USING (customer_id)
+        WHERE h.account_id = p.beneficiary_account_id AND h.holder_role = 'PRIMARY'
+        AND u.business_id IN (i.seller_business_id, i.buyer_business_id)))""",
+    ),
+}
+
+
 def pipeline_rules(data: Dataset) -> list[Result]:
     """Output: results of the rules that span rows or tables, including the synthetic-data promises."""
     results = []
-    for rule_id, (table, query) in {**PIPELINE_QUERIES, **GENERATOR_QUERIES}.items():
+    scoped = C6_QUERIES if data.data_model == "DM2" else {}
+    for rule_id, (table, query) in {**PIPELINE_QUERIES, **GENERATOR_QUERIES, **scoped}.items():
         total = data.one(f"SELECT count(*) FROM {sql_name(table)}")
         results.append(Result(table, rule_id, total, len(data.rows(query))))
     return results

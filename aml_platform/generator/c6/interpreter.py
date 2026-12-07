@@ -16,6 +16,7 @@ from itertools import pairwise
 
 from aml_platform.generator import names
 from aml_platform.generator.activity import GenerationError
+from aml_platform.generator.background import ROUND_SHARE
 from aml_platform.generator.c6 import vocabulary
 from aml_platform.generator.c6.sharing import Claims
 from aml_platform.generator.reference import (
@@ -91,6 +92,7 @@ class Player:
         self.totals: dict[str, float] = {}  # tag -> US dollars paid so far
         self.invoices: dict[str, dict] = {}
         self.entries: dict[str, dict] = {}
+        self.agreed: dict[tuple, float] = {}  # a range -> the one amount this story agreed on
         self.out = Outcome()
 
     # ---- numbers and time ----
@@ -118,22 +120,42 @@ class Player:
         # a little jitter, so that two events at "the same hour" do not get the same minute of the day
         return self.ctx.at(offset + self.rng.uniform(-0.02, 0.02), int(hour))
 
+    def money(self, value: float, low: float | None = None, high: float | None = None) -> float:
+        """Input: an amount and optionally the range it must stay in. Output: the amount as a payment would show it.
+
+        The same rule as ordinary payments (D-151): cents, except a small share of round figures. Without it a story's
+        amounts were whole numbers far more often than anyone else's, which gave the answer away.
+        """
+        shown = float(max(10, round(value, -1))) if self.rng.random() < ROUND_SHARE else round(value, 2)
+        if low is not None:
+            shown = max(shown, float(low))
+        return shown if high is None else min(shown, float(high))
+
     def amount(self, spec, count: int = 1) -> float:
         """Input: an amount form (and how many payments share it). Output: US dollars for ONE payment."""
         if isinstance(spec, dict):
             if "normal" in spec:
                 return self.amount(spec["hard"] if self.ctx.hard and "hard" in spec else spec["normal"], count)
             if "share_of" in spec:
-                return self.totals.get(spec["share_of"], 0.0) * self.num(spec["of"]) / count
+                return self.money(self.totals.get(spec["share_of"], 0.0) * self.num(spec["of"]) / count)
             if "declared_cash_multiple" in spec:
                 declared = self.ctx.people[0].business.expected_cash or 0
                 return declared * self.num(spec["declared_cash_multiple"]) / count
             if "income_multiple" in spec:
                 return (self.ctx.people[0].income or 0) * self.num(spec["income_multiple"]) / count
+            if "agreed" in spec:
+                key = tuple(spec["agreed"])
+                if key not in self.agreed:
+                    self.agreed[key] = self.amount(spec["agreed"])
+                return self.agreed[key]
             if "invoice_total" in spec:
                 factor = self.num(spec["factor"]) if "factor" in spec else 1.0
+                # not rounded: an invoice is paid for what it says, as ordinary trade payments are
                 return float(self.invoices[spec["invoice_total"]]["total_amount"]) * factor / count
-        return float(self.num(spec))
+        if isinstance(spec, list):
+            low, high = spec
+            return self.money(self.rng.uniform(low, high), low, high)
+        return self.money(float(spec))
 
     # ---- actors ----
     def country(self, word: str) -> str:
@@ -278,7 +300,7 @@ class Player:
                 here = offset + number * self.num(step.get("stagger", 0))
                 one = source[number] if isinstance(source, list) else source
                 two = (target[(number + 1) % size] if step.get("ring") else target[number]) if isinstance(target, list) else target
-                usd = usd * self.num(step["decay"]) if (usd is not None and "decay" in step) else self.amount(step["usd"], size)
+                usd = self.money(usd * self.num(step["decay"])) if (usd is not None and "decay" in step) else self.amount(step["usd"], size)
                 self.pay_one(step, here, one, two, usd, places[number % len(places)] if places else None,
                              conductors[number % len(conductors)] if conductors else None)
             return
@@ -298,6 +320,10 @@ class Player:
             if "each_under" in step:  # enough payments that each stays under the size given
                 count = max(count, int(total // self.num(step["each_under"])) + 1)
             parts = split_amount(self.rng, total, count, 0.12)
+            limit = self.num(step["each_under"]) if "each_under" in step else None
+            shown = [self.money(part) for part in parts]
+            # rounding never lifts a part over the size it was meant to stay under
+            parts = [part if limit is not None and part < limit <= new else new for part, new in zip(parts, shown, strict=True)]
             if step.get("ascending"):
                 parts.sort()
         for number in range(count):

@@ -91,6 +91,65 @@ def _usage(data: Dataset) -> tuple[dict, dict]:
     return used, ordinary
 
 
+def direct_ties(data: Dataset) -> list[set]:
+    """Input: loaded data. Output: the sets of customers that one tie joins, read from the data themselves.
+
+    The same kinds of tie the generator respects: a phone or computer, a network address, an account, a street address, an
+    owner or parent company, or one customer owning another's company. A device or company that a planned link shares on
+    purpose is left out: that sharing is recorded in the answer key and counted against the cap.
+    """
+    linked = {r["link_entity_id"] for r in data.rows("SELECT link_entity_id FROM eval_scenario_link")}
+    owned = "FROM silver_business_ownership o JOIN silver_customer c ON c.business_id = o.business_id"
+    groups: dict = defaultdict(set)
+    for query in (
+        "SELECT 'device' AS kind, device_id AS key, customer_id AS member FROM silver_digital_session",
+        "SELECT 'network' AS kind, ip_id AS key, customer_id AS member FROM silver_digital_session",
+        "SELECT 'account' AS kind, account_id AS key, customer_id AS member FROM silver_account_holder",
+        "SELECT 'address' AS kind, street_address AS key, customer_id AS member FROM silver_restricted_customer_pii",
+        f"SELECT 'owner' AS kind, o.owner_customer_id AS key, c.customer_id AS member {owned} WHERE o.owner_customer_id IS NOT NULL",
+        f"SELECT 'owner' AS kind, o.owner_customer_id AS key, o.owner_customer_id AS member {owned} WHERE o.owner_customer_id IS NOT NULL",
+        f"SELECT 'parent' AS kind, o.owner_business_id AS key, c.customer_id AS member {owned} WHERE o.owner_business_id IS NOT NULL",
+        (f"SELECT 'parent' AS kind, o.owner_business_id AS key, p.customer_id AS member {owned} "
+         "JOIN silver_customer p ON p.business_id = o.owner_business_id"),
+    ):
+        for r in data.rows(query):
+            if r["key"] is not None and r["key"] not in linked:
+                groups[(r["kind"], r["key"])].add(r["member"])
+    return [members for members in groups.values() if len(members) > 1]
+
+
+def chains(ties: list[set]) -> list[set]:
+    """Input: sets of customers that are tied together. Output: the groups they form when ties are followed in a chain.
+
+    Written here, apart from the generator's own, so that the check does not lean on the code it checks.
+    """
+    groups: list[set] = []
+    group_of: dict = {}
+    for members in ties:
+        merged = set(members)
+        for index in {group_of[m] for m in members if m in group_of}:
+            merged |= groups[index]
+            groups[index] = set()
+        groups.append(merged)
+        group_of.update(dict.fromkeys(merged, len(groups) - 1))
+    return [g for g in groups if g]
+
+
+def related_across_typologies(data: Dataset) -> tuple[int, int]:
+    """Input: a loaded c6 dataset. Output: (connected groups of customers with two or more story members, those whose
+    stories are of more than one typology)."""
+    typology = {
+        r["entity_id"]: r["typology_code"]
+        for r in data.rows(
+            "SELECT e.entity_id, s.typology_code FROM eval_scenario_entity e JOIN eval_scenario s USING (scenario_id) "
+            "WHERE e.entity_type = 'CUSTOMER'"
+        )
+    }
+    groups = [[typology[c] for c in group if c in typology] for group in chains(direct_ties(data))]
+    shared = [g for g in groups if len(g) > 1]
+    return len(shared), sum(len(set(g)) > 1 for g in shared)
+
+
 def audit(data: Dataset, k: int = K) -> Audit:
     """Input: a loaded c6 dataset and the number of ordinary users that makes sharing ordinary. Output: the counts."""
     typology = {r["scenario_id"]: r["typology_code"] for r in data.rows("SELECT scenario_id, typology_code FROM eval_scenario")}

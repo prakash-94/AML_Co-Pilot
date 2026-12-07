@@ -1,87 +1,122 @@
-# Stage 6C-2 step 5: completion report
+# Stage 6C-2 step 5: report after remediation
 
-Date: 2026-12-06. **State: built and tested, NOT complete** (see "Not met"). Everything ran on this computer. No development
-dataset (`c6-dev`) was written to disk; the small dry-run dataset was written to temporary folders for checking. Nothing ran in
-Databricks, no sealed seed or held-out content was read, and no agent was started. Decision record: D-150 (C-074 to C-077).
+Date: 2026-12-06. Everything ran on this computer. Nothing ran in Databricks, no sealed seed or held-out content was read,
+and no agent was started. Decision records: D-150 (the build) and D-151 (the remediation); challenges C-074 to C-078.
 
-## Tests
+**State: the checker passes both complete development datasets; one statistical requirement fails and is open (pooled
+payments per customer). Step 6 not started. Waiting for the owner's acceptance.** The full-suite result is in
+`TEST_BASELINE.md` (row "5, remediation").
 
-Full suite on a clean copy of commit `90665ee`: 2,012 passed, 0 failed, 0 skipped, 1 third-party warning, 55 min 3 s. Both Ruff
-checks clean. Pinned DM1 fingerprints and hashes unchanged. Details: `TEST_BASELINE.md`.
+## What step 5 built
 
-## What was built
+| Item the owner asked for | Where |
+|---|---|
+| Templates inside the batch generator, all 12 typologies | `generator/c6/plan.py`, `plant.py`, `generator/batches.py` |
+| Continuous onboarding; new-account timing | `generator/population.py` (c6 only), `plan.py` |
+| Company registration numbers; aliases and list identifiers | `reference.py`, `interpreter.py`, `batches.py` |
+| `scenario_template` and `scenario_link` records (evaluation only) | `plant.py`, `signature.py` |
+| Controlled sharing; related customers kept apart | `generator/c6/sharing.py`, `quality/sharing.py` |
+| Referential-integrity checks | `quality/` (c6 loaded under DM2, plus `quality/c6.py`) |
 
-| Item the owner asked for | Where | State |
+## The owner's items
+
+| Item | Result |
+|---|---|
+| A. Whole-dollar scenario amounts (answer leak, C-077) | Fixed |
+| B. Pooled payments per customer | **FAILS**, open for step 7; no limit, volume or population changed |
+| C. Look-alikes per laundering story | c6 now expects the approved 2; the first generator still expects 5 |
+| Related customers in different stories (C-078, found on whole datasets) | Fixed, the owner's choice: keep them apart |
+
+## Complete development datasets
+
+| | 6C-A seed 61000001 | 6C-B seed 62000001 |
 |---|---|---|
-| Templates inside the batch generator, all 12 typologies | `generator/c6/plan.py`, `plant.py`, `generator/batches.py` | Built, tested |
-| Interconnected activity | the 108 templates, through the existing ledger | Built, every promise checked as written |
-| Continuous onboarding | `generator/population.py` (c6 only) | Built, tested |
-| New-account timing | `plan.py` | Built, tested |
-| Company registration numbers | `reference.py`, `batches.py` | Built |
-| Aliases and list identifiers | `reference.py`, `interpreter.py` | Built |
-| `scenario_template` and `scenario_link` records | `plant.py`, `signature.py` | Built, evaluation only |
-| Controlled cross-typology sharing | `generator/c6/sharing.py`, `quality/sharing.py` | Built, audited |
-| Referential-integrity checks | `quality/` (c6 loaded under DM2, plus c6 rules) | Built, dry run passes |
-| Deterministic assignment | `plan.py` | Built, tested |
+| Customers; rows written | 6,000; 582,940 | 6,000; 580,698 |
+| Dataset fingerprint | `aac16dff02d74b8b` | `b6f725c32dfd413a` |
+| Checker: data rules | 462 of 462 | 462 of 462 |
+| Answer-key separation | 4 of 4 | 4 of 4 |
+| Hint tests outside limits | 0 of 36 | 0 of 36 |
+| Scenarios without customers | 0 of 720 | 0 of 720 |
+| Customers in stories | 892 | 896 |
+| Planned links (scenarios, at most 72) | 31 (62) | 27 (54) |
+| Entities shared across typologies: intentional / ordinary / incidental (k = 3 and k = 5 alike) | 31 / 303 / 0 | 27 / 293 / 0 |
+| Connected customer groups with two or more story members / of mixed typology | 35 / 0 | 34 / 0 |
+| New accounts at story start, days | 3 to 58 | 3 to 59 |
 
-## Measured (development seeds 61000001 and 62000001)
+A repeat build of 6C-A gave the same fingerprint. The two datasets are in `local_data/step5_final_c6_a` and `_b` (not in
+git, not locked). They are for checking only; they are not the 6C-A and 6C-B of a later step.
 
-| Check | Seed 61000001 | Seed 62000001 |
+The checker's line "scenarios matching the answer key: 0/0" is expected: the first generator's evidence rules are not used
+for c6, whose stories are checked against their templates as they are written.
+
+## Related customers
+
+"Connected" means any chain of: a shared phone or computer, network address, account, street address, owner or parent
+company, or one customer owning another's company. All connected customers who play stories play the same typology. No
+relationship was removed or changed. The checker reads the ties from the data itself, with its own code.
+
+Capacity: both development datasets place everything on the first seeded draw. The small dry run needs its third draw (the
+first leaves two trade stories without a trading company). Compared with before the change, 640 (A) and 662 (B) of 720
+scenarios have other customers; every scenario keeps its typology and template.
+
+## Clues a detector could use
+
+Area under the curve of one yes-or-no clue (0.50 says nothing; D-146's limit is 0.60). Whole population; the grouped
+20-split test of D-146 is step 7.
+
+| Clue | A: scenario vs ordinary / laundering vs look-alike | B |
 |---|---|---|
-| Scenarios placed, of 720 | 720 | 720 |
-| Customers used, of 6,000 | 894 | 899 |
-| Customer type alone, scenario against ordinary (limit 0.60) | 0.572 | 0.572 |
-| Customer type alone, laundering against look-alike | 0.515 | 0.517 |
-| Planned links (scenarios involved, at most 72) | 29 (58) | 25 (50) |
+| Customer is a company | 0.571 / 0.520 | 0.570 / 0.522 |
+| Customer has a relative | 0.516 / 0.526 | 0.505 / 0.502 |
 
-The two customer-type figures count the whole population. The grouped test with 20 splits of D-146 is step 7.
+Payments in the monitored year, scenario against other:
 
-Other measurements:
+| | A | B |
+|---|---|---|
+| No cents | 7.99% / 6.51% | 8.03% / 6.62% |
+| Whole hundreds | 0.83% / 0.59% | 0.62% / 0.56% |
+| Between midnight and 6 am | 8.2% / 11.6% | 8.3% / 11.4% |
+| With an online session | **13.3% / 31.3%** | **14.1% / 31.1%** |
+| Not completed | 0.0% / 1.4% | 0.0% / 1.3% |
 
-- New accounts are 3 to 59 days old at their story's start (before this step: typically 122 to 210 days).
-- 16.7% of customers join during the 365 monitored days.
-- Sharing, six batches of seed 61000001: 94 entities shared across typologies; 8 intentional, 86 ordinary, 0 incidental at
-  k = 3 and at k = 5. In the small dry run, k = 5 shows 3 incidental (its activity is thin).
+Used by no ordinary customer, of all such entities stories use: wallets **105 of 196** (A), 101 of 192 (B); companies made
+for a story **33 of 33**; outside parties 8 of 1,612 (A); devices 5 of 501 (A).
 
-## Not met
+The online-session gap, the wallets and the companies are **not explained or fixed**; they are for step 7.
 
-**1. Scenario payments are mostly whole dollar amounts (C-077): an answer leak.** In the monitored period, four batches of
-seed 61000001: 58.9% of 915 scenario payments have no cents, against 6.4% of 42,081 other payments. Cause: the interpreter
-draws whole numbers from whole-number ranges. Proposed fix (not made): draw cents the way ordinary payments are drawn, and add
-a test that holds the two shares close.
+## B. Payments per customer (open failure)
 
-**2. The older hint test "look-alikes per laundering story" fails.** It asks for at least 5 look-alikes per laundering story
-(the first generator's rule); the approved 6C plan has 2 (40 against 20), and the dry run 1.25. It is informational below
-10,000 customers and would block above. The rule was not changed; it needs the owner's decision.
+Scenario customers against ordinary ones, whole file, with 95% bootstrap intervals (2,000 resamples of customers). The
+percentages are how much higher the scenario customers' value is. **PASS**: the whole interval is inside the limit;
+**FAIL**: the whole interval is outside; **INCONCLUSIVE**: it crosses. This way of reading the interval is Claude's: D-146
+asks for the ranges but does not say it.
 
-**3. Pooled payments per customer (limit 10%, D-146).** One part of seed 61000001, scenario customers against ordinary ones:
+| Pooled | Limit | A | B |
+|---|---|---|---|
+| Mean | 10% | +27.6% [+17.4, +38.3] **FAIL** | +29.3% [+19.3, +40.7] **FAIL** |
+| Median | 10% | +28.8% [+20.7, +38.7] **FAIL** | +30.0% [+22.0, +41.0] **FAIL** |
+| 90th percentile | 15% | +22.0% [+7.6, +31.0] inconclusive | +25.4% [+12.1, +35.7] inconclusive |
+| 99th percentile | 25% | +11.3% [-8.8, +71.9] inconclusive | +20.8% [+4.9, +53.0] inconclusive |
 
-| Group | Mean | Median | 90th | 99th |
+| By customer type | Mean | Median | 90th | 99th |
 |---|---|---|---|---|
-| Pooled | +23% | +34% | +17% | +33% |
-| Individuals | +4% | +17% | -6% | -11% |
-| Companies | +28% | +41% | +17% | +8% |
-| Pooled, without the stories' own payments | +11% | +15% | +11% | +20% |
+| Individuals, A | +11.8% inconclusive | +21.1% **fail** | +4.2% inconclusive | -14.2% pass |
+| Individuals, B | +11.3% inconclusive | +23.7% **fail** | +7.0% inconclusive | +0.4% inconclusive |
+| Companies, A | +17.1% inconclusive | +17.9% inconclusive | +5.4% inconclusive | +35.0% inconclusive |
+| Companies, B | +23.9% inconclusive | +21.1% inconclusive | +31.6% inconclusive | +17.6% inconclusive |
 
-Why: companies are about twice as active as individuals and are 25% of scenario customers against 10% of ordinary ones;
-the scenario companies are the busy kinds (cash businesses and traders); the stories add their own payments on top. No
-volume or margin was changed. Confidence intervals come in step 7.
+Without the stories' own payments the pooled mean still differs by +16.9% (A) and +18.7% (B): who is chosen matters as much
+as what the stories add.
 
-## Other single-payment clues (information, for step 7)
+## The invoice rule
 
-Same four batches, scenario payments against other payments: with an online session 12.0% against 31.9%; made between midnight
-and 6 am 9.2% against 11.4%; not completed 0.0% against 1.3%.
+The first generator's data are judged by exactly the 35 pipeline queries they had before step 5 (compared programmatically).
+c6 data (DM2) use one replacement query that also accepts an invoice settled between two bank customers who are both on it.
 
-## Limits and open points
+## Limits
 
-- Not done in step 5 from the owner's payment decision: bootstrap confidence intervals and the amount-distribution check (step 7).
-- All planned links turned out to be shared outside parties: no story pair could share a company, device or wallet.
-- Gold and detection have not run on c6 data.
-- Price history (a DM2 table) is still empty: it was not in step 5's list and no step owns it yet.
-- Late arrival is step 6; the posting delays are still almost all same-day.
-- Scenario-made wallets and parent companies are often used by no ordinary customer (22 of 46 wallets in six batches): a
-  possible clue, to be measured in step 7.
-- Past cases still fall on days 35 to 60 of the 180-day history.
-- The small dry run (`c6-dry`) has about 10 payments per customer over 545 days; it cannot say anything about volumes.
-- Whole development datasets (about 363,000 payments each) were generated only in memory, batch by batch; the checker has not
-  run on a whole one. Writing one needs the owner's approval, and the checker holds all data in memory.
+- Price history (a DM2 table) is empty and no step owns it. Late arrival is step 6.
+- All planned links are shared outside parties; no story pair could share a company, device or wallet.
+- The confidence intervals come from a one-off script, not yet from the checker; the formal check is step 7, as is the
+  amount-distribution check.
+- Gold and detection have not run on c6 data. Past cases fall on days 35 to 60 of the history.

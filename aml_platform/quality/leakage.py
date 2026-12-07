@@ -17,6 +17,8 @@ from aml_platform.quality.checks import Result
 from aml_platform.quality.loader import Dataset
 
 ENFORCE_FROM_CUSTOMERS = 10_000
+# Look-alike stories wanted for each laundering one: 5 for the first generator, and the 2 approved for stage 6C (D-140, D-151).
+LOOK_ALIKES_NEEDED = {"v1": 5.0, "c6": 2.0}
 AUC_LOW, AUC_HIGH = 0.40, 0.60
 PEOPLE_ONLY = ("date_of_birth", "declared_income")
 # Measured separately among individuals and among companies. Companies move far more money than people
@@ -321,14 +323,15 @@ def shortcuts(data: Dataset, cfg: GeneratorConfig) -> list[LeakCheck]:
         "SELECT min(innocent * 1.0 / illicit) FROM (SELECT typology_code, sum(is_illicit) AS illicit, "
         "sum(1 - is_illicit) AS innocent FROM eval_scenario GROUP BY typology_code)"
     )
+    needed = LOOK_ALIKES_NEEDED["c6" if cfg.profile == "c6" else "v1"]
     checks.append(
         LeakCheck(
             "look_alike_coverage",
             "per_typology",
             "fewest_look_alikes_per_laundering_scenario",
             round(fewest, 2),
-            5.0,
-            fewest >= 5,
+            needed,
+            fewest >= needed,
         )
     )
     return checks

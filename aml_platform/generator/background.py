@@ -17,6 +17,7 @@ from aml_platform.generator.population import (
 from aml_platform.generator.reference import COMMODITIES, HOME_COUNTRY, TRADE_INDUSTRIES
 from aml_platform.generator.seeded import code, stream
 
+ROUND_SHARE = 0.07  # of amounts are round figures, as real payments often are; the others have cents
 LAST_ROW_ROOM = (
     2  # an event may add two payments, so near the quota only single-payment events are used
 )
@@ -73,7 +74,7 @@ class _Background:
     def money(self, low: float, high: float, typical: float) -> float:
         """Output: an amount between low and high, usually near typical. Some are round, as real payments often are."""
         amount = self.rng.triangular(low, high, typical)
-        if self.rng.random() < 0.07:
+        if self.rng.random() < ROUND_SHARE:
             return float(max(10, round(amount, -1)))
         return round(amount, 2)
 

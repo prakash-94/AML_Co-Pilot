@@ -63,7 +63,7 @@ ELIGIBILITY = {
 # the kind of entity a template actor is, as the answer key's shared-entity table names it
 LINK_TYPE = {"party": "COUNTERPARTY", "new_party": "COUNTERPARTY", "exchange": "COUNTERPARTY", "company": "BUSINESS", "wallet": "WALLET", "device": "DEVICE"}
 
-NUMBER_FORMS = ("number", "range", "normal/hard", "share_of", "declared_cash_multiple", "income_multiple", "invoice_total")
+NUMBER_FORMS = ("number", "range", "normal/hard", "share_of", "declared_cash_multiple", "income_multiple", "invoice_total", "agreed")
 ACTOR_KEYS = {
     "subject": ({"kind"}, {"who", "role", "accounts", "shareable"}),
     "party": ({"kind"}, {"count", "category", "party_type", "foreign", "role", "shareable"}),
@@ -181,6 +181,8 @@ def number_problem(spec: object) -> str | None:
             if set(spec) != {"share_of", "of"} or not isinstance(spec["share_of"], str):
                 return "bad_form"
             return number_problem(spec["of"])
+        if "agreed" in spec:  # one amount agreed for the whole story, drawn from a range
+            return "bad_form" if set(spec) != {"agreed"} or not isinstance(spec["agreed"], list) else number_problem(spec["agreed"])
         for form in ("declared_cash_multiple", "income_multiple"):  # a multiple of a fact about the customer
             if form in spec:
                 return "bad_form" if set(spec) != {form} else number_problem(spec[form])
