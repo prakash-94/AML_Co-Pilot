@@ -240,7 +240,7 @@ The development datasets (refined on; not tests): A combined HIGH 28 / 147 / 22 
 - Sanctions finds every laundering customer but flags 132 to 153 others per dataset: a company a customer deals with is often close in name to a listed one. It is a screening step to be tightened with more data (dates of birth, countries), not a detector to rely on.
 - Funnel accounts and crypto cycling miss most stories; a funnel that collects in one month and sends in the next is not visible at one month end.
 - With the nine patterns added, the HIGH queue holds 138 and 160 false alarms on C and D (D2 on the same two datasets: 49 and 65; D3 was not scored on them): the precision of the whole queue is 0.13 to 0.15, with recall 0.43 to 0.46.
-- Not claimed: that all twelve patterns are validated. Each was measured on its own; nine of them have a precision of 0.2 or less; the three old ones are as in D-134.
+- Not claimed: that all twelve patterns are validated. Each was measured on its own; the nine have a precision of 0.31 or less (corrected 2026-12-08; this said 0.2); the three old ones are as in D-134.
 - No rule was changed after any sealed score.
 
 ## Root-cause analysis and detector D3 (2026-12-06, development data only)

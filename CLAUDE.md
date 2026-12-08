@@ -88,6 +88,8 @@ Account id -> Evidence (3 data systems + rule-based risk score) -> Typology matc
 - Databricks job scripts must not call `sys.exit(0)`: Databricks reports it as a failure (C-010).
 - Do not state a measured number you did not measure. Write "Not measured yet".
 
+The state of the whole project, what works, what fails and what is not built: `docs/platform/READINESS_REPORT.md` (2026-12-08). It is not production-ready.
+
 ## Testing rules
 - Every new feature or bug fix comes with tests, written in the same task.
 - Before any git push, run the FULL test suite. If anything fails, fix it first. Never push with failing tests.

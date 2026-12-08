@@ -51,4 +51,4 @@ reassessed.** The finding contract has a `supersedes_result_id` field that no co
    payment makes a superseding version; the old version is still readable; a backfill promotes only after reconciliation;
    rollback restores the earlier build.
 
-The work belongs to stage 6C-8 (incremental runner) in the roadmap.
+The work belongs to stage 6C-5 (the incremental runner) in the roadmap. (Corrected 2026-12-08: this said 6C-8, which is the freeze.)

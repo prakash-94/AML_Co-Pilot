@@ -2066,6 +2066,15 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - A size too small for the data rules (2,000 payments, used by the test) is still run, and recorded as not passing.
 - Evidence: both 10,000 runs identical (dataset, 50 tables, findings); Gold 410 checks and the second calculator without difference; docs/platform/PHASE6C_STEP9_REPORT.md.
 - Tests: full suite on a clean copy of commit `3e894f0`: 2,178 passed, 0 failed, 0 skipped, 1 third-party warning; 12 new, none removed. The run on `41f12a7` failed one guard test (a missing description).
+- Accepted by the owner on 2026-12-08 with all limitations and statistical failures preserved.
+
+## D-157 - The readiness report: five states, recorded figures, computed intervals, no readiness claim (stage 6C-2 step 10)
+- Date: 2026-12-08
+- Status: Approved by the owner (step 10 only); written; waiting for approval before any further stage. No feature was built.
+- Decision: `docs/platform/READINESS_REPORT.md` sorts everything into implemented and tested, implemented but not validated, partial, not implemented, and failed or inconclusive. It repeats recorded measurements and says which few were re-run. Detection scores had no intervals, so 95% Wilson intervals were computed from the recorded counts, with the warning that they are too narrow because customers are not independent.
+- Options considered: re-running past scorings for fresh numbers (rejected: the sealed sets are used up and re-scoring is not a new test); leaving the scores without intervals (rejected: the owner asked for them, and single figures mislead on 3 to 6 stories).
+- Order recommended, not decided: the older application's open fault (D-038) first, then the payment-margin decision, Gold's gaps, the development datasets, the framework, the writer and reviewer, the freeze and sealed run, Databricks.
+- Who decided: the owner (the contents); Claude (the sorting, the intervals, the recommended order).
 - Who decided: the owner (the step and its limits); Claude (the method).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found

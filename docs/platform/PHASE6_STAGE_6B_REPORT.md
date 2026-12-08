@@ -41,6 +41,8 @@ Date: 2026-12-06. Branch: `production-hardening`. Nothing was run in Databricks.
 
 Name screening is a separate step and the only code that reads names. It saves ids, a score and a kind of match, never a name; two tests enforce both. A customer is blocked on the fast path only when their own name is a confirmed match to an entry still on the list. The nine patterns are judged on the slow path from month-end values; the fast path still judges only the three old patterns.
 
+*(Note added 2026-12-08: that name-based block was removed by detector D5, D-143. A name never blocks now.)*
+
 ## 4. Results, each pattern on its own
 
 Sealed datasets C and D (never examined for these nine patterns; each scored once; rules frozen and pushed before). Customers right / false alarms / missed. Pooled over both datasets: 6 stories per pattern.

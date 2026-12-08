@@ -222,7 +222,7 @@ Approved design (profiles inside the existing generator; declarative held-out te
 | 6 | Late posting, late feeds, backfill release (`generator/posting.py`, D-152) | **Accepted 2026-12-07** (cut-off release; local only) |
 | 7 | Hidden-clue and leakage checks with the margins pinned in code and the grouped-split AUC protocol; confidence intervals and amount-distribution checks; investigate the failing pooled payment margin, the online-session gap and the story wallets and companies no ordinary customer uses; **commodity price history (DM2): owned by step 7** | **Accepted 2026-12-07** (D-153; pooled payment margin fails and is left open; local only) |
 | 8 | Writer and reviewer workspaces, instructions, seal and audit tools (no agent started) | **Accepted 2026-12-08** (D-154, D-155; no session started; starting one needs its own approval) |
-| 9 | Dry-run on a small recipe, measurements, small Gold compatibility check | **Done 2026-12-08, awaiting approval** (D-156; local only; Gold gaps listed, none changed) |
-| 10 | Gate G2 report | Not started |
+| 9 | Dry-run on a small recipe, measurements, small Gold compatibility check | **Accepted 2026-12-08** (D-156; local only; Gold gaps listed, none changed) |
+| 10 | Gate G2 report (written as the project readiness report, `READINESS_REPORT.md`, D-157) | **Written 2026-12-08, awaiting approval** |
 
 Gate G2 is as in the table above plus: the tag record can be verified from the tag message, the lock tests pass, the test-id comparison with the baseline is complete, and the AUC protocol result is reported. A small dry-run is not evidence of full-scale readiness.

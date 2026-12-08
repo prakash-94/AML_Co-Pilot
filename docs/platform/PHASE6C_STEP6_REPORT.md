@@ -61,7 +61,7 @@ loaded; afterwards nothing is in quarantine and every Silver check passes.
 - **Time of day and week** (salaries at month end, rent at month start, business-hours cash, fewer weekend payments),
   listed in specification 7.3, is not in step 6's list and is not built. Events still fall on all days alike.
 - The specification's 7.2 items on start days (scenarios from day 30, about 10% still running at the end) are not built.
-- Late processing in detection (re-judging findings, backfill promotion) is stage 6C-8 work; Gold and detection have not
+- Late processing in detection (re-judging findings, backfill promotion) is stage 6C-5 work (corrected 2026-12-08; this said 6C-8); Gold and detection have not
   run on c6 data.
 - The slow-feed share of payments (about 1.2%) was measured and taken out of the ordinary draws so the whole keeps the
   mixture; it is a setting of the made-up bank, not a fact about real banks.
