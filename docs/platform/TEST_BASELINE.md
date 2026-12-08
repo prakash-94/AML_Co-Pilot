@@ -63,6 +63,7 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 | 9, first run | `41f12a7` | 2,178 | 2,177 | 0 | **1 failed** | 12 (`test_platform_dryrun.py`) | 0 | 30 min 9 s |
 | 9, after the fix | `3e894f0` | 2,178 | 2,178 | 0 | 0 | 12 (`test_platform_dryrun.py`) | 0 | 30 min 21 s |
 | 10 (documents only) | `f34dfbc` | 2,178 | 2,178 | 0 | 0 | 0 | 0 | 30 min 12 s |
+| D-038 fix (older application) | `c2a7cf5` | 2,228 | 2,228 | 0 | 0 | 50 (`test_incomplete_search.py`) | 0 | 88 min 53 s (why so long was not measured) |
 
 **Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
 
@@ -90,5 +91,7 @@ Other assertions that changed in pre-existing tests: the capacity test's "compan
 **Step 7 details.** The same one third-party warning. Against the baseline: 420 ids added, none removed. Pre-existing test files edited: `test_platform_c6_contracts.py` (the price history now has rows; its fixtures use 5,000 payments), `test_platform_c6_integration.py` (unfinished stories are checked separately from "every story fits inside the year"), `test_platform_generator_versions.py` (price history filled; the dry run has 10,000 payments) and `test_platform_versions.py` (one more answer-key column). Why this run took 63 minutes against about 28 before was not measured.
 
 **Step 8 details.** The same one third-party warning. Against the baseline: 478 ids added, none removed. No pre-existing test file was edited.
+
+**D-038 details.** The same one third-party warning. Against the baseline: 540 ids added, none removed. No pre-existing test file was edited. A full run on the first commit of the fix (`e1335b2`, 2,227 tests) was stopped on purpose, unfinished, when a missing test was found. Before that: the new test file first failed five Ruff rules; a browser check found the side-by-side view saying "none" (C-089); and removing the eight safety guards one at a time showed that one had no test, which was then added. Both Ruff checks were clean.
 
 **Step 9 details.** The same one third-party warning. Against the baseline: 490 ids added, none removed. The first run failed `test_every_platform_function_is_documented` (one small class without a description); only the new and the DM2 guard tests had been run before committing. One pre-existing test file was edited: `test_platform_versions.py` now lists the practice run among the files that may name DM2.

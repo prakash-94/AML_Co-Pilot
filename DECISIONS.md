@@ -2092,6 +2092,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Options considered: a warning banner only (rejected: the outcome, tier and reports would still read as clear); treating every rejected AI match as incomplete (rejected: a match the model could not support with red flags is a finished judgement; only one citing a document or record that was never shown is "unverified"); editing old records (rejected: saved records are evidence); adding a column to the health-check table (rejected: it would change a cloud table; a draft on unfinished evidence is stored there with status `draft_incomplete`).
 - Trade-offs: busy accounts that hit a search limit now come out `incomplete` and their drafts cannot be approved; how often is not measured. An `incomplete` result without a draft is "no review needed", so it cannot be marked escalated in the app. A profile or case system outage now also blocks approval.
 - Not included (owner's limit): query time limits, alerts, the failing jobs (C-024, C-025), any deployment.
+- Tests: full suite on a clean copy of commit `c2a7cf5`: 2,228 passed, 0 failed, 0 skipped, 1 third-party warning; 50 new, none removed.
 - Who decided: the owner (the three rules above and the limits); Claude (the method).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
