@@ -328,6 +328,14 @@ def test_the_models_are_told_unknown_and_cannot_turn_it_into_none():
     assert "No structuring or layering signals detected" not in risk.reasons
 
 
+def test_the_rules_and_the_model_never_see_a_low_tier_when_a_search_did_not_finish():
+    prompts = []
+    state = investigate(Transactions(CARD, fail_at_hop=1), prompts=prompts)
+    assert run_detection(state["bundle"]).tier == UNKNOWN_TIER
+    assert "0/100 (unknown)" in prompts[0] and "(low)" not in prompts[0]
+    assert "This is not a low score" in state["evidence"].detection_summary
+
+
 def test_a_detector_that_could_not_assess_is_not_reported_as_having_disagreed():
     state = investigate(Transactions(CHAIN[:1], CHAIN, fail_at_hop=1))
     judged = finalize_assessment(model_summary(), state["risk_score"],
