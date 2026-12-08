@@ -58,6 +58,8 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 | 5, remediation, after the fix | `e5ef4b2` | 2,031 | 2,031 | 0 | 0 | 19 (`test_platform_c6_integration.py`) | 0 | 26 min 4 s |
 | 6 | `90d90d5` | 2,068 | 2,068 | 0 | 0 | 37 (`test_platform_c6_late.py` 35, `test_platform_c6_contracts.py` 2) | 0 | 27 min 47 s |
 | 7 | `a6e2d82` | 2,108 | 2,108 | 0 | 0 | 40 (`test_platform_c6_step7.py`) | 0 | 63 min 34 s |
+| 8, first commit | `dc4aca9` | 2,149 | 2,149 | 0 | 0 | 41 (`test_platform_heldout.py`) | 0 | 32 min 28 s (a second run shared the computer) |
+| 8, final | `9c6d1d1` | 2,166 | 2,166 | 0 | 0 | 58 (`test_platform_heldout.py`) | 0 | 32 min 1 s (a second run shared the computer) |
 
 **Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
 
@@ -83,3 +85,5 @@ Other assertions that changed in pre-existing tests: the capacity test's "compan
 **Step 6 details.** The same one third-party warning. Against the baseline: 380 ids added, none removed. One pre-existing assertion changed: the answer key's late flags are now filled for c6 payments (`test_platform_generator_versions.py`). Pre-existing test files edited: that one and `test_platform_c6_contracts.py`. The pinned pilot and half-size fingerprints, DM1 recipe hashes and DM1 view hash are unchanged. Both Ruff checks were clean.
 
 **Step 7 details.** The same one third-party warning. Against the baseline: 420 ids added, none removed. Pre-existing test files edited: `test_platform_c6_contracts.py` (the price history now has rows; its fixtures use 5,000 payments), `test_platform_c6_integration.py` (unfinished stories are checked separately from "every story fits inside the year"), `test_platform_generator_versions.py` (price history filled; the dry run has 10,000 payments) and `test_platform_versions.py` (one more answer-key column). Why this run took 63 minutes against about 28 before was not measured.
+
+**Step 8 details.** The same one third-party warning. Against the baseline: 478 ids added, none removed. No pre-existing test file was edited.

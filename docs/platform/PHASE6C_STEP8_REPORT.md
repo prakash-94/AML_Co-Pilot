@@ -149,3 +149,7 @@ Also not built: the part of the generator that will read held-out files from the
 
 Two sentences of the vocabulary document written in step 7 were no longer true (how story payments follow the calendar, and
 that no wallet is used by stories only); both are corrected.
+
+## Tests
+
+Full suite on a clean copy of the final commit `9c6d1d1`: **2,166 passed**, 0 failed, 0 skipped, 1 third-party warning; 58 new, none removed. Both Ruff commands pass. Both DM1 fingerprints match their pins.

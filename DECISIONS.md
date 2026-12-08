@@ -2044,6 +2044,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - The public typology notes are copied without the project's detector sections, detector names and the range its first detector used; the public legal cash limit stays.
 - Trade-off we accept: two manual commands per round for the owner, and the restriction is the program's own and not verified, so each session starts with a boundary test and is audited afterwards.
 - Evidence: tests/test_platform_heldout.py; docs/platform/PHASE6C_STEP8_REPORT.md.
+- Tests: full suite on a clean copy of commit `9c6d1d1`: 2,166 passed, 0 failed, 0 skipped, 1 third-party warning; 58 new, none removed.
 - Who decided: the owner (the step and its conditions); Claude (the design details).
 
 ## D-155 - The restrictions are tested with a stand-in for the model service; sessions run without a conversation window
