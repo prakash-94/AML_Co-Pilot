@@ -275,8 +275,8 @@ most 0.54.
 
 ## 11. Tests, commits, compatibility
 
-**Latest full run:** 2,178 passed, 0 failed, 0 skipped, 1 warning from a third-party package (clean copy of `3e894f0`,
-30 minutes). Ruff passes. No code has changed since.
+**Latest full run:** 2,178 passed, 0 failed, 0 skipped, 1 warning from a third-party package (clean copy of `f34dfbc`, the
+commit that added this report, 30 minutes). Ruff passes. No code has changed since step 9.
 
 | Stage 6C-2 step | Code commit | Tests passed |
 |---|---|---|

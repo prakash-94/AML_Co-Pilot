@@ -62,6 +62,7 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 | 8, final | `9c6d1d1` | 2,166 | 2,166 | 0 | 0 | 58 (`test_platform_heldout.py`) | 0 | 32 min 1 s (a second run shared the computer) |
 | 9, first run | `41f12a7` | 2,178 | 2,177 | 0 | **1 failed** | 12 (`test_platform_dryrun.py`) | 0 | 30 min 9 s |
 | 9, after the fix | `3e894f0` | 2,178 | 2,178 | 0 | 0 | 12 (`test_platform_dryrun.py`) | 0 | 30 min 21 s |
+| 10 (documents only) | `f34dfbc` | 2,178 | 2,178 | 0 | 0 | 0 | 0 | 30 min 12 s |
 
 **Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
 

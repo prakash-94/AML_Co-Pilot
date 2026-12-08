@@ -2073,6 +2073,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Status: Approved by the owner (step 10 only); written; waiting for approval before any further stage. No feature was built.
 - Decision: `docs/platform/READINESS_REPORT.md` sorts everything into implemented and tested, implemented but not validated, partial, not implemented, and failed or inconclusive. It repeats recorded measurements and says which few were re-run. Detection scores had no intervals, so 95% Wilson intervals were computed from the recorded counts, with the warning that they are too narrow because customers are not independent.
 - Options considered: re-running past scorings for fresh numbers (rejected: the sealed sets are used up and re-scoring is not a new test); leaving the scores without intervals (rejected: the owner asked for them, and single figures mislead on 3 to 6 stories).
+- Tests: full suite on a clean copy of commit `f34dfbc`: 2,178 passed, 0 failed, 0 skipped, 1 third-party warning; none new, none removed (documents only).
 - Order recommended, not decided: the older application's open fault (D-038) first, then the payment-margin decision, Gold's gaps, the development datasets, the framework, the writer and reviewer, the freeze and sealed run, Databricks.
 - Who decided: the owner (the contents); Claude (the sorting, the intervals, the recommended order).
 - Who decided: the owner (the step and its limits); Claude (the method).
