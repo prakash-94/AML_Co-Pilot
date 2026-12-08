@@ -2031,6 +2031,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - c6 dry run: 10,000 payments instead of 5,000 (C-083).
 - Late data: how findings should be reassessed is written down (docs/platform/PHASE6C_C6_PIPELINE_ASSESSMENT.md) and **not implemented**.
 - Evidence: both development datasets pass 474 of 474 rules, 4 of 4 separation checks and 36 of 36 hint tests; the DM1 fingerprints match their pins; docs/platform/PHASE6C_STEP7_REPORT.md.
+- Tests: full suite on a clean copy of commit `a6e2d82`: 2,108 passed, 0 failed, 0 skipped, 1 third-party warning, 63 min 34 s; 40 new, none removed.
 - Who decided: the owner (step 7, the two choices above); Claude (the calendar and price constants, the verdict reading).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found

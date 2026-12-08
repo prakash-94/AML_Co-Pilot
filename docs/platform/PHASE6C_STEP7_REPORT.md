@@ -129,3 +129,7 @@ designed there and not implemented**.
 - Statistics were measured on two development datasets. They say nothing about the sealed datasets, which do not exist yet.
 - Synthetic data: none of this is evidence about real banks.
 - Gold, detection and scoring have not been adapted to c6.
+
+## Tests
+
+Full suite on a clean copy of commit `a6e2d82`: **2,108 passed**, 0 failed, 0 skipped, 1 third-party warning; 40 new, none removed. Both Ruff commands pass. The DM1 fingerprints match their pins.
