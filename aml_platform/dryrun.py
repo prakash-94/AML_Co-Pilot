@@ -62,6 +62,8 @@ def peak_memory_mb() -> int | None:
         return found
 
     class Counters(ctypes.Structure):
+        """The record Windows fills with a program's memory figures."""
+
         _fields_ = [("cb", ctypes.c_ulong), ("faults", ctypes.c_ulong), *((name, ctypes.c_size_t) for name in (
             "peak", "working", "quota_peak_paged", "quota_paged", "quota_peak_nonpaged", "quota_nonpaged", "pagefile", "peak_pagefile"))]
 
