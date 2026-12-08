@@ -1,6 +1,6 @@
 # Stage 6C: who may see what, and how it is kept apart
 
-Created 2026-12-06 (Stage 6C-2, step 0B). Approved in design by the owner (D-140, D-145). **Nothing in the held-out procedure has been carried out yet:** no independent agent has been started and no held-out template exists.
+Created 2026-12-06 (Stage 6C-2, step 0B). Approved in design by the owner (D-140, D-145). **Nothing in the held-out procedure has been carried out yet:** no writer or reviewer session has been started and no held-out template exists. Step 8 (2026-12-07, D-154) built the folders, instructions and tools; see "Step 8 as built" below, which governs where it differs from the plan.
 
 ## The most important sentence
 
@@ -9,6 +9,21 @@ This environment cannot restrict file access at the operating-system level. Ever
 ## What is being kept apart, and why
 
 Stage 6C wants a test of whether detection still works on ways of laundering it was not built against. For that, the **held-out templates** (templates 5 and 6 and look-alike families 6 and 7) must be written by someone who has not seen the detection rules, the thresholds, the development templates or the answer keys, and the development author (the session that builds the detection) must not read them until the final evaluation. The sealed seeds and the sealed answer keys are kept from development for the same reason.
+
+## Step 8 as built (2026-12-07, D-154)
+
+| Item | As built |
+|---|---|
+| Folders | `AML_heldout_writer` and `AML_heldout_reviewer`, next to the project, never inside it; `AML_heldout_canary/canary.txt` is the boundary-test file |
+| How a session is started | By the **owner**, in a terminal, with the line printed by `python -m aml_platform.heldout command writer` (or `reviewer`). **Never as a helper started from the development session:** such a helper would be given the project's instructions and memory, which hold results |
+| Restrictions on the session | The program's `--restricted` mode (no tool that runs commands, no web fetch, user and project settings ignored, file tools confined to the folder, bypass refused), `--strict-mcp-config` (no connectors), `--disable-slash-commands`, and only the tools Read, Write, Edit, Glob and Grep |
+| How sure we are of those restrictions | They are the program's own description of its options. **Not verified by us:** that can only be seen by starting a session. So each session's first act is to try to read the boundary-test file; if it can, it stops and its work is void |
+| Windows permissions | The same account owns every folder and the project; Windows places **no** barrier between them. Nothing here is operating-system isolation |
+| Writer's reading material | An allow-list of 12 files: its instructions, an extract of the specification, the word lists, the typology definitions, seven public typology notes **with the project's detector sections, detector names and one limit range removed**, and the FATF hawala report. The build fails if any file holds a development template's story or longer name, a withdrawn draft, a detector mention or a development seed |
+| What the writer still sees | The public 10,000 dollar cash reporting limit (US law), and the realism table of the specification, which the development author wrote |
+| Reviewer's reading material | Its instructions, the word lists, the definitions and the development templates; after sealing, the held-out files and a word-by-word comparison |
+| Who runs the tools | The sessions cannot run anything. The owner (or, when asked, the development session) runs `check`, `seal`, `verify`, `reopen`, `collect` and `audit`. They print counts, verdicts, hashes and file paths, never template content; details go into files in the writer's folder |
+| Left to procedure | The development session runs on the same account and **could** open the held-out files, the check report or the reviewer's folder. It does not. The owner can read everything |
 
 ## Withdrawn drafts
 
@@ -31,19 +46,20 @@ Stage 6C wants a test of whether detection still works on ways of laundering it 
 | The scoring program refuses to score a sealed dataset unless a freeze manifest was committed and pushed first | Technical (code) | **Yes** |
 | The diagnosis program refuses every dataset except the development ones | Technical (code and test) | **Yes** |
 | Sealed seeds are drawn at random into a vault folder outside the repository; only SHA-256 commitments are published; the vault tool prints no seed (tests) | Technical for printing, publishing and the tool; **procedural** for access to the file itself | **Yes** |
-| The template validator accepts only the template vocabulary and prints only pass or fail and error codes | Technical (code) | Planned, step 4 and step 8 |
-| The scenario signature and template metadata exist only in the answer-key tables, never in landing, Bronze, Silver, Gold or detection inputs; tests check column lists, table read lists and exact values | Technical (code and tests) | Planned, steps 1, 4 and 7 |
-| The writer's and the reviewer's workspaces are built by a script that copies only an allow-list of files and prints the file list and hash; a test checks that the allow-list excludes the development templates, the withdrawn rows, rules, answer keys and the vault | Technical for what the script copies; **procedural** because an agent can still open any other path | Planned, step 8 |
-| The seal script hashes each template file and records a manifest; any later change is detected | Technical (detects change, does not prevent reading) | Planned, step 8 |
-| An audit script reads the stored tool-call record of each agent and prints only the paths touched outside its allowed folders | Technical for the check; its completeness depends on what this environment stores, which is confirmed in step 8 | Planned, step 8 |
-| Agents follow written instructions with forbidden paths | **Procedural only** | Planned, step 8 |
+| The template validator accepts only the template vocabulary; the person running it sees counts, and the details are written for the writer | Technical (code and tests) | **Yes** (steps 4 and 8) |
+| The scenario signature and template metadata exist only in the answer-key tables, never in landing, Bronze, Silver, Gold or detection inputs; tests check column lists, table read lists and exact values | Technical (code and tests) | **Yes** (steps 1, 4 and 7) |
+| The writer's and the reviewer's workspaces are built by a script that copies only an allow-list of files and prints the file list and hash; a test checks that the allow-list excludes the development templates, the withdrawn rows, rules, answer keys and the vault | Technical for what the script copies | **Yes** (step 8) |
+| The seal script hashes each template file and records a manifest; any later change is detected | Technical (detects change, does not prevent reading) | **Yes** (step 8); nothing sealed yet |
+| An audit script reads the stored tool-call record of each agent and prints only the paths touched outside its allowed folders | Technical for the check; it sees only what the stored record holds (confirmed: each tool call with its inputs and whether it failed) | **Yes** (step 8) |
+| The session has no tool that runs commands or reaches the web or a connector, and its file tools stay in its folder | Technical **inside the Claude Code program**, by its start options; not by Windows | **Built, not verified** (step 8) |
+| Agents follow written instructions | **Procedural only** | **Yes** (step 8) |
 | The development author does not open held-out templates, the vault, sealed seeds or sealed answer keys | **Procedural only** | In force now |
 | The reviewer does not disclose held-out content to the development author; only overlap counts reach the development author | **Procedural only** | Planned |
-| No agent can be prevented from reading any file on this computer | **Not enforced** | Not possible here |
+| A program run under this Windows account can read any file on this computer | **Not enforced** | Not possible here |
 
 ## The procedure (planned)
 
-1. **Step 8** builds the template vocabulary, the validator, the seal and audit scripts, the writer's and the reviewer's instructions and workspaces. No agent is started in step 8. The owner reviews the instructions first.
+1. **Step 8 (done)** built the seal, review and audit tools, the writer's and the reviewer's instructions and folders. No session was started. The owner reviews the instructions first.
 2. **The writer** is started only after the owner agrees. It writes templates 5 and 6 and families 6 and 7 for the 12 typologies as data files in the vocabulary. It prints no content to the development author.
 3. **Seal.** The files go to the vault folder (`AML_vault`, outside the repository). The seal script records a manifest. Only the manifest hash is committed.
 4. **The reviewer** is started in a separate session. It compares the held-out files with the development templates and writes a fixed-format report to the vault. The development author receives only counts per typology (none, partial or high overlap). A revision request to the writer names only the template id and the axis (shape, speed, number of accounts, how it hides), never the development template.

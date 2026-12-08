@@ -2033,6 +2033,18 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Evidence: both development datasets pass 474 of 474 rules, 4 of 4 separation checks and 36 of 36 hint tests; the DM1 fingerprints match their pins; docs/platform/PHASE6C_STEP7_REPORT.md.
 - Tests: full suite on a clean copy of commit `a6e2d82`: 2,108 passed, 0 failed, 0 skipped, 1 third-party warning, 63 min 34 s; 40 new, none removed.
 - Who decided: the owner (step 7, the two choices above); Claude (the calendar and price constants, the verdict reading).
+- Accepted by the owner on 2026-12-07, with the pooled payment failure left open.
+
+## D-154 - Workspaces, instructions and tools for the held-out writer and reviewer (stage 6C-2 step 8)
+- Date: 2026-12-07
+- Status: Approved by the owner (step 8 only); built and tested on this computer; waiting for approval before step 9. No writer or reviewer session was started, no held-out template exists, the vault was not opened.
+- Sessions are started by the owner as separate Claude Code sessions in their own folders, with `--restricted`, `--strict-mcp-config`, `--disable-slash-commands` and the tools Read, Write, Edit, Glob, Grep only. Options considered: helpers started from the development session (rejected: they receive the project's instructions and memory, C-085); settings-file deny rules (rejected: `--restricted` is simpler and also ignores the owner's allow rules, one of which runs Python without asking); letting the writer run the checker (rejected: any command can read any file, so the owner runs it).
+- The sessions cannot run anything, so the check, seal, review and audit tools are run for them and print counts, verdicts, hashes and paths only (`aml_platform/heldout/`).
+- Folders `AML_heldout_writer`, `AML_heldout_reviewer` and `AML_heldout_canary` sit next to the project, like the vault.
+- The public typology notes are copied without the project's detector sections, detector names and the range its first detector used; the public legal cash limit stays.
+- Trade-off we accept: two manual commands per round for the owner, and the restriction is the program's own and not verified, so each session starts with a boundary test and is audited afterwards.
+- Evidence: tests/test_platform_heldout.py; docs/platform/PHASE6C_STEP8_REPORT.md.
+- Who decided: the owner (the step and its conditions); Claude (the design details).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
@@ -2139,6 +2151,13 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: later steps refer to earlier ones, which an unfinished story may not have.
 - Fix: a missing invoice means the payment, the shipments and the crypto sale that depend on it are not written; promises are not checked for unfinished stories; a test covers it.
 - Lesson: "cut at the end" must be applied to everything that depends on what was cut.
+
+### C-085 - The planned reading material and way of starting the writer would have exposed detection to it
+- Date: 2026-12-07
+- Symptom: found while preparing step 8, before any folder was built. (1) The access plan listed the public typology notes as safe, but they carry "How this project's detector maps to it" sections with limits. (2) A helper started from the development session would be given the project's instructions and memory, which hold detection results.
+- Cause: the plan of step 0B was written from the notes' titles and without considering what a helper inherits.
+- Fix: the notes are cleaned by the builder, which refuses forbidden text; sessions are started separately in their own folders, and the audit voids a record that holds the project's instructions or memory.
+- Lesson: check the contents of every file handed over, and what a new session is given without asking.
 
 ## Challenge log
 
