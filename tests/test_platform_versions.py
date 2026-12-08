@@ -125,6 +125,7 @@ def test_nothing_outside_the_model_reader_asks_for_dm2_yet():
         if path.name != "model.py" and re.search(r"""["']DM2["']""", path.read_text(encoding="utf-8")):
             users.append(path.relative_to(ROOT).as_posix())
     assert sorted(users) == [
+        "aml_platform/dryrun.py",  # the practice run of step 9 loads the c6 data under DM2 (D-156)
         "aml_platform/generator/batches.py", "aml_platform/generator/c6/interpreter.py", "aml_platform/generator/config.py",
         "aml_platform/quality/checks.py",  # picks the c6 invoice rule for DM2 data only (D-151)
         "aml_platform/quality/loader.py",
