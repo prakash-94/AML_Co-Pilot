@@ -20,7 +20,7 @@ included, and then:
 | Gap | Effect |
 |---|---|
 | Gold compares invoice prices with the one fixed range per goods type (`silver.commodity`) | c6 invoices are priced from the monthly history, so in shock months ordinary invoices look wrong and some over-invoicing looks normal. **Must be fixed before any c6 trade score** |
-| No detection code reads the list identifiers, aliases, programmes or company registration tokens | Sanctions stories that rest on an identifier or alias can only be found through names |
+| The slow path that makes findings and scores reads no identifier or alias, and nothing reads aliases or programmes. (Corrected 2026-12-08, C-087: the fast path does read identity and registration tokens for its blocks) | Sanctions stories that rest on an identifier or alias can only be found through names by the findings |
 | The Gold job and checks hold DM1 row totals | c6 needs its own expected totals before a job run |
 | The late-arrival flags are used by nothing | Detection delay cannot yet be measured |
 | Unfinished stories are marked in the answer key | The scoring program must treat them apart; it does not yet |

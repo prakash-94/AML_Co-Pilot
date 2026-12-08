@@ -2056,6 +2056,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Evidence: version 2.1.335: 10 of 10 checks pass; without the restriction the outside file was read and written; docs/platform/PHASE6C_STEP8_REPORT.md.
 - Not verified: account connectors in a signed-in run; other versions; ways out not tried.
 - Who decided: the owner (verify before claiming); Claude (the method).
+- Step 8 accepted by the owner on 2026-12-08.
+
+## D-156 - The practice run is a repeatable program; Gold's gaps are reported, not changed (stage 6C-2 step 9)
+- Date: 2026-12-08
+- Status: Approved by the owner (step 9 only); done on this computer; waiting for approval before step 10 or any writer or reviewer session.
+- Decision: `python -m aml_platform.dryrun` takes the dry-run recipe through the whole local chain and writes its measurements; `compare` checks two runs. It refuses anything larger than 10,000 payments. Gold and detection are used as they are: gaps are written down with the change they would need.
+- Options considered: a one-off script (rejected: not repeatable); a bigger run for better timings (rejected: beyond the pilot size needs approval); fixing the past-day proof or the price comparison now (rejected: the step is a check, and the owner asked that shared Gold behaviour not be put at risk).
+- A size too small for the data rules (2,000 payments, used by the test) is still run, and recorded as not passing.
+- Evidence: both 10,000 runs identical (dataset, 50 tables, findings); Gold 410 checks and the second calculator without difference; docs/platform/PHASE6C_STEP9_REPORT.md.
+- Who decided: the owner (the step and its limits); Claude (the method).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
@@ -2176,6 +2186,20 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: I described the command from the program's help text without running it.
 - Fix: the instructions are passed with `--append-system-prompt-file`; the probe checks they arrive; the owner is told to sign in first.
 - Lesson: a command handed to someone is untested until it has been run; run it against a stand-in when the real run is not allowed.
+
+### C-087 - I reported that detection does not use the new identifiers; the fast path does
+- Date: 2026-12-08
+- Symptom: in the step 9 practice run the fast path blocked 14 payments, which needs an identifier match.
+- Cause: the step 7 assessment was written from a search for reads in the findings code and missed `screening.authoritative_matches`, which the fast path uses; the sentence was then repeated in the step 7 and 8 reports.
+- Fix: the statements are corrected where they stand. The slow path still uses no identifier or alias.
+- Lesson: "nothing reads X" is a claim about every path; search for the column names across the whole package before writing it.
+
+### C-088 - Gold's past-day proof failed every row on a quiet Sunday
+- Date: 2026-12-08
+- Symptom: at 2,000 practice payments the cut-off proof reported 754 of 754 account rows different, and the same for eight other tables.
+- Cause: the proof picks the second month end without asking whether anything was recorded that day. 31 May 2026 is a Sunday with no record, so the rebuild stops on 29 May and the stored rows of the 31st look missing. With DM1 data every day has records, so it never showed.
+- Fix: NOT FIXED (step 9 changes no Gold code). The same proof passes on month ends with payments; the practice run reports both.
+- Lesson: a proof that chooses its own sample must choose one that can be proved.
 
 ## Challenge log
 

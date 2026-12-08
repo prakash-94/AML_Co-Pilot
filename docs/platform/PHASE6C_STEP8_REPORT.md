@@ -132,7 +132,8 @@ system: full; signed-in users: modify; users: read). Nothing was changed. Restri
 
 1. **Pooled payments per customer FAIL** the 10% limit (+34% and +30% mean).
 2. **Gold compares invoice prices with the old fixed ranges.** Must be fixed before any trade-based laundering evaluation.
-3. **Detection does not use the new list identifiers or aliases.**
+3. **Identifier and alias support in detection is incomplete.** (Corrected 2026-12-08, C-087: the fast path does use
+   identifiers for blocking; the findings and scores use neither identifiers nor aliases.)
 4. **Findings are not reassessed after late data.** Designed only.
 
 Also not built: the part of the generator that will read held-out files from the vault when the sealed datasets are made

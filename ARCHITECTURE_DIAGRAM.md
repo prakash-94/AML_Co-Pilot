@@ -260,7 +260,7 @@ D5 changed fast-path verdicts only: 29 on dataset A and 12 on dataset B, all of 
 
 Dataset status: A and B are development datasets. C and D were used up by the 6B scoring. E and F were scored once, for the three original patterns (D3). None of A to F may be reused as fresh sealed data for stage 6C; the new sealed datasets 6C-C and 6C-D do not exist yet.
 
-### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; gate G1 accepted; step 6C-2 approved step by step (steps 0A to 8 done, 9 and 10 not started)
+### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; gate G1 accepted; step 6C-2 approved step by step (steps 0A to 9 done, 10 not started)
 
 Nothing in this section runs in Databricks, and nothing in it is used by a detection run yet. "Tested" means: the tests pass on the local SQLite stand-in, using the small made-up practice Gold. Not tested on Databricks (Delta), and not applied to a full-size Gold. The full suite of 1,688 tests passed on commit `f8e57df`; later commits changed only documents.
 
@@ -282,14 +282,15 @@ flowchart LR
     INT --> LATE["tested, not integrated (step 6, this computer only): late posting, slow feeds, later release and feed catch-up"]
     LATE --> STAT["tested, not integrated (step 7, this computer only): statistics and leakage checks, bank calendar, price history, unfinished stories; open failure: pooled payment margin"]
     STAT --> HELD["built, not used (step 8): writer and reviewer folders, instructions, check, seal, review and audit tools; no session started, no held-out template"]
-    HELD --> S2["planned: 6C-2 steps 9 and 10 (dry run, readiness report)"]
+    HELD --> DRY["tested, not integrated (step 9, this computer only): practice run through Bronze, Silver, Gold and detection; reproducible; open: Gold ignores dated prices"]
+    DRY --> S2["planned: 6C-2 step 10 (readiness report)"]
     S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
     G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
     DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
     classDef tested fill:#fff4c2,stroke:#a08000
     classDef built fill:#d9f2d9,stroke:#2e7d32
     classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
-    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL,INT,LATE,STAT,HELD tested
+    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL,INT,LATE,STAT,HELD,DRY tested
     class VAULT,TAG built
     class S2,G2,DATA,D6 planned
 ```
