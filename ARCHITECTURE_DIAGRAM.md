@@ -353,7 +353,7 @@ These are the problems seen in the first app in November. Several were addressed
 | Per-account ingestion | One query set per account cannot monitor millions of accounts |
 | Layering detector | It treats **all** rows found around the account as one "chain" and times them together (`detect_layering`), instead of following one path of money |
 | Structuring detector | Looks at one account only; no customer-wide or multi-account view |
-| Linked-account search outcome | A failed search can end as `no_action` (reproduced today) |
+| Linked-account search outcome | A failed search could end as `no_action`; fixed in code on 2026-12-08 (D-038), not deployed |
 | Job storage and one-run-at-a-time | `documents` relies on a single writer (D-019) |
 | Transaction record | No payer side, cash depositor, status or exact money type (addressed in the Phase 1 design, not built) |
 | Evaluation answers | Taken from id letters (`evaluation/dataset.py`) |

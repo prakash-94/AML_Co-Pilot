@@ -40,7 +40,9 @@ def result_row(result: CaseResult, info: RunInfo) -> dict[str, Any]:
         "run_id": info.run_id, "run_at": info.run_at, "kind": info.kind,
         "account_id": result.case.account_id, "family": result.case.family,
         "expected_tier": result.case.expected_tier, "tier": result.tier, "tier_ok": result.tier_ok,
-        "status": result.status, "drafted": result.drafted, "sentences": result.sentences,
+        # the table has no column for it, so a draft on unfinished evidence is marked in its status (D-038)
+        "status": "draft_incomplete" if result.incomplete and result.status == "draft_ready" else result.status,
+        "drafted": result.drafted, "sentences": result.sentences,
         "supported": result.supported, "unsupported": result.unsupported, "contradicted": result.contradicted,
         "unverified": result.unverified, "faithfulness_passed": result.faithfulness_passed,
         "cost_usd": round(result.cost, 4), "seconds": round(result.seconds, 1),

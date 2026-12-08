@@ -1,6 +1,6 @@
 # DECISION_LOG.md - platform decisions waiting for the owner
 
-**There is one history of decisions: DECISIONS.md** (D-001 to D-036 and D-039 to D-069 decided or recorded; D-037 and D-038 reserved and open; with options, reasons and rejected choices). To avoid two logs that disagree, this file does not copy it. It lists what is still open for the platform. When a decision is made, it is written into DECISIONS.md as the next D- number and removed from here.
+**There is one history of decisions: DECISIONS.md** (D-001 to D-036 and D-039 to D-069 decided or recorded; D-037 reserved and open; with options, reasons and rejected choices). To avoid two logs that disagree, this file does not copy it. It lists what is still open for the platform. When a decision is made, it is written into DECISIONS.md as the next D- number and removed from here.
 If the owner would rather have this file as the only log, that is the first open decision below (moving the history would need approval).
 
 ## Already decided (see DECISIONS.md)
@@ -122,7 +122,6 @@ From the Phase 2 review, also open to change: D-062 files verified before checki
 | Ref | Question | Phase |
 |---|---|---|
 | D-037 | How the new version is kept apart from the live app and data (second deployment target, or local only) | before 2/3 |
-| D-038 | What a cut-off or failed linked-account search does to the result (recommended: with no draft it is `incomplete`; with a draft, a clear notice) | by 6 |
 | P-8 | Second Supabase project or the existing one, and where the case audit history lives | 11 |
 | P-9 | ML or rules only, and how to judge ML fairly | 6 |
 | P-10 | Which agents call a model, and the spending limit | 9 |

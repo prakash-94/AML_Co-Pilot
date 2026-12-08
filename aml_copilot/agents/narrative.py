@@ -39,6 +39,7 @@ from aml_copilot.agents.typology import match_typology
 from aml_copilot.config import Settings
 from aml_copilot.detection import RiskScore
 from aml_copilot.errors import AMLCopilotError
+from aml_copilot.gaps import UNKNOWN_TIER
 from aml_copilot.logging_config import configure_logging_from_settings
 from aml_copilot.retrieval.questions import questions_for_sources
 
@@ -101,7 +102,9 @@ def should_draft(risk_score: RiskScore, assessment: TypologyAssessment) -> bool:
 
 
 # ---------------------------------------------------------------------------- prompt
-def _corroboration(corroborated: bool | None) -> str:
+def _corroboration(corroborated: bool | None, unassessed: bool = False) -> str:
+    if unassessed:
+        return "the rule engine could not assess this pattern because the evidence is incomplete"
     if corroborated is None:
         return "no rule-based detector exists for this typology"
     return "the rule engine independently flagged this pattern" if corroborated else (
@@ -129,7 +132,7 @@ def build_narrative_prompt(
         for match in assessment.matches:
             parts.append(
                 f"- {match.typology} (document {match.source_document}), confidence {match.confidence}; "
-                f"{_corroboration(match.detector_corroborated)}"
+                f"{_corroboration(match.detector_corroborated, match.detector_unassessed)}"
             )
             parts.extend(f"    red flag supported: {flag}" for flag in match.matched_red_flags)
             parts.extend(f"    red flag NOT assessable from the data: {flag}" for flag in match.unassessable_red_flags)
@@ -280,13 +283,12 @@ def _prepare_node(questions_fn: QuestionsFn):
     def node(state: NarrativeState) -> dict:
         evidence, risk_score, assessment = state["evidence"], state["risk_score"], state["assessment"]
         if not should_draft(risk_score, assessment):
+            reason = "No typology matched and the rule engine score is below the medium tier, so there is nothing to report."
+            if risk_score.tier == UNKNOWN_TIER or assessment.unverified:
+                reason = ("No narrative was drafted. Part of the evidence could not be assessed, "
+                          "so this does not mean there is nothing to report.")
             return {
-                "narrative": SarNarrative(
-                    account_id=evidence.account_id,
-                    status="not_drafted",
-                    skip_reason="No typology matched and the rule engine score is below the medium tier, "
-                    "so there is nothing to report.",
-                )
+                "narrative": SarNarrative(account_id=evidence.account_id, status="not_drafted", skip_reason=reason)
             }
         try:
             questions = questions_fn([match.source_document for match in assessment.matches])

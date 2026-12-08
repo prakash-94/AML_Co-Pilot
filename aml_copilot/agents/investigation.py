@@ -22,6 +22,7 @@ without databases, an index or an API key.
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Literal, TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -33,16 +34,18 @@ from aml_copilot.agents.state import InvestigationState
 from aml_copilot.agents.typology import TypologyState, match_typology
 from aml_copilot.config import Settings
 from aml_copilot.detection import RiskScore
+from aml_copilot.gaps import TYPOLOGY_ASSESSMENT, UNKNOWN_TIER
 from aml_copilot.guardrails import FaithfulnessReport, run_faithfulness
 from aml_copilot.guardrails.faithfulness import FaithfulnessState
 from aml_copilot.ingestion import EvidenceBundle
 from aml_copilot.logging_config import configure_logging_from_settings
 
-# draft_ready: a narrative was drafted and now needs a human.
-# no_action:   the evidence was complete and there is nothing to report.
-# incomplete:  no draft, but a source was unavailable - this is NOT an all-clear.
-# failed:      a step raised an error; see `failed_step` and `error`.
-RunStatus = Literal["draft_ready", "no_action", "incomplete", "failed"]
+# draft_ready: a narrative was drafted and now needs a human. With gaps it cannot be approved.
+# no_action:   everything was searched and assessed, and there is nothing to report.
+# not_found:   every search completed and no system holds anything for the account. Nothing was assessed.
+# incomplete:  no draft, but something was not searched or assessed - this is NOT an all-clear.
+# failed:      a step raised an error, or no outcome could be determined; see `failed_step` and `error`.
+RunStatus = Literal["draft_ready", "no_action", "not_found", "incomplete", "failed"]
 
 
 class RunState(TypedDict, total=False):
@@ -71,19 +74,43 @@ FaithfulnessFn = Callable[[EvidenceSummary, RiskScore, TypologyAssessment, SarNa
 
 
 # ----------------------------------------------------------- what the run means (no LLM)
+def evidence_gaps(state: RunState) -> list[str]:
+    """Everything this run did not search or assess: unqueried systems, unfinished searches and a typology assessment
+    that did not run or could not be verified. Empty means the evidence is complete (D-038)."""
+    bundle = state.get("bundle")
+    gaps = [*bundle.missing_sources, *bundle.unfinished] if bundle else []
+    assessment, evidence = state.get("assessment"), state.get("evidence")
+    records = bundle is not None and bool(bundle.transactions or bundle.related_transactions or bundle.case_history)
+    if (assessment is not None and assessment.unverified) or (records and evidence is not None and not evidence.citations):
+        gaps.append(TYPOLOGY_ASSESSMENT)
+    return list(dict.fromkeys(gaps))
+
+
+def _gap_sentence(state: RunState, gaps: list[str]) -> str:
+    """"x could not be queried; y did not complete" for the gaps of a run."""
+    bundle = state.get("bundle")
+    unqueried = [g for g in gaps if bundle and g in bundle.missing_sources]
+    other = [g for g in gaps if g not in unqueried]
+    parts = [f"{', '.join(unqueried)} could not be queried"] if unqueried else []
+    parts += [f"{', '.join(other)} did not complete"] if other else []
+    return "; ".join(parts)
+
+
 def decide_outcome(state: RunState) -> tuple[RunStatus, str]:
     """The run's status and a one-sentence explanation, worked out from what actually happened."""
     if state.get("error"):
         return "failed", f"The {state.get('failed_step', 'unknown')} step failed: {state['error']}"
 
-    bundle = state.get("bundle")
-    missing = bundle.missing_sources if bundle else []
-    narrative = state.get("narrative")
+    bundle, narrative = state.get("bundle"), state.get("narrative")
+    if bundle is None or narrative is None:  # fail closed: without both there is no basis for any outcome
+        return "failed", "No outcome could be determined: the run did not produce evidence and a narrative decision."
+    gaps = evidence_gaps(state)
 
-    if narrative is not None and narrative.status == "draft_for_human_review":
+    if narrative.status == "draft_for_human_review":
         detail = "A narrative draft is ready for human review."
-        if missing:
-            detail += f" The evidence is incomplete: {', '.join(missing)} could not be queried."
+        if gaps:
+            detail += (f" The evidence is incomplete: {_gap_sentence(state, gaps)}."
+                       " This draft cannot be approved: reject or escalate it.")
         report = state.get("faithfulness")
         if report is not None and not report.passed:
             flagged = len(report.flagged) + len(report.consistency_issues)
@@ -92,14 +119,18 @@ def decide_outcome(state: RunState) -> tuple[RunStatus, str]:
             detail += " The faithfulness check could not run, so the draft has not been fact-checked."
         return "draft_ready", detail
 
-    if missing:
+    if gaps:
         return "incomplete", (
-            f"No narrative was drafted, but {', '.join(missing)} could not be queried, so this is NOT "
-            "evidence that there is nothing to report. Re-run once the source is available."
+            f"No narrative was drafted, but {_gap_sentence(state, gaps)}, so this is NOT "
+            "evidence that there is nothing to report. Re-run once everything can be checked."
         )
 
-    reason = narrative.skip_reason if narrative is not None else "No narrative was produced."
-    return "no_action", reason
+    if bundle.not_found:
+        return "not_found", (
+            "No records for this account were found in any system, and every search completed. "
+            "Check the account number: nothing was assessed."
+        )
+    return "no_action", narrative.skip_reason
 
 
 def collect_warnings(state: RunState) -> list[str]:
@@ -175,15 +206,34 @@ def _faithfulness_node(faithfulness_fn: FaithfulnessFn):
     return node
 
 
+def _not_an_all_clear(state: RunState, status: RunStatus, detail: str) -> dict:
+    """When something was not assessed, no part of the result may read as clear: a "low" tier becomes "unknown", and
+    the narrative says why instead of "nothing to report"."""
+    update: dict = {}
+    risk, narrative = state.get("risk_score"), state.get("narrative")
+    if risk is not None and risk.tier == "low":
+        update["risk_score"] = replace(risk, tier=UNKNOWN_TIER)
+    if narrative is not None and narrative.status == "draft_for_human_review":
+        update["narrative"] = narrative.model_copy(update={
+            "incomplete_notice": f"INCOMPLETE EVIDENCE: {_gap_sentence(state, evidence_gaps(state))}. "
+            "This draft cannot be approved."})
+    elif narrative is not None and status in ("incomplete", "not_found"):
+        update["narrative"] = narrative.model_copy(update={"skip_reason": detail})
+    return update
+
+
 def _conclude_node():
     def node(state: RunState) -> dict:
         status, detail = decide_outcome(state)
-        bundle = state.get("bundle")
+        gaps = evidence_gaps(state)
+        warnings = collect_warnings(state)
+        update = _not_an_all_clear(state, status, detail) if gaps or status in ("not_found", "failed") else {}
         return {
+            **update,
             "status": status,
             "status_detail": detail,
-            "missing_sources": list(bundle.missing_sources) if bundle else [],
-            "warnings": collect_warnings(state),
+            "missing_sources": gaps,
+            "warnings": warnings,
         }
 
     return node
@@ -266,6 +316,7 @@ def run_investigation(
 _HEADLINES = {
     "draft_ready": "DRAFT READY FOR HUMAN REVIEW",
     "no_action": "NO ACTION NEEDED",
+    "not_found": "ACCOUNT NOT FOUND - NOTHING WAS ASSESSED",
     "incomplete": "INCOMPLETE - EVIDENCE MISSING",
     "failed": "FAILED",
 }
@@ -295,15 +346,21 @@ def render_run(state: RunState) -> str:
     lines.append("Steps completed: " + (" -> ".join(state.get("steps_completed", [])) or "none"))
     if risk := state.get("risk_score"):
         lines.append(f"Risk score: {risk.score}/100 ({risk.tier})")
+    bundle = state.get("bundle")
+    unqueried = [g for g in state["missing_sources"] if bundle is None or g in bundle.missing_sources]
+    unfinished = [g for g in state["missing_sources"] if g not in unqueried]
     if assessment := state.get("assessment"):
         if assessment.matches:
             lines.extend(
-                f"Typology match: {m.typology} - {m.confidence} confidence ({_AGREEMENT[m.detector_corroborated]})"
+                f"Typology match: {m.typology} - {m.confidence} confidence "
+                f"({'the rule engine could not assess it' if m.detector_unassessed else _AGREEMENT[m.detector_corroborated]})"
                 for m in assessment.matches
             )
         else:
-            lines.append("Typology match: none")
-    lines.append("Sources unavailable: " + (", ".join(state["missing_sources"]) or "none"))
+            lines.append("Typology match: " + ("unknown" if state["missing_sources"] else "none"))
+    lines.append("Sources unavailable: " + (", ".join(unqueried) or "none"))
+    if unfinished:
+        lines.append("Not completed: " + ", ".join(unfinished))
     lines.append(_faithfulness_line(state))
 
     narrative = state.get("narrative")

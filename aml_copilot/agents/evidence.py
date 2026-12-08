@@ -26,6 +26,7 @@ from aml_copilot.agents.state import InvestigationState
 from aml_copilot.config import Settings
 from aml_copilot.detection import RiskScore, run_detection
 from aml_copilot.errors import AMLCopilotError
+from aml_copilot.gaps import FULL_HISTORY, LINKED_SEARCH, UNKNOWN_TIER
 from aml_copilot.ingestion import EvidenceBundle
 from aml_copilot.ingestion.pipeline import DEFAULT_EXPANSION, ExpansionConfig, ingest
 
@@ -118,13 +119,41 @@ def _render_risk_score(risk: RiskScore) -> str:
     return "\n".join(lines)
 
 
+def _unknown_sections(bundle: EvidenceBundle) -> dict[str, str]:
+    """Summary field -> the sentence code writes for it when that part of the evidence was not checked (D-038).
+
+    Used both to tell the model and to replace whatever it writes, so a gap can never read as "none found".
+    """
+    out: dict[str, str] = {}
+    if "salesforce" in bundle.missing_sources:
+        out["profile_summary"] = "UNKNOWN: Salesforce could not be queried, so the KYC profile is not known."
+    if "supabase" in bundle.missing_sources:
+        out["case_history_summary"] = "UNKNOWN: the case system could not be queried, so prior cases are not known."
+    if "databricks" in bundle.missing_sources:
+        out["transaction_summary"] = "UNKNOWN: the account's transactions could not be queried."
+    elif FULL_HISTORY in bundle.unfinished:
+        out["transaction_summary"] = (
+            f"PARTIAL: only {len(bundle.transactions)} of the account's transactions were read; the rest are unknown."
+        )
+    if LINKED_SEARCH in bundle.unfinished:
+        found = ", ".join(a.account_id for a in bundle.related_accounts)
+        out["network_summary"] = (
+            "UNKNOWN: the search for linked accounts did not complete, so it is not known which accounts are linked."
+            + (f" Found before it stopped: {found}." if found else "")
+        )
+    return out
+
+
 def build_evidence_prompt(bundle: EvidenceBundle, risk_score: RiskScore) -> str:
     """Render an EvidenceBundle and its risk score into the prompt the summarizer sees.
     No hidden fields: everything the model is told is in this string, so a test can
     assert against it."""
     parts = [SYSTEM_PROMPT, "", f"Account: {bundle.account_id}", ""]
+    unknown = _unknown_sections(bundle)
 
-    if bundle.profile:
+    if "profile_summary" in unknown:
+        parts.append(f"KYC profile: {unknown['profile_summary']}")
+    elif bundle.profile:
         p = bundle.profile
         parts.append(
             f"KYC profile: name={p.name!r}, occupation={p.occupation!r}, "
@@ -134,20 +163,30 @@ def build_evidence_prompt(bundle: EvidenceBundle, risk_score: RiskScore) -> str:
         parts.append("KYC profile: none found in Salesforce")
     parts.append("")
 
-    parts.append(_render_transactions(bundle.transactions, "Account's own transactions"))
+    if "transaction_summary" in unknown:
+        parts.append(f"Account's own transactions: {unknown['transaction_summary']}")
+    if bundle.transactions or "transaction_summary" not in unknown:
+        parts.append(_render_transactions(bundle.transactions, "Account's own transactions"))
     parts.append("")
 
-    if bundle.related_accounts:
+    if "network_summary" in unknown:
+        parts.append(f"Related accounts found by network expansion: {unknown['network_summary']}")
+    elif bundle.related_accounts:
         chain = ", ".join(
             f"{a.account_id} (hop {a.hop})" for a in sorted(bundle.related_accounts, key=lambda a: a.hop)
         )
         parts.append(f"Related accounts found by network expansion: {chain}")
     else:
         parts.append("Related accounts found by network expansion: none")
-    parts.append(_render_transactions(bundle.related_transactions, "Related-account transactions"))
+    if bundle.related_transactions or "network_summary" not in unknown:
+        parts.append(_render_transactions(bundle.related_transactions, "Related-account transactions"))
+    else:
+        parts.append("Related-account transactions: UNKNOWN")
     parts.append("")
 
-    if bundle.case_history:
+    if "case_history_summary" in unknown:
+        parts.append(f"Case history: {unknown['case_history_summary']}")
+    elif bundle.case_history:
         lines = [f"Case history: {len(bundle.case_history)} prior case(s)"]
         for c in bundle.case_history[:10]:
             lines.append(
@@ -164,7 +203,7 @@ def build_evidence_prompt(bundle: EvidenceBundle, risk_score: RiskScore) -> str:
     parts.append(_render_risk_score(risk_score))
     parts.append("")
 
-    gaps = [*bundle.missing_sources, *bundle.warnings]
+    gaps = [*bundle.missing_sources, *bundle.unfinished, *bundle.warnings]
     parts.append("Data completeness notes: " + ("; ".join(gaps) if gaps else "none"))
     return "\n".join(parts)
 
@@ -173,16 +212,39 @@ def _is_empty(bundle: EvidenceBundle) -> bool:
     return not (bundle.transactions or bundle.related_transactions or bundle.profile or bundle.case_history)
 
 
+def _detection_line(risk_score: RiskScore) -> str:
+    """The rule engine's result in one sentence, never shown as clear when it could not assess."""
+    line = f"Automated detection score: {risk_score.score}/100 ({risk_score.tier})."
+    if risk_score.tier == UNKNOWN_TIER:
+        line += " This is not a low score: " + " ".join(f"{reason}." for reason in risk_score.reasons)
+    return line
+
+
 def _empty_summary(bundle: EvidenceBundle, risk_score: RiskScore) -> EvidenceSummary:
+    fields = {
+        "profile_summary": "No KYC profile found.",
+        "transaction_summary": "No transactions found for this account.",
+        "network_summary": "No related accounts found by network expansion.",
+        "case_history_summary": "No case history found.",
+        **_unknown_sections(bundle),
+    }
     return EvidenceSummary(
         account_id=bundle.account_id,
-        profile_summary="No KYC profile found.",
-        transaction_summary="No transactions found for this account.",
-        network_summary="No related accounts found by network expansion.",
-        case_history_summary="No case history found.",
-        detection_summary=f"Automated detection score: {risk_score.score}/100 ({risk_score.tier}).",
-        data_completeness=[*bundle.missing_sources, *bundle.warnings],
+        detection_summary=_detection_line(risk_score),
+        data_completeness=[*bundle.missing_sources, *bundle.unfinished, *bundle.warnings],
+        **fields,
     )
+
+
+def _with_gaps(summary: EvidenceSummary, bundle: EvidenceBundle, risk_score: RiskScore) -> EvidenceSummary:
+    """Code, not the model, states what was not checked: it replaces those sections and adds the gaps to the notes."""
+    update: dict = dict(_unknown_sections(bundle))
+    if risk_score.tier == UNKNOWN_TIER:
+        update["detection_summary"] = _detection_line(risk_score)
+    gaps = [*bundle.missing_sources, *bundle.unfinished]
+    if gaps:
+        update["data_completeness"] = list(dict.fromkeys([*gaps, *bundle.warnings, *summary.data_completeness]))
+    return summary.model_copy(update=update) if update else summary
 
 
 def _ingest_node(ingest_fn: IngestFn):
@@ -214,7 +276,7 @@ def _summarize_node(summarize_fn: SummarizeFn):
             return {"error": str(exc)}
         if summary.account_id != bundle.account_id:
             summary = summary.model_copy(update={"account_id": bundle.account_id})
-        return {"summary": summary}
+        return {"summary": _with_gaps(summary, bundle, risk_score)}
 
     return node
 

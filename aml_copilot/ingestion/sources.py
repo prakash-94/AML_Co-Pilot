@@ -53,6 +53,7 @@ def _scrub(detail: str) -> str:
 class FetchResult:
     rows: list[dict[str, Any]]
     warnings: list[str] = field(default_factory=list)
+    complete: bool = True  # False when the source holds more rows than were read
 
 
 class Source(Protocol):
@@ -155,7 +156,7 @@ class DatabricksSource:
         if len(rows) > limit:
             rows = rows[:limit]
             warnings.append(f"Transactions truncated to {limit} rows")
-        return FetchResult(rows, warnings)
+        return FetchResult(rows, warnings, complete=not warnings)
 
     def _load_columns(self, cur: Any, table: str) -> list[str]:
         """Safe column list, probed once: a zero-row query reads the schema, never any data."""

@@ -28,6 +28,7 @@ class CaseResult:
     error: str = ""
     seconds: float = 0.0
     cost: float = 0.0
+    incomplete: bool = False  # something was not searched or assessed, whatever the status says
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -58,8 +59,10 @@ def regressions(results: list["CaseResult"]) -> list[str]:
         if r.status == "failed":
             problems.append(f"{who}: the run failed ({r.error or 'no detail'})")
             continue
-        if r.status == "incomplete":
-            problems.append(f"{who}: evidence was incomplete (a data source was unavailable)")
+        if r.status == "incomplete" or r.incomplete:
+            problems.append(f"{who}: evidence was incomplete (a source, search or assessment did not complete)")
+        if r.status == "not_found":
+            problems.append(f"{who}: no records were found for this account")
         if not r.tier_ok:
             problems.append(f"{who}: risk tier was {r.tier}, expected {r.case.expected_tier}")
         if not r.typology_ok:
@@ -91,6 +94,7 @@ def score_case(case: EvalCase, state: dict, seconds: float = 0.0, cost: float = 
         matched_sources=frozenset(m.source_document for m in assessment.matches) if assessment else frozenset(),
         drafted=drafted,
         error=state.get("error", ""),
+        incomplete=bool(state.get("missing_sources")),
         seconds=seconds,
         cost=cost,
     )
@@ -136,7 +140,7 @@ def summarize(results: list[CaseResult]) -> dict:
     return {
         "cases": len(results),
         "failed": len(results) - len(ok),
-        "incomplete": sum(1 for r in results if r.status == "incomplete"),
+        "incomplete": sum(1 for r in results if r.status == "incomplete" or r.incomplete),
         "tier_accuracy": _rate(sum(r.tier_ok for r in ok), len(ok)),
         "by_family": by_family,
         "typology_precision": _rate(true_pos, true_pos + false_pos),
@@ -202,7 +206,9 @@ def render_markdown(results: list[CaseResult], summary: dict, title: str) -> str
     for r in results:
         faithful = "-" if r.faithfulness_passed is None else ("pass" if r.faithfulness_passed else f"{r.sentences - r.supported}/{r.sentences} flagged")
         got = r.tier or ("ERROR" if r.error else "-")
-        matched = ", ".join(sorted(s.removesuffix('.md') for s in r.matched_sources)) or "none"
+        unassessed = r.incomplete or r.status in ("incomplete", "not_found", "failed")
+        matched = ", ".join(sorted(s.removesuffix('.md') for s in r.matched_sources)) or ("unknown" if unassessed else "none")
+        got = f"{got}, incomplete" if r.incomplete else got  # see D-038
         lines.append(
             f"| {r.case.account_id} | {r.case.expected_tier} | {got}{'' if r.tier_ok else ' (!)'} | {matched}"
             f"{'' if r.typology_ok else ' (!)'} | {'yes' if r.drafted else 'no'}{'' if r.draft_ok else ' (!)'} | {faithful} | ${r.cost:.3f} |"

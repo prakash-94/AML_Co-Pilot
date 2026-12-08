@@ -151,6 +151,8 @@ class RankedTypologyMatch(TypologyMatch):
     # True/False when a rule-based detector exists for this typology and did/did not flag it;
     # None when no detector exists for it (most typologies - see typology_docs/README.md).
     detector_corroborated: bool | None = None
+    # True when a detector exists but could not assess the account because evidence was incomplete.
+    detector_unassessed: bool = False
 
 
 class PassageRef(BaseModel):
@@ -169,6 +171,8 @@ class TypologyAssessment(BaseModel):
     no_match_reason: str = ""
     passages: list[PassageRef] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    # True when the model proposed matches and none could be verified: "no match" is then not established (D-038).
+    unverified: bool = False
 
 
 # ----------------------------------------------------------------------------------------
@@ -230,6 +234,7 @@ class SarNarrative(BaseModel):
         default_factory=list, description="Questions for the investigator, from the typology documents"
     )
     warnings: list[str] = Field(default_factory=list)
+    incomplete_notice: str = ""  # set by code when the evidence is incomplete; shown above the draft
 
     def render(self) -> str:
         """Plain-text version for a person to read; every sentence is followed by its ids."""
@@ -246,6 +251,8 @@ class SarNarrative(BaseModel):
             return [*lines, ""]
 
         out = [f"SAR NARRATIVE DRAFT - {self.account_id} (pending human review)", ""]
+        if self.incomplete_notice:
+            out += [self.incomplete_notice, ""]
         out += section("Introduction", self.introduction)
         out += section("Body", self.facts)
         out += section("Conclusion", self.conclusion)

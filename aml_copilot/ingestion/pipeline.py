@@ -8,6 +8,7 @@ import structlog
 
 from aml_copilot.config import Settings
 from aml_copilot.errors import SourceUnavailableError
+from aml_copilot.gaps import FULL_HISTORY, LINKED_SEARCH
 from aml_copilot.ids import validate_account_id
 from aml_copilot.ingestion.expansion import ExpansionConfig, expand_network
 from aml_copilot.ingestion.models import EvidenceBundle
@@ -106,14 +107,21 @@ def run_ingestion(
 
     # 5. Network expansion - linked accounts stay separate from the account's own rows, so the
     #    entity check above (every primary row belongs to this account) is unaffected.
+    #    Anything that leaves the search unfinished is recorded as such, never as "no linked accounts" (D-038).
+    unfinished = [FULL_HISTORY] if tx is not None and not tx.complete else []
     net = None
     if expansion is not None and "databricks" not in missing:
         fetch_around = getattr(transactions_source, "fetch_around", None)
         if fetch_around is not None:
             net = expand_network(account_id, fetch_around, expansion)
             warnings.extend(net.warnings)
+        else:
+            warnings.append("Network expansion skipped: this source cannot search linked accounts")
     elif expansion is not None:
         warnings.append("Network expansion skipped: databricks unavailable")
+    if net is None or not net.complete:
+        unfinished.append(LINKED_SEARCH)
+    found_nothing = not (transactions or profile or case_history or (net and net.related_transactions))
 
     log.info(
         "ingestion_complete",
@@ -124,6 +132,7 @@ def run_ingestion(
         cases=len(case_history),
         has_profile=profile is not None,
         missing_sources=missing,
+        unfinished=unfinished,
     )
     return EvidenceBundle(
         account_id=account_id,
@@ -134,6 +143,8 @@ def run_ingestion(
         profile=profile,
         case_history=case_history,
         missing_sources=missing,
+        unfinished=unfinished,
+        not_found=found_nothing and not missing and not unfinished,
         warnings=warnings,
     )
 

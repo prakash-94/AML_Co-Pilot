@@ -201,8 +201,8 @@ The application is not affected by paging: it asks for one account at a time. Th
 
 Effects: no quality check results since 10-12; the investigate job failed on its last two attempts, so the web page could not be expected to produce new drafts. Whether the daily "success" of the report refresh hid this is a monitoring gap: no job alerts are configured.
 
-### 7.3 Safety: a failed linked-account search can look "all clear" (reproduced, not fixed)
-With fake sources, a search failure after the first query gave `missing_sources` empty, risk 0 and final status `no_action`. `expand_network` sets `complete = False`, which nothing reads. A search stopped by a size limit takes the same path (code reading). Breaks D-006. D-038 is open.
+### 7.3 Safety: a failed linked-account search can look "all clear" (fixed in code on 2026-12-08, not deployed)
+Found on 2026-11-26: with fake sources, a search failure after the first query gave `missing_sources` empty, risk 0 and final status `no_action`. Fixed on `production-hardening` (D-038): anything not searched or assessed now gives `incomplete` or an unapprovable draft, never a "low" tier. **The deployed app and `main` still have the fault.** The report views were checked in local Spark only, not in Databricks.
 
 ### 7.4 The synthetic data gives away the answers (verified today)
 **A. The transactions themselves.** Measured on the safe view (no answer column):

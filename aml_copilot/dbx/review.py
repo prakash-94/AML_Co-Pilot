@@ -10,6 +10,7 @@ from datetime import datetime
 from aml_copilot.errors import AMLCopilotError
 from aml_copilot.service.audit import AuditLog
 from aml_copilot.service.auth import ForbiddenError
+from aml_copilot.service.completeness import approval_refusal, as_shown, not_checked
 from aml_copilot.service.jobs import DecisionRecord, JobNotFoundError, JobRecord, JobStore
 from aml_copilot.service.models import DecisionRequest
 
@@ -22,9 +23,13 @@ class ReviewError(AMLCopilotError):
 
 
 def list_recent(store: JobStore, limit: int = 15) -> str:
-    lines = [f"{'job id':34} {'account':12} {'status':10} {'review':15} created"]
+    lines = [f"{'job id':34} {'account':12} {'status':10} {'result':12} {'review':15} created"]
     for job in store.list_recent(limit):
-        lines.append(f"{job.job_id:34} {job.account_id:12} {job.status:10} {job.review_status:15} {job.created_at[:19]}")
+        result = as_shown(job.result) if job.result else None
+        outcome = result.status if result else "-"
+        note = "  NOT FULLY CHECKED" if job.result and not_checked(job.result) else ""
+        lines.append(f"{job.job_id:34} {job.account_id:12} {job.status:10} {outcome:12} {job.review_status:15} "
+                     f"{job.created_at[:19]}{note}")
     return "\n".join(lines)
 
 
@@ -38,7 +43,11 @@ def _find(store: JobStore, job_id: str) -> JobRecord:
 def show(store: JobStore, audit: AuditLog, job_id: str) -> str:
     job = _find(store, job_id)
     out = [f"Investigation {job.job_id}  account {job.account_id}  status {job.status}  review {job.review_status}"]
-    result = job.result
+    result = as_shown(job.result) if job.result else None
+    if job.result and (gaps := not_checked(job.result)):
+        out.append(f"NOT FULLY CHECKED: {', '.join(gaps)}. This is not an all-clear.")
+        if job.review_status == "PENDING_REVIEW":
+            out.append(approval_refusal(job.result) or "")
     if result is None:
         out.append(job.error or "No result yet.")
     else:

@@ -2078,6 +2078,22 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner (the contents); Claude (the sorting, the intervals, the recommended order).
 - Who decided: the owner (the step and its limits); Claude (the method).
 
+## D-038 - A search or assessment that did not finish is never shown as clear (older application)
+- Date: 2026-12-08 (number reserved on 2026-11-26)
+- Status: Approved by the owner; written and tested on this computer on `production-hardening`. **Not deployed**: `main` and the app deployed in Databricks still have the fault (C-021), so that app should stay out of use.
+- Problem: a failed or cut-off linked-account search was recorded only as a warning, so the run could end as `no_action` with a "low" risk tier.
+- Decision, in five parts:
+  1. Everything not searched or assessed is listed in `missing_sources`, the field the status rules obey: a source down, a linked-account search that failed or hit a limit, the account's own history cut off, a typology assessment that could not be checked.
+  2. The model is told "UNKNOWN", never "none", and code writes those summary sections over whatever the model says. A rule that could not see everything is "not assessed", never "did not flag".
+  3. Where something is missing, the tier is "unknown" instead of "low", and the outcome is `incomplete` instead of `no_action`, on every screen, tool and report.
+  4. Results saved before this are recognised from their warning texts when shown (`service/completeness.py`). No saved record is edited.
+  5. If no outcome can be determined, the run is `failed`.
+- Owner's rules: a draft resting on unfinished evidence **cannot be approved**, only rejected or escalated (enforced in `JobStore.decide`, so the page, notebook and terminal tool all obey it). A search that completed and found no record at all is a new outcome, `not_found`, kept apart from a failed search.
+- Options considered: a warning banner only (rejected: the outcome, tier and reports would still read as clear); treating every rejected AI match as incomplete (rejected: a match the model could not support with red flags is a finished judgement; only one citing a document or record that was never shown is "unverified"); editing old records (rejected: saved records are evidence); adding a column to the health-check table (rejected: it would change a cloud table; a draft on unfinished evidence is stored there with status `draft_incomplete`).
+- Trade-offs: busy accounts that hit a search limit now come out `incomplete` and their drafts cannot be approved; how often is not measured. An `incomplete` result without a draft is "no review needed", so it cannot be marked escalated in the app. A profile or case system outage now also blocks approval.
+- Not included (owner's limit): query time limits, alerts, the failing jobs (C-024, C-025), any deployment.
+- Who decided: the owner (the three rules above and the limits); Claude (the method).
+
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
 - Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
@@ -2211,6 +2227,14 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: the proof picks the second month end without asking whether anything was recorded that day. 31 May 2026 is a Sunday with no record, so the rebuild stops on 29 May and the stored rows of the 31st look missing. With DM1 data every day has records, so it never showed.
 - Fix: NOT FIXED (step 9 changes no Gold code). The same proof passes on month ends with payments; the practice run reports both.
 - Lesson: a proof that chooses its own sample must choose one that can be proved.
+
+### C-089 - The first version of the D-038 fix still had places that read as clear
+- Date: 2026-12-08
+- Symptom: after the main fix and its tests passed, three places still looked settled: the side-by-side view on the page said "Typologies matched: none" for an account nothing was assessed on; the web list and report views labelled a failed or unfinished job as evidence-complete; the weekly check stored a draft built on unfinished evidence as a plain `draft_ready`.
+- Cause: each is a second place that works out the same answer its own way; the tests covered the main path.
+- Fix: all three fixed, with tests. Found by looking at the real page in a browser with made-up records, and by comparing the report SQL (run in local Spark) record by record with the web list.
+- Lesson: "never shown as clear" is a claim about every screen and report; open each one.
+- Related: D-038, C-021
 
 ## Challenge log
 
@@ -2754,7 +2778,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Date: 2026-11-26 (found in code review, then reproduced with fake sources in Phase 0)
 - Symptom: Databricks failing during the linked-account search gave `missing_sources` empty and final status `no_action`; only a warning showed the failure.
 - Cause: `expand_network` records a warning and `complete = False`, which nothing reads; `decide_outcome` looks only at `missing_sources`.
-- Fix: NOT FIXED (Phase 0 changes no application code). Decision D-038 is open.
+- Fix: fixed in the code on 2026-12-08 (D-038), on `production-hardening` only. **Not deployed**, and `main` still has the fault.
 - Lesson: Test an outage at every query, not only the first one.
 - Related: D-004, D-006
 

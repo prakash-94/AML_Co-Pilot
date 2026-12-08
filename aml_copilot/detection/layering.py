@@ -31,6 +31,7 @@ class LayeringSignal:
     crosses_border: bool = False
     shrinking_amounts: bool = False
     reason: str = ""
+    assessed: bool = True  # False: the evidence was incomplete, so "not flagged" says nothing
 
 
 def detect_layering(bundle: EvidenceBundle, config: LayeringConfig | None = None) -> LayeringSignal:

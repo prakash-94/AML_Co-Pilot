@@ -27,6 +27,7 @@ from aml_copilot.dbx.runtime import RoleLookup
 from aml_copilot.errors import AMLCopilotError
 from aml_copilot.service.audit import AuditLog
 from aml_copilot.service.auth import ForbiddenError
+from aml_copilot.service.completeness import approval_refusal, as_shown, not_checked
 from aml_copilot.service.jobs import (
     DecisionConflictError,
     JobNotFoundError,
@@ -128,19 +129,31 @@ def create_app(
     def me(person: Me) -> dict[str, str]:
         return {"email": person.email, "role": person.role}
 
+    def summary_of(job) -> dict[str, Any]:
+        """One line of the list. A result is always read through `as_shown`, so nothing unchecked looks clear (D-038)."""
+        result = as_shown(job.result) if job.result else None
+        gaps = not_checked(job.result) if job.result else []
+        # blank, never "complete", while nothing has been concluded
+        complete = False if gaps else (True if result and result.status != "failed" else None)
+        return {"job_id": job.job_id, "account_id": job.account_id, "status": job.status,
+                "review_status": job.review_status, "created_at": job.created_at, "created_by": job.created_by,
+                "provider": job.provider, "outcome": result.status if result else None,
+                "tier": (result.risk_score or {}).get("tier") if result else None,
+                "evidence_complete": complete, "not_checked": gaps}
+
     @app.get("/api/investigations")
     def recent(person: Me, limit: int = 25) -> list[dict[str, Any]]:
-        return [
-            {"job_id": j.job_id, "account_id": j.account_id, "status": j.status, "review_status": j.review_status,
-             "created_at": j.created_at, "created_by": j.created_by, "provider": j.provider,
-             "outcome": j.result.status if j.result else None,
-             "tier": (j.result.risk_score or {}).get("tier") if j.result else None}
-            for j in store.list_recent(max(1, min(limit, 100)))
-        ]
+        return [summary_of(j) for j in store.list_recent(max(1, min(limit, 100)))]
 
     @app.get("/api/investigations/{job_id}")
     def one(job_id: str, person: Me) -> dict[str, Any]:
-        return load(job_id).model_dump(mode="json")
+        job = load(job_id)
+        body = job.model_dump(mode="json")
+        if job.result:
+            body["result"] = as_shown(job.result).model_dump(mode="json")  # keeps the saved record's hash
+        body["not_checked"] = not_checked(job.result) if job.result else []
+        body["approval_blocked"] = approval_refusal(job.result) if job.result else None
+        return body
 
     @app.get("/api/investigations/{job_id}/audit")
     def trail(job_id: str, person: Me) -> dict[str, Any]:

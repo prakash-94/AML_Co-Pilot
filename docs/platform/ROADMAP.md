@@ -13,7 +13,7 @@ Take **three typologies first (structuring, layering, money mules)** and **small
 | Check the Free Edition quota shared with the other projects in the workspace (P-13) | Before Phase 2 generates data in Databricks |
 | Decide D-037 (keep the new version apart from the live one) and give the new platform its own schemas | Before anything is written online (Phase 2 or 3) |
 | Pin library versions for any new job, after the version clash that broke the canary | Phase 3 |
-| Fix "failed search looks all clear" (D-038) | Before any new monitoring uses that logic (Phase 6 at the latest) |
+| Fix "failed search looks all clear" (D-038) | Done in code on 2026-12-08; not deployed |
 | Remove the answer clues | Designed in Phase 1, built in Phase 2 |
 
 ## Phases
@@ -39,7 +39,7 @@ Section 14 of the master prompt (professional practice) is not left to the end: 
 ## How the earlier approved plan fits (if the owner agrees)
 | Earlier item | Where it would go |
 |---|---|
-| Step 1 cut-off money trail (D-038) | Before or in Phase 6 |
+| Step 1 cut-off money trail (D-038) | Done in code on 2026-12-08; not deployed |
 | Steps 2-4: Claude timeout, approval hash, version and cost records | Phases 9, 11 and 13 |
 | Steps 5-8: case PDF, summary PDF, timed trial (D-031, D-033, D-034) | **Not in the new prompt. The owner must say whether to keep them** (natural home: Phase 12) |
 | Steps 9-12: quality gate, privacy, operations, scale | Phases 6, 4 and 14, 13, 7 and 14 |

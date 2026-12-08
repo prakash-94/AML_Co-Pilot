@@ -24,6 +24,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel
 
 from aml_copilot.errors import AMLCopilotError
+from aml_copilot.service.completeness import approval_refusal
 from aml_copilot.service.models import Decision, InvestigationResult
 
 JobStatus = Literal["QUEUED", "RUNNING", "COMPLETED", "FAILED", "FAILED_TO_START"]
@@ -40,6 +41,10 @@ class JobNotFoundError(AMLCopilotError):
 
 class DecisionConflictError(AMLCopilotError):
     """The job cannot be decided now: it is not finished, needs no review, or was already decided."""
+
+
+class IncompleteEvidenceError(DecisionConflictError):
+    """The draft rests on evidence that is not complete, so it may be rejected or escalated but never approved."""
 
 
 class StaleDraftError(AMLCopilotError):
@@ -214,6 +219,10 @@ class JobStore:
                 )
             if doc["result"]["result_hash"] != record.result_hash:
                 raise StaleDraftError("The decision refers to a different draft than the one stored")
+            if record.decision == "approve":  # judged on the saved draft, whenever it was made (D-038)
+                refusal = approval_refusal(InvestigationResult.model_validate(doc["result"]))
+                if refusal:
+                    raise IncompleteEvidenceError(refusal)
             doc = {**doc, "review_status": _DECISION_TO_REVIEW[record.decision], "decision": record.model_dump(mode="json")}
             saved.append(JobRecord.model_validate(doc))
             return {(JOBS, job_id): doc}
@@ -230,6 +239,7 @@ def new_job(job_id: str, account_id: str, *, created_by: str, created_by_email: 
 
 
 __all__ = [
-    "DecisionConflictError", "DecisionRecord", "DocumentBackend", "InMemoryBackend", "JobNotFoundError",
+    "DecisionConflictError", "DecisionRecord", "DocumentBackend", "InMemoryBackend", "IncompleteEvidenceError",
+    "JobNotFoundError",
     "JobRecord", "JobStore", "StaleDraftError", "SubmitOutcome", "new_job",
 ]

@@ -21,7 +21,7 @@ project, not a compliance product.
 
 * **Evidence**: bounded queries (never `SELECT *`; the ground-truth label column is never read), network
   expansion across counterparty accounts, and two rule-based detectors (structuring, layering) that produce a
-  0–100 risk score. A source outage is reported as *incomplete*, never as "all clear".
+  0–100 risk score. A source outage, or a search that fails or is cut off, is reported as *incomplete*, never as "all clear", and a draft built on it cannot be approved.
 * **Typology (RAG)**: retrieves red flags from the typology documents; code (not the model) drops any match
   that cites evidence the system never retrieved.
 * **Narrative**: follows FinCEN's narrative guidance; code drops any sentence containing an amount, date or id
@@ -81,13 +81,14 @@ Databricks App that serves the page and starts the job; it never runs an investi
   by side to compare them. Buttons that change data also require a same-origin header (cross-site forgery guard).
 * **Human decision.** The reviewer's identity is their real Databricks login, not a typed name (page, notebook or
   terminal). Roles come from the `reviewers` table; only a supervisor can approve. A decision
-  is final and is tied to the exact draft by its SHA-256, so approving a draft that changed is refused.
+  is final and is tied to the exact draft by its SHA-256, so approving a draft that changed is refused. A draft that
+  rests on an unfinished search or assessment cannot be approved, only rejected or escalated.
 * **Data governance.** Jobs read transactions as a service principal that can `SELECT` only the `transactions_safe`
   view. The ground-truth label and the base table are refused (tested live).
 * **Reporting pipeline.** A Lakeflow declarative pipeline builds `investigations_flat`, `investigations_daily`,
   `canary_trend` and `audit_chain_links` (a SQL check that every audit event points at the previous one).
-* **Quality gate.** The weekly canary fails the job if a tier or typology is wrong or fewer than 90% of draft
-  sentences are supported.
+* **Quality gate.** The weekly canary fails the job if a tier or typology is wrong, any evidence was incomplete or an
+  account was not found, or fewer than 90% of draft sentences are supported.
 
 Deploy and operate: [`docs/databricks.md`](docs/databricks.md).
 

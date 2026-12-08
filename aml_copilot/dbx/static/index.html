@@ -56,6 +56,8 @@
   .id { font-family: var(--mono); }
   .tier { font-weight: 700; text-transform: uppercase; font-size: 11.5px; letter-spacing: .04em; }
   .tier.high { color: var(--high); } .tier.medium { color: var(--medium); } .tier.low { color: var(--low); }
+  .tier.unknown { color: var(--medium); }
+  .banner { border: 1px solid var(--high); color: var(--high); border-radius: 4px; padding: 8px 10px; font-weight: 600; }
   .pill { display: inline-block; border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; font-size: 12px; margin-right: 6px; }
   h2 { font-size: 15px; margin: 0 0 8px; }
   h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
@@ -120,6 +122,7 @@
       <div id="detail" class="hidden">
         <h2 id="d-title"></h2>
         <div id="d-pills"></div>
+        <p id="d-incomplete" class="banner hidden" role="alert"></p>
         <p id="d-detail" class="small"></p>
         <h3>Draft narrative</h3>
         <pre id="d-narrative"></pre>

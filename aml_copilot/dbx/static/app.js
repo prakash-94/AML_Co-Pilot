@@ -35,7 +35,8 @@
   // ----------------------------------------------------------------------------------------- the list
   const REVIEW = { PENDING_REVIEW: "awaiting review", APPROVED: "approved", REJECTED: "rejected", ESCALATED: "escalated", NOT_REQUIRED: "" };
   const statusText = (item) => item.status !== "COMPLETED" ? item.status.toLowerCase().replace("_", " ")
-    : [(item.outcome || "").replace("_", " "), REVIEW[item.review_status]].filter(Boolean).join(" · ");
+    : [(item.outcome || "").replace("_", " "), item.evidence_complete === false && item.outcome !== "incomplete" ? "not fully checked" : "",
+       REVIEW[item.review_status]].filter(Boolean).join(" · ");
 
   async function loadList() {
     const items = await api("/api/investigations");
@@ -97,6 +98,9 @@
     pill(job.status.toLowerCase());
     if (result) { pill(result.status.replace("_", " ")); const tier = (result.risk_score || {}).tier; if (tier) pill(`risk ${tier}`, `tier ${tier}`); }
     pill(`review: ${job.review_status.toLowerCase().replace("_", " ")}`);
+    const gaps = job.not_checked || [];
+    $("d-incomplete").classList.toggle("hidden", !gaps.length);
+    $("d-incomplete").textContent = gaps.length ? `NOT FULLY CHECKED: ${gaps.join(", ")}. This is not an all-clear.` : "";
     $("d-detail").textContent = result ? result.status_detail : (job.error || "Working...");
     $("d-narrative").textContent = result && result.narrative_text ? result.narrative_text : "(no draft)";
     $("d-fact").replaceChildren(factBlock(result));
@@ -105,8 +109,9 @@
 
     const pending = job.review_status === "PENDING_REVIEW";
     $("review").classList.toggle("hidden", !pending);
-    $("approve-btn").disabled = me.role !== "supervisor";
-    $("role-hint").textContent = me.role === "supervisor" ? "" : "Only a supervisor can approve. You can reject or escalate.";
+    $("approve-btn").disabled = me.role !== "supervisor" || Boolean(job.approval_blocked);
+    $("role-hint").textContent = job.approval_blocked
+      || (me.role === "supervisor" ? "" : "Only a supervisor can approve. You can reject or escalate.");
     if (job.decision) say("decision-msg", `Decision: ${job.decision.decision} by ${job.decision.decided_by} (${job.decision.role}) - ${job.decision.comment}`);
     window.currentHash = result ? result.result_hash : "";
     loadAudit(id);
@@ -162,7 +167,9 @@
   }
 
   // ------------------------------------------------------------------------------- side by side
-  const typologies = (r) => r && r.assessment ? r.assessment.matches.map((m) => m.source_document.replace(".md", "").replace(/_/g, " ")).sort().join(", ") || "none" : "-";
+  // "none" is said only after a finished assessment; otherwise the answer is not known (D-038)
+  const unassessed = (r) => ["incomplete", "not_found", "failed"].includes(r.status) || (r.missing_sources || []).length > 0;
+  const typologies = (r) => r && r.assessment ? r.assessment.matches.map((m) => m.source_document.replace(".md", "").replace(/_/g, " ")).sort().join(", ") || (unassessed(r) ? "unknown" : "none") : "-";
   const supported = (r) => r && r.faithfulness ? `${r.faithfulness.supported} of ${r.faithfulness.checks.length}` : "-";
   const total = (r) => r && r.provenance && r.provenance.step_seconds ? `${r.provenance.step_seconds.total ?? "-"} s` : "-";
   const models = (r) => r ? Object.entries(r.provenance.models).map(([k, v]) => `${k}: ${v}`).join("; ") : "-";
@@ -179,6 +186,7 @@
       ["Typologies matched", typologies(a.result), typologies(b.result)],
       ["Sentences supported", supported(a.result), supported(b.result)],
       ["Fact check", a.result && a.result.faithfulness ? (a.result.faithfulness.passed ? "passed" : "needs attention") : "-", b.result && b.result.faithfulness ? (b.result.faithfulness.passed ? "passed" : "needs attention") : "-"],
+      ["Not fully checked", (a.not_checked || []).join(", ") || "-", (b.not_checked || []).join(", ") || "-"],
       ["Warnings", String(a.result ? a.result.warnings.length : "-"), String(b.result ? b.result.warnings.length : "-")],
       ["Time", total(a.result), total(b.result)],
     ];
@@ -191,6 +199,7 @@
     for (const [target, job] of [["cmp-a", a], ["cmp-b", b]]) {
       const col = $(target); col.replaceChildren();
       col.append(el("h3", `${providerName(job)} - ${job.job_id.slice(0, 8)}`),
+        ...((job.not_checked || []).length ? [el("p", `NOT FULLY CHECKED: ${job.not_checked.join(", ")}`, "banner")] : []),
         el("pre", job.result && job.result.narrative_text ? job.result.narrative_text : "(no draft)"),
         el("h3", "Fact check"), factBlock(job.result), warningsList(job.result));
     }

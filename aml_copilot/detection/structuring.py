@@ -36,6 +36,7 @@ class StructuringSignal:
     distinct_branches: list[str] = field(default_factory=list)
     window_days: int | None = None
     reason: str = ""
+    assessed: bool = True  # False: the evidence was incomplete, so "not flagged" says nothing
 
 
 def detect_structuring(

@@ -41,8 +41,9 @@ class EvidenceBundle(BaseModel):
     each row tagged with the `hop` at which it was found. Layering chains live there.
 
     `missing_sources` lists systems that could not be queried at all;
-    `warnings` carries softer issues (no KYC profile found, truncated results).
-    Downstream agents must treat a non-empty `missing_sources` as partial evidence.
+    `unfinished` lists searches that did not complete (see `aml_copilot.gaps`);
+    `warnings` carries softer issues (no KYC profile found) and explains the gaps.
+    Downstream agents must treat either list being non-empty as partial evidence: a gap is never "none" (D-038).
     """
 
     account_id: str
@@ -53,4 +54,6 @@ class EvidenceBundle(BaseModel):
     profile: CustomerProfile | None = None
     case_history: list[CaseRecord] = Field(default_factory=list)
     missing_sources: list[str] = Field(default_factory=list)
+    unfinished: list[str] = Field(default_factory=list)
+    not_found: bool = False  # every search completed and no system holds anything for this account
     warnings: list[str] = Field(default_factory=list)

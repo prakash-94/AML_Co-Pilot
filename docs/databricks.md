@@ -91,6 +91,12 @@ python scripts/dbx_review.py show <investigation id>
 python scripts/dbx_review.py approve <investigation id> --comment "Reviewed the cited transactions"
 ```
 
+**Incomplete results.** If a source, the linked-account search, the full history or the typology check did not finish,
+the page, notebook and terminal tool say **NOT FULLY CHECKED**, the risk tier is never "low", and a draft cannot be
+approved (reject or escalate it). `not_found` means every search finished and no record of the account exists.
+Results saved earlier are recognised from their warnings and are not rewritten. Deploying this needs both the app
+and the reporting pipeline to be updated.
+
 ## What each piece does
 | Piece | Where |
 |---|---|

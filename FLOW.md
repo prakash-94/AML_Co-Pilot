@@ -32,7 +32,8 @@ Turn one flagged bank account number into a fact-checked draft of a Suspicious A
                the quote really exists (only if a draft was written)
             |
             v
-   5  CONCLUDE: status = draft_ready | no_action | incomplete | failed
+   5  CONCLUDE: status = draft_ready | no_action | not_found | incomplete | failed
+               (anything not searched or assessed is listed; then never no_action, never "low")
             |
             v
 [Delta tables: result (no raw rows, with a hash) + hash-chained audit log]
@@ -70,7 +71,7 @@ Turn one flagged bank account number into a fact-checked draft of a Suspicious A
 - Called when: First, after the claim in Step 0.
 - Why it exists: The model may only see evidence the system gathered itself, so every claim can be traced to a source. Rules produce the score (D-001), the answer column is never read (D-005), linked accounts reveal layering (D-004, D-003), an outage is recorded and never read as all-clear (D-006), and temporary errors are retried (C-017).
 - Other options: Query only the one account - rejected, layering chains are invisible to a one-account query (D-004). A model-based score - see D-001 (ML rejected for now). Other options for sources: UNKNOWN.
-- If it fails: A source that cannot be queried becomes an entry in `missing_sources` (not an error). A record that belongs to another account, or two Salesforce profiles for one account, raises `EntityResolutionError`; a missing data-source setting raises `ConfigError`; a model answer that does not fit its shape (after one retry) raises `ModelOutputError`. These end the run as `failed` at the evidence step. A missing model setting (for example a missing API key) raises `ConfigError` before the graph starts, so `process_job` records the whole job as FAILED instead. When network expansion hits a limit it only adds a warning to the evidence; the code sets an internal `complete = False` flag (`Expansion.complete` in `ingestion/expansion.py`) but nothing reads that flag, so the evidence is not marked incomplete and the run status does not change.
+- If it fails: A source that cannot be queried becomes an entry in `missing_sources` (not an error). A record that belongs to another account, or two Salesforce profiles for one account, raises `EntityResolutionError`; a missing data-source setting raises `ConfigError`; a model answer that does not fit its shape (after one retry) raises `ModelOutputError`. These end the run as `failed` at the evidence step. A missing model setting (for example a missing API key) raises `ConfigError` before the graph starts, so `process_job` records the whole job as FAILED instead. A linked-account search that fails, cannot run or hits a limit (`Expansion.complete = False` in `ingestion/expansion.py`), or the account's own rows being cut off (`FetchResult.complete = False`), is listed in `EvidenceBundle.unfinished` (D-038). The rule detectors then report "not assessed" instead of "not flagged" and a would-be "low" tier becomes "unknown" (`run_detection`); the model is told "UNKNOWN" and code overwrites those summary sections (`_unknown_sections`, `_with_gaps` in `agents/evidence.py`).
 - Hands on: `bundle` (raw evidence, kept in memory only), `summary` (`EvidenceSummary` with citations) and `risk_score`.
 
 ### Step 2 - Typology match (RAG)
@@ -104,7 +105,7 @@ Turn one flagged bank account number into a fact-checked draft of a Suspicious A
 - What happens: Works out what the run means, turns the result into the stored form (without raw rows), fingerprints it, saves it and writes the audit event.
 - Files / functions: `agents/investigation.py` -> `_conclude_node` -> `decide_outcome` and `collect_warnings`. Back in `service/worker.py` -> `process_job`: `service/models.py` -> `to_api_result` (reads only named keys, never `bundle`; it also records which models were used, from `make_provenance`, and each step's seconds, which `run_investigation` measures through its `observer`) and `compute_result_hash` (SHA-256); `JobStore.complete` (`service/jobs.py`) -> `DeltaDocuments.transact` (`service/delta.py`, one versioned `MERGE`); `AuditLog.append("RUN_FINISHED")` (`service/audit.py`, `DeltaObjects.put_if_absent`). Then `dbx/investigate.py` returns an `InvestigationReport` and `dbx/jobs.py` -> `investigate_main` prints `RESULT ...` and returns 0 (ran or duplicate) or 1.
 - Called when: After Step 4 (or straight after the first failure).
-- Why it exists: The status rules (D-006): `failed` if a step errored; `draft_ready` if a narrative was drafted (noting any missing source and any fact-check flags); `incomplete` if nothing was drafted but a source was down; otherwise `no_action`. The result has no field for raw rows (hard rule). The audit trail is hash-chained and append-only (D-013). A draft ready for review gets review status PENDING_REVIEW.
+- Why it exists: The status rules (D-006, D-038), in `decide_outcome`: `failed` if a step errored or there is no evidence or narrative to decide from; `draft_ready` if a narrative was drafted (noting anything not checked, and then saying it cannot be approved, and any fact-check flags); `incomplete` if nothing was drafted and anything was not checked (`evidence_gaps`); `not_found` if every search completed and no record of the account exists; otherwise `no_action`. For an `incomplete`, `not_found` or `failed` run `_not_an_all_clear` removes any "low" tier or "nothing to report" wording. Everything not checked is saved in `missing_sources`. Every screen reads a saved result through `service/completeness.py` (`not_checked`, `as_shown`), which also recognises results saved before this rule from their warnings, without editing them. The result has no field for raw rows (hard rule). The audit trail is hash-chained and append-only (D-013). A draft ready for review gets review status PENDING_REVIEW.
 - Other options: UNKNOWN.
 - If it fails: A crash inside the pipeline is caught by `process_job`: the job is marked FAILED with a short error (at most 500 characters), `RUN_FAILED` is audited, the account's open marker is released, and it is never retried because a retry would be a second paid run. If two writers collide, `DeltaDocuments.transact` retries up to 3 times; a write that lands only partly raises `PartialWriteError`, which needs a human look.
 - Hands on: A stored job (`documents` table) and audit events (`audit_objects` table).
@@ -176,10 +177,13 @@ Weekly check: databricks/jobs/canary.py -> dbx/jobs.py: canary_main -> evaluatio
 | Bad or hostile account id | Refused by `validate_account_id` before any query or write |
 | Same account asked for twice | Returns the already-open run (outcome "duplicate") |
 | More than 30 runs in a UTC day | Run refused and the job fails visibly |
-| A data source is down | Recorded in `missing_sources`; draft says evidence is incomplete, or the run ends `incomplete` (never all-clear) |
+| A data source is down | Recorded in `missing_sources`; the run ends `incomplete`, or its draft says the evidence is incomplete and cannot be approved (D-038) |
 | Warehouse waking, or a brief network error | Retried with growing waits (Databricks 4 tries, Salesforce 3, Supabase 3); Salesforce login failures are never retried |
 | Records of another account in the results | `EntityResolutionError`; run ends `failed` at evidence |
-| Network expansion hits a limit | A warning is added to the evidence. Nothing marks the evidence or the run incomplete (the internal `complete` flag is never read) |
+| The linked-account search fails, cannot run or hits a limit, or the account's own history is cut off | Listed as not checked: `incomplete` with tier "unknown", or a draft that can only be rejected or escalated (D-038) |
+| A proposed typology match cites a document or record that was never shown, and no match is left | The assessment is "unverified": same as above |
+| No system has any record of the account, and every search completed | `not_found`, tier "unknown"; never `no_action` |
+| Approving a draft that rests on unfinished evidence | Refused by `JobStore.decide` (409 on the page); reject and escalate still work |
 | Model answer has the wrong shape | One retry, then `ModelOutputError`; run ends `failed` at that step |
 | A model call hangs | Gemini calls stop after 300 seconds and retry up to 2 times (C-014). Claude calls have no deadline set in the code |
 | Missing setting or key (for example `ANTHROPIC_API_KEY` for a Claude run) | `ConfigError` "Missing required settings"; the job is marked FAILED; Gemini runs are unaffected |
@@ -219,14 +223,15 @@ Weekly check: databricks/jobs/canary.py -> dbx/jobs.py: canary_main -> evaluatio
 - The evaluation is 21 accounts and one seed: enough to find problems, not for confidence figures. Not measured: behaviour on real bank data, agreement with human investigators, load, how long 5,000 customers would take, and time saved against a manual investigation.
 - The fact check judges a draft against the evidence summary, not the raw rows. If the summary is wrong, a faithful draft inherits the error. The judge can contradict its own reasoning, which is why flagged sentences go to a human (D-012).
 - A layering flag needs only a chain of 2 or more transfers within 72 hours. Jurisdiction risk is described in the evidence but not scored.
-- When network expansion hits a limit (hops, accounts or rows) it only adds a warning. The run is not marked incomplete, so a draft can rest on a cut-off chain with nothing but that warning to say so.
+- A linked-account search that hits a limit (4 hops, 30 accounts, 500 rows) makes the run `incomplete` and its draft unapprovable (D-038). How often busy accounts hit a limit is not measured.
+- An `incomplete` result with no draft needs no review, so it cannot be marked escalated in the app.
 - In the notebook and terminal tool, the "decision is tied to the draft hash" check cannot catch a draft that changed after it was displayed; only the web page sends and compares the hash it showed (D-015).
 - The duplicate lock lasts 10 minutes; one run at a time (D-019) is the second guard. Throughput is not measured.
 - Each job installs its libraries first, so a run takes minutes before the first query. Databricks Free Edition: serverless only, restricted outbound internet, at most 3 apps, an app stops after about 24 hours, an inactive workspace may be deleted.
 - Gemini 3.1 Pro is a preview model. The service principal's secret needs rotating every 90 days.
 - Claude runs need `ANTHROPIC_API_KEY` in the Databricks secret scope. Whether it is there now: UNKNOWN from the repository (the owner can check by starting a Claude run).
 - The reporting tables exist but no dashboard displays them. The audit trail is tamper-evident, not tamper-proof (D-013).
-- **A failed linked-account search can end as `no_action`** (reproduced 2026-11-26 with fake sources, C-021). This contradicts the "never all clear" statements in this file when the failure happens after the first query.
+- **The "failed search looks all clear" fault (C-021) is fixed in the code on `production-hardening` only (D-038, 2026-12-08). It is not deployed**, so the deployed app and `main` still have it.
 - **The test answers show through the data**: the transactions themselves, the id letter, KYC review date, risk rating and past cases (C-022). Do not present any earlier accuracy score, including 100% risk tier, as proof of accuracy.
 - **The deployed jobs are failing** (checked 2026-11-26): the weekly canary since 2026-10-26 (library version clash, C-024) and the last two investigate runs (Spark start-up error, C-025). The steps above describe the code, not a working deployment.
 - The 577 tests use fakes for every outside system, so the real systems are checked only by manual runs (`sample_runs/`) and the weekly canary.

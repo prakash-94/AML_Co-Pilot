@@ -181,7 +181,15 @@ def _detector_corroborated(source_document: str, risk_score: RiskScore) -> bool 
     if signal_name is None:
         return None
     signal = getattr(risk_score, signal_name)
-    return signal.flagged if signal is not None else None
+    if signal is None or (not signal.flagged and not signal.assessed):
+        return None  # no finding either way
+    return signal.flagged
+
+
+def _detector_unassessed(source_document: str, risk_score: RiskScore) -> bool:
+    """Is there a detector for this typology that could not assess the account?"""
+    signal = getattr(risk_score, _DETECTOR_BY_DOCUMENT.get(source_document, ""), None)
+    return signal is not None and not signal.flagged and not signal.assessed
 
 
 def _passage_ref(result: RetrievedChunk) -> PassageRef:
@@ -218,12 +226,14 @@ def finalize_assessment(
     valid_ids |= set(rule_engine_ids(risk_score))
     warnings: list[str] = []
     kept: list[RankedTypologyMatch] = []
+    unverifiable = 0  # proposals that could not be checked, as opposed to ones that were checked and did not hold
 
     for match in judgment.matches:
         if match.source_document not in valid_sources:
             warnings.append(
                 f"Dropped match '{match.typology}': '{match.source_document}' was not among the retrieved passages"
             )
+            unverifiable += 1
             continue
 
         cited = clean_ids(match.evidence_ids, valid_ids)
@@ -235,6 +245,7 @@ def finalize_assessment(
             warnings.append(f"Removed unknown evidence ids from '{match.typology}': {shown}")
         if not real_ids:
             warnings.append(f"Dropped match '{match.typology}': it cites no valid evidence id")
+            unverifiable += 1
             continue
         if not match.matched_red_flags:
             # Found by the evaluation: a low-confidence "match" that cited no supported red flag at
@@ -250,6 +261,7 @@ def finalize_assessment(
             **match.model_dump(),
             "evidence_ids": real_ids,
             "detector_corroborated": _detector_corroborated(match.source_document, risk_score),
+            "detector_unassessed": _detector_unassessed(match.source_document, risk_score),
         }
         kept.append(RankedTypologyMatch(**data))
 
@@ -278,6 +290,7 @@ def finalize_assessment(
         no_match_reason=no_match_reason,
         passages=[_passage_ref(p) for p in passages],
         warnings=warnings,
+        unverified=not unique and unverifiable > 0,
     )
 
 

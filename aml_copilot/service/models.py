@@ -21,7 +21,7 @@ from aml_copilot.agents.models import EvidenceSummary, SarNarrative, TypologyAss
 from aml_copilot.guardrails import FaithfulnessReport
 from aml_copilot.ids import validate_account_id
 
-RunStatus = Literal["draft_ready", "no_action", "incomplete", "failed"]
+RunStatus = Literal["draft_ready", "no_action", "not_found", "incomplete", "failed"]
 Decision = Literal["approve", "reject", "escalate"]
 
 

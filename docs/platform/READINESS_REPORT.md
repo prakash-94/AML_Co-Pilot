@@ -67,7 +67,7 @@ reassessment after late data; sealed datasets.
 | Detection quality | Low precision for every pattern; the best queue measured is right 0.38 of the time, on little data |
 | Gold's past-day proof on a day with no payment | **Fails** (a defect of the proof, section 6) |
 | Databricks job steps on c6 data | **Refuse it** |
-| Older application: a failed linked-account search | **Can end as "no action"** (open since 2026-11-26) |
+| Older application: a failed linked-account search | **Fixed in code on 2026-12-08, not deployed** (D-038); the deployed app and `main` can still end as "no action" |
 
 ## 2. Architecture and completed stages
 
@@ -319,7 +319,7 @@ c6 changes.
 
 | Risk | Consequence |
 |---|---|
-| **Version 1: a failed or cut-off linked-account search can end as "no action"** (D-038, C-021), against the project's own rule | A person could be told an account is clear when the search failed |
+| **Version 1's deployed app and `main` can still report a failed or cut-off linked-account search as "no action"** (D-038, C-021). Fixed on `production-hardening` on 2026-12-08, after this report was written; not deployed | A person could be told an account is clear when the search failed |
 | Anyone reading synthetic scores as bank performance | A false sense that laundering is caught |
 | Same author for data, rules and checks; open clues in the data | Scores better than they deserve |
 | About 6 false alarms for every right one in the twelve-pattern queue | Unusable workload |
@@ -334,7 +334,7 @@ Each item needs your approval. Stage names are those of `PHASE6C_ROADMAP.md`.
 
 | No. | Work | Depends on | Why here |
 |---|---|---|---|
-| 1 | Fix the Version 1 "looks all clear" fault, or take that app out of use; decide about its failing jobs | Nothing | The only known fault that could mislead a person |
+| 1 | Version 1: the "looks all clear" fault is fixed in code (D-038); keep the old deployment out of use until the owner approves deploying the fix; decide about its failing jobs | Owner's approval | The only known fault that could mislead a person |
 | 2 | Decide the payment margin: keep it as a stated limitation, or change the data design | Nothing | Changing the data after datasets are locked costs a new version |
 | 3 | Fix Gold's past-day proof; Gold uses dated prices (part of 6C-4) | Item 2 not required | Needed before trade results mean anything |
 | 4 | Make, check and lock the development sets 6C-A and 6C-B (6C-3); measure the full pipeline | Item 2; approval for the size | Everything after needs them |
