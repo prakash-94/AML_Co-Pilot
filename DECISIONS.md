@@ -2046,6 +2046,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Evidence: tests/test_platform_heldout.py; docs/platform/PHASE6C_STEP8_REPORT.md.
 - Who decided: the owner (the step and its conditions); Claude (the design details).
 
+## D-155 - The restrictions are tested with a stand-in for the model service; sessions run without a conversation window
+- Date: 2026-12-07
+- Status: Built; the owner asked that the restrictions be verified, not only described, without starting a writer or reviewer session.
+- Decision: `python -m aml_platform.heldout probe` points the installed program at a local stand-in that asks for forbidden things, and judges the program's output and the file system, with a control run without the restriction that must get out. `preflight` is one tiny signed-in run (the owner only) for what a stand-in cannot show. Sessions run with `-p`, the tested mode, with the instructions passed explicitly (C-086).
+- Options considered: trusting the program's help text (rejected by the owner's instruction); a real model asked to try to get out (rejected: costs an account, may not try, and judges by what the model says); only the boundary test inside the real session (kept, but it happens too late to be the only check).
+- Trade-off we accept: the writer cannot be talked to in a window; it is run, checked, and run again with `--again`.
+- Evidence: version 2.1.335: 10 of 10 checks pass; without the restriction the outside file was read and written; docs/platform/PHASE6C_STEP8_REPORT.md.
+- Not verified: account connectors in a signed-in run; other versions; ways out not tried.
+- Who decided: the owner (verify before claiming); Claude (the method).
+
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
 - Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
@@ -2158,6 +2168,13 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: the plan of step 0B was written from the notes' titles and without considering what a helper inherits.
 - Fix: the notes are cleaned by the builder, which refuses forbidden text; sessions are started separately in their own folders, and the audit voids a record that holds the project's instructions or memory.
 - Lesson: check the contents of every file handed over, and what a new session is given without asking.
+
+### C-086 - The first start command would not have worked as described
+- Date: 2026-12-07
+- Symptom: found when testing the restrictions: (1) restricted mode did not give the session the folder's `CLAUDE.md`, so the writer would have started without its instructions; (2) the standalone program's sign-in on this computer had expired.
+- Cause: I described the command from the program's help text without running it.
+- Fix: the instructions are passed with `--append-system-prompt-file`; the probe checks they arrive; the owner is told to sign in first.
+- Lesson: a command handed to someone is untested until it has been run; run it against a stand-in when the real run is not allowed.
 
 ## Challenge log
 

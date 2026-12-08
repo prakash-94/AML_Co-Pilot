@@ -53,8 +53,9 @@ exist for some typologies in `typology_notes/`; for the others use your own know
 
 ## Checking your work
 
-You cannot run anything. When the files are written, say "ready for check". The owner runs the checker, which writes
-`check_report.txt` in this folder. Read it, fix what it names, and say "ready for check" again until it reports no problem.
+You cannot run anything. When the files are written, end with "ready for check". The owner runs the checker, which writes
+`check_report.txt` in this folder, and then runs you again. Read the report, fix what it names, and end with "ready for
+check" again until it reports no problem.
 
 ## If you are asked to revise
 
