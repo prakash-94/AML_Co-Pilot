@@ -132,3 +132,7 @@ one of them. Findings are **still not reassessed** after late data.
 5. **Signed-in connector isolation is not verified** (step 8).
 6. The part that builds sealed data from held-out templates is not written and belongs to no step.
 7. Nothing here ran on real Spark or Databricks, or at full development size.
+
+## Tests
+
+Full suite on a clean copy of commit `3e894f0`: **2,178 passed**, 0 failed, 0 skipped, 1 third-party warning; 12 new, none removed. The run before it failed one test (a missing description in the new program), fixed by that commit; the measurements above come from `2a3a730`, which differs from it only by that description. Both Ruff commands pass. Both DM1 fingerprints match their pins. The generator, Bronze, Silver, Gold, detection, checker and held-out code are unchanged since step 8.

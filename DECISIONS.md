@@ -2065,6 +2065,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Options considered: a one-off script (rejected: not repeatable); a bigger run for better timings (rejected: beyond the pilot size needs approval); fixing the past-day proof or the price comparison now (rejected: the step is a check, and the owner asked that shared Gold behaviour not be put at risk).
 - A size too small for the data rules (2,000 payments, used by the test) is still run, and recorded as not passing.
 - Evidence: both 10,000 runs identical (dataset, 50 tables, findings); Gold 410 checks and the second calculator without difference; docs/platform/PHASE6C_STEP9_REPORT.md.
+- Tests: full suite on a clean copy of commit `3e894f0`: 2,178 passed, 0 failed, 0 skipped, 1 third-party warning; 12 new, none removed. The run on `41f12a7` failed one guard test (a missing description).
 - Who decided: the owner (the step and its limits); Claude (the method).
 
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
