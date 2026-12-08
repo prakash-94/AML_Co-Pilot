@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import pairwise
 
-from aml_platform.generator import names
+from aml_platform.generator import names, prices, rhythm
 from aml_platform.generator.activity import GenerationError
 from aml_platform.generator.background import ROUND_SHARE
 from aml_platform.generator.c6 import vocabulary
@@ -30,7 +30,7 @@ from aml_platform.generator.reference import (
     watchlist_row,
 )
 from aml_platform.generator.scenarios.base import Context, split_amount
-from aml_platform.generator.seeded import opaque_id
+from aml_platform.generator.seeded import opaque_id, stream
 
 RISK_COUNTRIES = {
     "medium_risk": tuple(c for c, risk in RISK_BY_COUNTRY.items() if risk == "MEDIUM"),
@@ -85,6 +85,11 @@ class Player:
         """Input: the scenario context, a valid template, the batch's claims on outside entities, the actors that must be
         another scenario's entity, and the actors whose entity a later scenario will share (both are planned links)."""
         self.ctx, self.template, self.rng = ctx, template, ctx.rng
+        self.unfinished = getattr(ctx, "unfinished", False)
+        # the calendar has its own stream, so following it never changes a story's amounts or choices (D-153)
+        self.clock = stream(ctx.cfg.seed, "c6-clock", ctx.id)
+        self.arrivals: dict[str, list] = {}  # account id -> (planned time, real time) of the money it received
+        self.last_paid = None
         self.claims, self.bound, self.offered = claims if claims is not None else Claims(), bound or {}, offered
         self.actors: dict = {}
         self.owners: dict = {}  # a subject actor's label -> the customer
@@ -93,6 +98,7 @@ class Player:
         self.invoices: dict[str, dict] = {}
         self.entries: dict[str, dict] = {}
         self.agreed: dict[tuple, float] = {}  # a range -> the one amount this story agreed on
+        self.taken_wallets: set[str] = set()  # the customer's wallets this story already uses
         self.out = Outcome()
 
     # ---- numbers and time ----
@@ -151,7 +157,8 @@ class Player:
             if "invoice_total" in spec:
                 factor = self.num(spec["factor"]) if "factor" in spec else 1.0
                 # not rounded: an invoice is paid for what it says, as ordinary trade payments are
-                return float(self.invoices[spec["invoice_total"]]["total_amount"]) * factor / count
+                invoice = self.invoices[spec["invoice_total"]]
+                return float(invoice["total_amount"]) * factor / count if invoice else 0.0
         if isinstance(spec, list):
             low, high = spec
             return self.money(self.rng.uniform(low, high), low, high)
@@ -196,6 +203,22 @@ class Player:
             self.ctx.entity(vocabulary.LINK_TYPE[kind], getattr(entity, name), role or default)
         self.actors[label] = entity
 
+    def own_wallet(self, owner, category: str, role: str | None):
+        """Output: a wallet of the customer's own: one they already hold that this story has not used, else a new one.
+
+        It stays theirs afterwards, so their ordinary crypto activity uses it like their other wallets (D-153).
+        """
+        for wallet in owner.wallets:
+            if wallet.category == category and wallet.wallet_id not in self.taken_wallets:
+                self.taken_wallets.add(wallet.wallet_id)
+                if role:
+                    self.ctx.entity("WALLET", wallet.wallet_id, role)
+                return wallet
+        wallet = self.ctx.new_wallet(category, owner, role)
+        self.taken_wallets.add(wallet.wallet_id)
+        owner.wallets.append(wallet)
+        return wallet
+
     def make(self, label: str, actor: dict) -> None:
         """Input: an actor's label and definition. Creates it and remembers it."""
         ctx, kind = self.ctx, actor["kind"]
@@ -229,7 +252,7 @@ class Player:
         elif kind == "wallet":
             owner = ctx.people[actor["owner"]] if "owner" in actor else None
             count = int(self.num(actor.get("count", 1)))
-            wallets = [ctx.new_wallet(actor["category"], owner, role) for _ in range(count)]
+            wallets = [self.own_wallet(owner, actor["category"], role) if owner else ctx.new_wallet(actor["category"], None, role) for _ in range(count)]
             self.actors[label] = wallets if "count" in actor else wallets[0]
         elif kind == "exchange":
             self.actors[label] = self.choose_parties(1, "CRYPTO_SERVICES", None, None, role or "FACILITATOR")[0]
@@ -268,8 +291,13 @@ class Player:
             self.ends[tag] = max(self.ends.get(tag, 0.0), offset)
             self.totals[tag] = self.totals.get(tag, 0.0) + usd
 
-    def pay_one(self, step: dict, offset: float, source, target, usd: float, place=None, conductor=None) -> dict:
-        """Writes one payment of a step. Output: the payment row."""
+    def after_the_end(self, day: int) -> bool:
+        """Output: True when an unfinished story's event would fall after the data ends, so it is not written."""
+        return self.unfinished and day > self.ctx.cfg.period_days - 1
+
+    def pay_one(self, step: dict, offset: float, source, target, usd: float, place=None, conductor=None) -> dict | None:
+        """Writes one payment of a step. Output: the payment row, or None when it falls after the end of the data (or, in
+        an unfinished story, follows money that never arrived)."""
         if isinstance(source, list) or isinstance(target, list):
             raise GenerationError(f"{self.template['typology']}: a list of accounts or parties cannot be one side of a single payment")
         extra = {}
@@ -277,13 +305,45 @@ class Player:
             extra["location"] = place
         if conductor is not None:
             extra["conductor"] = conductor
-        if "invoice" in step:
-            extra["invoice"] = self.invoices[step["invoice"]]["invoice_id"]
+        invoice = self.invoices[step["invoice"]] if "invoice" in step else None
+        if invoice is not None:
+            extra["invoice"] = invoice["invoice_id"]
         if "status" in step:
             extra["status"] = step["status"]
-        row = self.ctx.pay(self.when(offset, step), step["kind"], usd, source, target, step.get("tag"), **extra)
+        planned = self.when(offset, step)
+        moment = self.in_rhythm(step["kind"], source, planned)
+        # steps that come "after" this one count from the day it really happens
+        offset += self.ctx.ledger.day_of(moment) - self.ctx.ledger.day_of(planned)
+        missing = "invoice" in step and invoice is None  # an unfinished story's invoice that was never issued
+        if self.unfinished and (missing or usd <= 0 or self.after_the_end(self.ctx.ledger.day_of(moment))):
+            self.remember(step, offset)
+            return None
+        row = self.ctx.pay(moment, step["kind"], usd, source, target, step.get("tag"), **extra)
+        row["_planned_day"] = self.ctx.ledger.day_of(planned)  # kept in memory only, for the template's promises
+        if hasattr(target, "account_id"):
+            self.arrivals.setdefault(target.account_id, []).append((planned, moment))
+        self.last_paid = moment
         self.remember(step, offset, usd)
         return row
+
+    def in_rhythm(self, kind: str, source, planned):
+        """Input: a payment type, who pays and the time the template gives. Output: the time under the bank's calendar.
+
+        The same rules as ordinary payments (D-153): without them every cash deposit outside business hours, and most
+        transfers on a closed day, belonged to a story. A day only ever moves forward, and money never leaves an account
+        before it arrived when the template had it arrive first.
+        """
+        cfg = self.ctx.cfg
+        day = self.ctx.ledger.day_of(planned)
+        settled = rhythm.settle(cfg, self.clock, kind, day, day, cfg.period_days - 1) if day < cfg.period_days else day
+        shown = planned + timedelta(days=settled - day)
+        hour = rhythm.hour(self.clock, kind, getattr(source, "account_type", "BUSINESS") != "BUSINESS")
+        if hour is not None:
+            shown = shown.replace(hour=hour)
+        for was, arrived in self.arrivals.get(getattr(source, "account_id", None), []):
+            if was <= planned and shown <= arrived:
+                shown = arrived + timedelta(minutes=self.clock.randint(5, 90))
+        return shown
 
     def do_pay(self, step: dict) -> None:
         """Plays a 'pay' step: one payment, or (with 'each') one for each element of a list-valued side.
@@ -345,9 +405,16 @@ class Player:
         """Plays an 'invoice' step: an invoice for goods at a price that is a multiple of the usual price."""
         goods = step.get("goods", "random")
         hs_code = self.rng.choice(list(COMMODITIES)) if goods == "random" else goods
-        price = COMMODITIES[hs_code][2] * float(self.num(step.get("price_factor", 1.0)))
-        quantity = max(2.0, round(self.amount(step["usd"]) / price))
+        factor = float(self.num(step.get("price_factor", 1.0)))
+        value = self.amount(step["usd"])
         offset = self.offset(step)
+        if self.after_the_end(self.ctx.day(offset)):
+            self.invoices[step["tag"]] = None
+            self.remember(step, offset)
+            return
+        # the factor is against the price in force on the invoice's day, as ordinary trade is priced (D-153)
+        price = prices.typical_on(self.ctx.cfg, hs_code, self.ctx.cfg.day(self.ctx.day(offset))) * factor
+        quantity = max(2.0, round(value / price))
         seller, buyer = self.actors[step["seller"]], self.actors[step["buyer"]]
         seller_id = self.party_business_id(self.owners.get(step["seller"]) if step["seller"] in self.owners else seller)
         buyer_id = self.party_business_id(self.owners.get(step["buyer"]) if step["buyer"] in self.owners else buyer)
@@ -360,6 +427,8 @@ class Player:
         """Plays a 'shipment' step: one shipment for each fraction of the invoice's quantity (none at all for an empty list)."""
         invoice = self.invoices[step["invoice"]]
         offset = self.offset(step)
+        if invoice is None:
+            return
         seller, buyer = invoice["_seller"], invoice["_buyer"]
 
         def country(word: str) -> str:
@@ -369,6 +438,8 @@ class Player:
 
         quantity = float(invoice["quantity"])
         for number, fraction in enumerate(step["fractions"]):
+            if self.after_the_end(self.ctx.day(offset + 2 + 4 * number)):
+                continue
             self.ctx.ledger.shipment(
                 invoice, self.ctx.day(offset + 2 + 4 * number), quantity * fraction,
                 country(step.get("from_country", "seller")), country(step.get("to_country", "home")),
@@ -385,10 +456,15 @@ class Player:
             for number in range(count):
                 here = start + (span * number / (count - 1) if count > 1 else 0.0)
                 usd = self.amount(step["usd"])
-                self.pay_one({"kind": "CRYPTO_ONRAMP", "tag": step.get("tag"), "hour": step.get("hour", 9)}, here, account, exchange, usd)
-                linked = ctx.ledger.payments[-1]["transaction_id"]
+                paid = self.pay_one({"kind": "CRYPTO_ONRAMP", "tag": step.get("tag"), "hour": step.get("hour", 9)}, here, account, exchange, usd)
                 target = wallet[number % len(wallet)] if isinstance(wallet, list) else wallet
-                ctx.ledger.crypto(self.when(here, step) + timedelta(minutes=45), "BUY", ctx.venue(exchange), target, "SYNCOIN", usd, linked=linked, step="buy")
+                if paid is None:
+                    continue
+                # the coins are bought after the money for them has been paid
+                moment = max(self.when(here, step) + timedelta(minutes=45), self.last_paid + timedelta(minutes=5))
+                if self.after_the_end(ctx.ledger.day_of(moment)):
+                    continue
+                ctx.ledger.crypto(moment, "BUY", ctx.venue(exchange), target, "SYNCOIN", usd, linked=paid["transaction_id"], step="buy")
             return
         offset = self.offset(step)
         usd = self.amount(step["usd"])
@@ -398,18 +474,24 @@ class Player:
             for number, (one, two) in enumerate(pairs):
                 last = last * self.num(step["decay"]) if (number and "decay" in step) else (usd if step.get("chain") else self.amount(step["usd"], len(pairs)))
                 here = offset + number * self.num(step.get("stagger", 0))
-                ctx.ledger.crypto(self.when(here, step), "TRANSFER", one, two, step.get("asset", "SYNCOIN"), last, step="move")
+                moment = self.when(here, step)
+                if not self.after_the_end(ctx.ledger.day_of(moment)):
+                    ctx.ledger.crypto(moment, "TRANSFER", one, two, step.get("asset", "SYNCOIN"), last, step="move")
                 self.ends[step["tag"]] = max(self.ends.get(step.get("tag"), 0.0), here) if step.get("tag") else 0.0
-        elif op == "crypto_move":
-            ctx.ledger.crypto(self.when(offset, step), "TRANSFER", self.side(step["from"]), self.side(step["to"]), step.get("asset", "SYNCOIN"), usd, step="move")
-        elif op == "crypto_swap":
-            wallet = self.side(step["wallet"])
-            ctx.ledger.crypto(self.when(offset, step), "SWAP", wallet, wallet, step["asset"], usd, received_asset=step["received_asset"], step="swap")
+        elif op in ("crypto_move", "crypto_swap"):
+            moment = self.when(offset, step)
+            if self.after_the_end(ctx.ledger.day_of(moment)):
+                pass
+            elif op == "crypto_move":
+                ctx.ledger.crypto(moment, "TRANSFER", self.side(step["from"]), self.side(step["to"]), step.get("asset", "SYNCOIN"), usd, step="move")
+            else:
+                wallet = self.side(step["wallet"])
+                ctx.ledger.crypto(moment, "SWAP", wallet, wallet, step["asset"], usd, received_asset=step["received_asset"], step="swap")
         else:  # crypto_sell
             exchange, wallet = self.side(step["exchange"]), self.side(step["wallet"])
-            self.pay_one({"kind": "CRYPTO_OFFRAMP", "tag": step.get("tag"), "hour": 14}, offset, exchange, self.side(step["to"]), usd)
-            linked = ctx.ledger.payments[-1]["transaction_id"]
-            ctx.ledger.crypto(ctx.at(offset, 13), "SELL", wallet, ctx.venue(exchange), "SYNSTABLE", usd, linked=linked, step="sell")
+            paid = self.pay_one({"kind": "CRYPTO_OFFRAMP", "tag": step.get("tag"), "hour": 14}, offset, exchange, self.side(step["to"]), usd)
+            if paid is not None:
+                ctx.ledger.crypto(ctx.at(offset, 13), "SELL", wallet, ctx.venue(exchange), "SYNSTABLE", usd, linked=paid["transaction_id"], step="sell")
         self.remember(step, offset, 0.0)
 
     def named(self, source) -> str:
@@ -426,6 +508,9 @@ class Player:
     def do_list_entry(self, step: dict) -> None:
         """Plays a 'list_entry' step: adds a made-up restricted-party list entry (optionally carrying a customer's identifier)."""
         offset = self.offset(step)
+        if self.after_the_end(self.ctx.day(offset)):
+            self.entries[step.get("tag", "")] = None
+            return
         country = step["country"]
         code = self.country(country) if country in vocabulary.COUNTRY_CLASSES else self.actors[country[3:]].country
         self.ctx._made += 1
@@ -447,6 +532,8 @@ class Player:
     def do_alias(self, step: dict) -> None:
         """Plays an 'alias' step: another spelling of a list entry's name, for the new alias table."""
         entry = self.entries[step["entry"]]
+        if entry is None:
+            return
         self.ctx._made += 1
         taken = {entry["listed_name"]} | {a["alias_name"] for a in self.out.aliases if a["watchlist_entry_id"] == entry["watchlist_entry_id"]}
         name = names.near_copy(self.rng, entry["listed_name"])
@@ -524,7 +611,8 @@ def check(out: Outcome, expect: dict) -> list[str]:
     """
     problems = []
     usd = [p["_usd"] for p in out.payments]
-    days = [p["_day"] for p in out.payments]
+    # a story's length is what its template designed; a closed day may move a payment a few days from there (D-153)
+    days = [p.get("_planned_day", p["_day"]) for p in out.payments]
 
     def within(name: str, value: float) -> None:
         """Adds a problem when a measured value is outside the promised range."""

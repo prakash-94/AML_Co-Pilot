@@ -148,6 +148,10 @@ def test_every_story_fits_inside_the_monitored_year(planned):
     for _, s in scenarios(planned):
         template = TEMPLATES[(s.item.typology, s.item.template)]
         first, last = plan.start_window(cfg, template)
+        if s.item.unfinished:  # deliberately still running at the end (D-153): it starts inside the year, near its end
+            assert cfg.history_days + 2 <= s.start < cfg.period_days - 1
+            assert s.start + vocabulary.span_days(template) >= cfg.period_days - 1
+            continue
         assert cfg.history_days + 2 == first <= s.start <= last
         assert s.start + vocabulary.span_days(template) < cfg.period_days - 4
 

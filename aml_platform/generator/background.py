@@ -7,6 +7,7 @@ It fills each batch up to its exact number of payments. It knows nothing about p
 
 from datetime import timedelta
 
+from aml_platform.generator import prices, rhythm
 from aml_platform.generator.activity import GenerationError, Ledger
 from aml_platform.generator.population import (
     Account,
@@ -48,6 +49,7 @@ class _Background:
         self.ledger, self.cell, self.cfg = ledger, ledger.cell, ledger.cfg
         self.rng = stream(self.cfg.seed, "background", self.cell.batch)
         self.parties = {}
+        self.turns: dict[tuple, int] = {}  # (customer, kind of regular payment) -> how many have been written (c6)
 
     # ── helpers ──
     def party(
@@ -78,22 +80,53 @@ class _Background:
             return float(max(10, round(amount, -1)))
         return round(amount, 2)
 
-    def pay(self, kind: str, usd: float, source=None, target=None, **extra):
-        """Output: one payment on a random day when the accounts involved are open."""
+    def pay(self, kind: str, usd: float, source=None, target=None, on: int | None = None, **extra):
+        """Output: one payment on a random day when the accounts involved are open (or on the day given)."""
         accounts = [s for s in (source, target) if isinstance(s, Account)]
-        return self.ledger.payment(
-            self.ledger.moment(self.day(*accounts)), kind, usd, source, target, **extra
-        )
+        day = self.day(*accounts) if on is None else on
+        hour = None
+        if self.cfg.profile == "c6":  # the bank's calendar rhythm: when, never how many (D-153)
+            if on is None:
+                day = rhythm.settle(self.cfg, self.rng, kind, day, max(0, *(a.opened_day for a in accounts)), self.cfg.period_days - 1)
+            personal = isinstance(source, Account) and source.account_type != "BUSINESS"
+            hour = rhythm.hour(self.rng, kind, personal)
+        return self.ledger.payment(self.ledger.moment(day, hour), kind, usd, source, target, **extra)
+
+    def regular(self, c: Customer, what: str) -> int | None:
+        """Input: a customer and a kind of monthly payment. Output: the day of the next one under c6 (None for DM1 data).
+
+        Months are taken in turn, so one customer's pay or bills spread over the months their account is open.
+        """
+        if self.cfg.profile != "c6":
+            return None
+        first, last = max(0, c.primary.opened_day), self.cfg.period_days - 1
+        found = rhythm.months(self.cfg, first, last)
+        turn = self.turns.get((c.index, what), c.index % len(found))
+        self.turns[(c.index, what)] = turn + 1
+        for step in range(len(found)):
+            month = found[(turn + step) % len(found)]
+            if what == "bill":
+                own = stream(self.cfg.seed, "bill-day", c.index).randint(*rhythm.BILL_DAYS)
+                day = rhythm.bill_day(self.cfg, month, own, first, last)
+            else:
+                day = rhythm.pay_day(self.cfg, self.rng, month, first, last)
+            if day is not None:
+                return day
+        return None
 
     # ── events ──
     def salary(self, c: Customer):
         """Pay or pension arriving."""
         monthly = (c.income or c.expected_monthly_volume * 12) / 12
-        self.pay("ACH", monthly * self.rng.uniform(0.9, 1.05), self.party("PAYROLL"), c.primary)
+        self.pay("ACH", monthly * self.rng.uniform(0.9, 1.05), self.party("PAYROLL"), c.primary, on=self.regular(c, "salary"))
 
     def bill(self, c: Customer):
         """A utility or similar bill."""
-        self.pay("ACH", self.money(25, 450, 110), self.account(c), self.party("UTILITIES"))
+        amount, account, biller = self.money(25, 450, 110), self.account(c), self.party("UTILITIES")
+        day = self.regular(c, "bill")
+        if day is not None and day < account.opened_day:
+            account = c.primary  # a later second account cannot pay a bill dated before it opened
+        self.pay("ACH", amount, account, biller, on=day)
 
     def card(self, c: Customer):
         """A shop purchase."""
@@ -196,7 +229,9 @@ class _Background:
         if not c.wallets:
             self.card(c)
             return
-        wallet, exchange = c.wallets[0], self.party("CRYPTO_SERVICES")
+        # c6: any of the customer's wallets, so one a story gave them is used like their others (D-153)
+        wallet = self.rng.choice(c.wallets) if self.cfg.profile == "c6" else c.wallets[0]
+        exchange = self.party("CRYPTO_SERVICES")
         venue = next(
             w for w in self.cell.wallets if w.owner_counterparty_id == exchange.counterparty_id
         )
@@ -272,6 +307,7 @@ class _Background:
             min(150000, monthly) * self.rng.uniform(0.85, 1.1),
             c.primary,
             self.party("PAYROLL"),
+            on=self.regular(c, "payroll"),
         )
 
     def trade(self, c: Customer):
@@ -284,8 +320,12 @@ class _Background:
             if self.rng.random() < 0.05
             else self.rng.uniform(0.9, 1.12)
         )
-        quantity = max(1, round(self.money(2000, 45000, 9000) / price))
+        value = self.money(2000, 45000, 9000)
+        quantity = max(1, round(value / price))
         day = self.rng.randint(max(0, c.primary.opened_day), self.cfg.period_days - 31)
+        if self.cfg.profile == "c6":  # priced from the range in force that day, with the same spread around it (D-153)
+            price *= prices.typical_on(self.cfg, hs_code, self.cfg.day(day)) / COMMODITIES[hs_code][2]
+            quantity = max(1, round(value / price))
         seller, buyer = (partner.business, c.business) if buying else (c.business, partner.business)
         invoice = self.ledger.invoice(
             day, seller.business_id, buyer.business_id, hs_code, quantity, price
@@ -306,7 +346,10 @@ class _Background:
             )
         instalments = (0.5, 0.5) if self.rng.random() < 0.25 else (1.0,)
         for number, part in enumerate(instalments):
-            moment = self.ledger.moment(day + 5 + number * 14)
+            due = day + 5 + number * 14
+            if self.cfg.profile == "c6":
+                due = rhythm.settle(self.cfg, self.rng, "WIRE", due, day, self.cfg.period_days - 1)
+            moment = self.ledger.moment(due)
             source, target = (c.primary, partner) if buying else (partner, c.primary)
             self.ledger.payment(
                 moment,

@@ -54,9 +54,11 @@ def text(sig: dict) -> str:
     return json.dumps(sig, sort_keys=True)
 
 
-def row(scenario_id: str, template: dict) -> dict:
-    """Input: a scenario's id and the template it was made from. Output: its row of the answer-key table `scenario_template`."""
-    return {"scenario_id": scenario_id, "template_code": template["id"], "template_set": template["set"], "signature": text(signature(template))}
+def row(scenario_id: str, template: dict, unfinished: bool = False) -> dict:
+    """Input: a scenario's id, its template and whether the data ends before the story does. Output: its row of the
+    answer-key table `scenario_template`."""
+    return {"scenario_id": scenario_id, "template_code": template["id"], "template_set": template["set"], "signature": text(signature(template)),
+            "unfinished": "true" if unfinished else "false"}
 
 
 def compare(one: dict, other: dict) -> dict:

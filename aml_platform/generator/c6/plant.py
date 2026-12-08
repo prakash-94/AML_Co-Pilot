@@ -32,12 +32,14 @@ def plant(ledger: Ledger, part: int) -> tuple[dict[str, list[dict]], list[dict]]
         people = [cell.customers[index - first] for index in scenario.people]
         context = Context(ledger, Slot(item.number, item.typology, item.illicit, "A", item.difficulty), people)
         context.start = scenario.start  # chosen when the story was placed, to fit its length and its accounts
+        context.unfinished = item.unfinished
         bound = {k.second_actor: made[k.first][k.first_actor] for k in links[cell.batch] if k.second == item.number}
         ledger.scenario_id = context.id
         offered = frozenset(k.first_actor for k in links[cell.batch] if k.first == item.number)
         out = interpreter.run(context, template, claims, bound, offered)
         ledger.scenario_id = None
-        problems = interpreter.check(out, template["expect"])
+        # a story cut off by the end of the data cannot keep promises about its whole length
+        problems = [] if item.unfinished else interpreter.check(out, template["expect"])
         if problems:
             raise GenerationError(f"batch {cell.batch}: {item.typology} {item.template} broke its promise: {'; '.join(problems)}")
         made[item.number] = out.shared
@@ -46,7 +48,7 @@ def plant(ledger: Ledger, part: int) -> tuple[dict[str, list[dict]], list[dict]]
         rows["scenario"].append(row)
         rows["scenario_entity"].extend(entities)
         rows["scenario_record"].extend({k: r[k] for k in ("scenario_id", "record_type", "record_id", "step_role")} for r in records)
-        rows["scenario_template"].append(signature.row(context.id, template))
+        rows["scenario_template"].append(signature.row(context.id, template, item.unfinished))
     ids = {s.item.number: opaque_id(cfg.seed, "SCN", s.item.number) for s in placed[cell.batch]}
     for link in links[cell.batch]:
         entity = made[link.first][link.first_actor]

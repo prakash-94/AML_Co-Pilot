@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import shutil
+from dataclasses import replace
 
 import pytest
 
@@ -37,6 +38,9 @@ NOW = "2026-12-06T10:00:00Z"
 NEW_FEEDS = {"watchlist_alias", "commodity_price_history"}
 NEW_SILVER = {"silver.watchlist_alias", "silver.commodity_price_history"}
 EVAL_TABLES = ("scenario", "scenario_entity", "scenario_record", "scenario_template", "scenario_link")
+# These tests are about loading, not about statistics, so they use half the payments of the dry run to stay quick.
+SMALL = replace(C6_DRY, payments=5000)
+
 # Two raw identifiers that exist nowhere else, so a search for them proves where they are.
 PERSON_ID, COMPANY_ID = "ZZ-PERSON-ID-4471-RAW", "ZZ-COMPANY-REG-9902-RAW"
 
@@ -137,8 +141,8 @@ def made(tmp_path_factory):
     """One accepted part of the small c6 dataset (generated once)."""
     base = tmp_path_factory.mktemp("c6_made")
     layout = cloud_job.layout_for(str(base), CATALOG)
-    writer.generate(C6_DRY, layout, parts=1, save_by="part")
-    writer.accept_parts(layout, C6_DRY, 1, "CHK_TEST")
+    writer.generate(SMALL, layout, parts=1, save_by="part")
+    writer.accept_parts(layout, SMALL, 1, "CHK_TEST")
     return base
 
 
@@ -155,7 +159,7 @@ class Stack:
         bronze_tables.provision(self.run_sql, BRONZE2, ["landing.releases"])
         transform.register(self.spark, KEY)
         silver_tables.provision(self.run_sql, SILVER2)
-        release.publish(self.layout, C6_DRY, self.releases, 1)
+        release.publish(self.layout, SMALL, self.releases, 1)
         self.loaded = loader.load(self.spark, self.run_sql, BRONZE2, self.layout.landing, self.releases, code_version="t")
         self.first = load.build(self.run_sql, SILVER2, "SLV_T1", NOW)
 
@@ -184,7 +188,7 @@ def test_the_dm2_release_is_marked_and_lists_only_input_files(clean):
     assert not any(e["path"].startswith(("eval", "scenario")) for e in entries)
     assert {e["feed"] for e in entries} >= NEW_FEEDS  # the new feeds are released
     assert sum(e["rows"] for e in entries if e["feed"] == "watchlist_alias") > 0  # filled from step 5 (D-150)
-    assert all(e["rows"] == 0 for e in entries if e["feed"] == "commodity_price_history")
+    assert sum(e["rows"] for e in entries if e["feed"] == "commodity_price_history") > 0  # filled from step 7 (D-153)
     with pytest.raises(release.ReleaseError):
         release.read_releases(clean.releases)  # DM1 refuses it
 
@@ -194,7 +198,7 @@ def test_bronze_loads_the_dm2_data_with_its_new_columns(clean):
     names = {r["tableName"] for r in clean.run_sql(f"SHOW TABLES IN {CATALOG}.bronze")}
     assert {f"{feed}_raw" for feed in bronze_contract.feeds("DM2")} <= names and not any("scenario" in n for n in names)
     assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('watchlist_alias')}") > 0
-    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('commodity_price_history')}") == 0
+    assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('commodity_price_history')}") > 0
     columns = {r["col_name"] for r in clean.run_sql(f"DESCRIBE TABLE {BRONZE2.table('watchlist_entry')}")}
     assert {"identifier_type", "identifier_value", "alias_group_id", "program_code", "program_name"} <= columns
     assert clean.one(f"SELECT count(*) FROM {BRONZE2.table('watchlist_entry')} WHERE identifier_value IS NOT NULL") > 0
@@ -204,7 +208,8 @@ def test_bronze_loads_the_dm2_data_with_its_new_columns(clean):
 def test_silver_holds_every_bronze_row_including_the_alias_rows(clean):
     assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.watchlist_alias')}") == clean.one(
         f"SELECT count(*) FROM {BRONZE2.table('watchlist_alias')}") > 0
-    assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.commodity_price_history')}") == 0
+    assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.commodity_price_history')}") == clean.one(
+        f"SELECT count(*) FROM {BRONZE2.table('commodity_price_history')}") > 0
     assert clean.one(f"SELECT count(*) FROM {SILVER2.table('silver.payment_transaction')}") == clean.one(
         f"SELECT count(*) FROM {BRONZE2.table('payment_transaction')}")
     assert clean.one(f"SELECT count(*) FROM {SILVER2.quarantine}") == 0
@@ -250,7 +255,7 @@ def arrived(tmp_path_factory, made):
         for feed in ("payment_transaction", "crypto_event")
     }
     stack.payments_at_cut_off = {r["transaction_id"]: r["posted_ts"] for r in stack.rows(SILVER2.table("silver.payment_transaction"))}
-    stack.published = release.publish(stack.layout, C6_DRY, stack.releases, 1, late=True)
+    stack.published = release.publish(stack.layout, SMALL, stack.releases, 1, late=True)
     stack.again = loader.load(stack.spark, stack.run_sql, BRONZE2, stack.layout.landing, stack.releases, code_version="t")
     stack.second = load.build(stack.run_sql, SILVER2, "SLV_T9", NOW)
     stack.results = checks.run(stack.run_sql, SILVER2)
@@ -260,17 +265,17 @@ def arrived(tmp_path_factory, made):
 def test_the_late_release_adds_rows_and_changes_none_already_loaded(arrived):
     assert arrived.published["late"] == [1] and arrived.again["status"] == "SUCCEEDED" and arrived.again["rows_loaded"] > 0
     now = {r["record_hash"] for r in arrived.run_sql(f"SELECT record_hash FROM {BRONZE2.table('payment_transaction')}")}
-    assert arrived.at_cut_off["payment_transaction"] < now and len(now) == C6_DRY.payments
+    assert arrived.at_cut_off["payment_transaction"] < now and len(now) == SMALL.payments
     after = {r["transaction_id"]: r["posted_ts"] for r in arrived.rows(SILVER2.table("silver.payment_transaction"))}
-    assert len(after) == C6_DRY.payments > len(arrived.payments_at_cut_off)
+    assert len(after) == SMALL.payments > len(arrived.payments_at_cut_off)
     assert all(after[k] == v for k, v in arrived.payments_at_cut_off.items())
 
 
 def test_what_arrived_late_was_recorded_after_the_period_and_everything_then_checks_out(arrived):
     new = arrived.run_sql(f"SELECT posted_ts, event_ts FROM {SILVER2.table('silver.payment_transaction')} "
-                          f"WHERE to_date(posted_ts) > '{C6_DRY.period_end.isoformat()}'")
-    assert new and all(str(r["event_ts"])[:10] <= C6_DRY.period_end.isoformat() for r in new)
-    assert len(new) == C6_DRY.payments - len(arrived.payments_at_cut_off)
+                          f"WHERE to_date(posted_ts) > '{SMALL.period_end.isoformat()}'")
+    assert new and all(str(r["event_ts"])[:10] <= SMALL.period_end.isoformat() for r in new)
+    assert len(new) == SMALL.payments - len(arrived.payments_at_cut_off)
     assert arrived.one(f"SELECT count(*) FROM {SILVER2.quarantine}") == 0
     assert checks.failed(arrived.results) == []
 
@@ -369,8 +374,8 @@ def test_an_unusable_identifier_is_quarantined_and_never_silently_dropped(identi
 def test_the_new_tables_load_and_their_rules_hold(identifiers):
     assert identifiers.one(f"SELECT count(*) FROM {SILVER2.table('silver.watchlist_alias')} WHERE alias_id = 'AL1'") == 1
     ranges = {r["price_history_id"] for r in identifiers.rows(SILVER2.table("silver.commodity_price_history"))}
-    assert ranges == {"PH1"}  # PH2 has a low above its typical price
-    row = identifiers.rows(SILVER2.table("silver.commodity_price_history"))[0]
+    assert "PH1" in ranges and "PH2" not in ranges  # PH2 has a low above its typical price; the rest are the made ranges (D-153)
+    row = next(r for r in identifiers.rows(SILVER2.table("silver.commodity_price_history")) if r["price_history_id"] == "PH1")
     assert row["currency_code"] == "USD"  # currency codes are tidied like every other
 
 

@@ -260,7 +260,7 @@ D5 changed fast-path verdicts only: 29 on dataset A and 12 on dataset B, all of 
 
 Dataset status: A and B are development datasets. C and D were used up by the 6B scoring. E and F were scored once, for the three original patterns (D3). None of A to F may be reused as fresh sealed data for stage 6C; the new sealed datasets 6C-C and 6C-D do not exist yet.
 
-### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; gate G1 accepted; step 6C-2 approved step by step (steps 0A and 0B done, 1 to 10 not started)
+### 2g. Stage 6C step 1 (foundations): tested on the local SQLite stand-in only; gate G1 accepted; step 6C-2 approved step by step (steps 0A to 7 done, 8 to 10 not started)
 
 Nothing in this section runs in Databricks, and nothing in it is used by a detection run yet. "Tested" means: the tests pass on the local SQLite stand-in, using the small made-up practice Gold. Not tested on Databricks (Delta), and not applied to a full-size Gold. The full suite of 1,688 tests passed on commit `f8e57df`; later commits changed only documents.
 
@@ -274,20 +274,21 @@ flowchart LR
     FOUND --> VAULT["built: sealed seed vault outside the project; only fingerprints published (D-140)"]
     FOUND --> G1{{"gate G1: accepted by the owner"}}
     G1 --> TAG["built (step 0A): baseline tag gen-v0.1.0-pilot at 5b1440e; 1,688 tests passed, 0 skipped"]
-    TAG --> DM2["tested, not integrated (step 1): data model DM2 = DM1 plus 4 tables and 31 columns; DM1 pinned byte for byte; read by nothing yet"]
+    TAG --> DM2["tested, not integrated (step 1): data model DM2 = DM1 plus 4 tables and 32 columns; DM1 pinned byte for byte; read by nothing yet"]
     DM2 --> PROF["tested, not integrated (step 2): generator 0.2.0, profile c6, manifests and dataset locks; the default profile unchanged; c6 data are empty DM2 fields for now"]
     PROF --> BS["tested, not integrated (step 3, local stand-in only): Bronze and Silver load DM2; listed identifiers become tokens by type; raw identifiers stay in Bronze"]
     BS --> TPL["tested, not integrated (step 4): vocabulary, interpreter, 108 development templates, signatures, capacity worksheet; not wired into any dataset"]
     TPL --> INT["tested, not integrated (step 5, this computer only): templates inside the c6 data, planner, identifiers and aliases, planned links and sharing audit; related customers kept apart; open failure: pooled payment margin"]
     INT --> LATE["tested, not integrated (step 6, this computer only): late posting, slow feeds, later release and feed catch-up"]
-    LATE --> S2["planned: 6C-2 steps 7 to 10 (statistical validation and leakage, held-out preparation, dry run, readiness report)"]
+    LATE --> STAT["tested, not integrated (step 7, this computer only): statistics and leakage checks, bank calendar, price history, unfinished stories; open failure: pooled payment margin"]
+    STAT --> S2["planned: 6C-2 steps 8 to 10 (held-out preparation, dry run, readiness report)"]
     S2 -.-> G2{{"planned: gate G2, before any dataset is made"}}
     G2 -.-> DATA["planned: 6C-3 to 6C-10, datasets 6C-A and 6C-B (build) and 6C-C and 6C-D (sealed), new rules, sealed run"]
     DATA -.->|"separate approval"| D6["planned: 6D Databricks"]
     classDef tested fill:#fff4c2,stroke:#a08000
     classDef built fill:#d9f2d9,stroke:#2e7d32
     classDef planned fill:#f2f2f2,stroke:#888,stroke-dasharray: 4 3
-    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL,INT,LATE tested
+    class MIG,CON,STATE,SBP,DM2,PROF,BS,TPL,INT,LATE,STAT tested
     class VAULT,TAG built
     class S2,G2,DATA,D6 planned
 ```

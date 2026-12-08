@@ -2018,6 +2018,21 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Tests: full suite on a clean copy of commit `90d90d5`: 2,068 passed, 0 failed, 0 skipped, 1 third-party warning, 27 min 47 s; 37 new, none removed.
 - Who decided: the owner (step 6 and the design); Claude (the details and constants).
 
+## D-153 - Statistical validation, the bank's calendar, price history and unfinished stories (stage 6C-2 step 7)
+- Date: 2026-12-07
+- Status: Built and measured on this computer; waiting for the owner's approval before step 8. Nothing ran in Databricks; no sealed content was read; no agent was started.
+- Pooled payments per customer: **FAIL, reported as failed** (mean +34.1% and +29.7%, median +34.6% and +30.0% against 10%). Options put to the owner: report it as failed (chosen), change the data design (more companies among ordinary customers, or fewer in stories), or change the limit. Trade-off: the known clue "story customers are busier" stays in the data and must be remembered when reading any detection score.
+- Statistics are printed by a separate program (`aml_platform/quality/validation.py`), not by the data checker, so a failed margin is visible without blocking the data. PASS means the whole 95% range is inside the limit, FAIL that it is wholly outside, else INCONCLUSIVE (Claude's reading of D-146).
+- Calendar (c6 only, `generator/rhythm.py`): pay from day 24, bills on days 1-10, transfers and cheques mostly on working days, cash 9-17, some personal ACH and card payments in the evening. Only when, never how many or how much. Stories follow the same rules (C-082).
+- Unfinished stories: about 10% run past the end of the data and are cut there. Options: add unfinished stories only (chosen), also add early starts (not needed: 180 days of history come first), or neither.
+- Price history (`generator/prices.py`): one made-up range per goods type and month with a drift and one or two sudden moves; invoices are priced from their own day. Gold does not use it yet.
+- Wallets: a story uses the customer's own wallet and ordinary payments may use any wallet of a customer, so story wallets are no longer unused otherwise (13 of 86 and 12 of 85 still are).
+- A template's `span_days` promise is measured on the designed days: the calendar may move a payment a few days. Options: widen each template's range (many files, and hides the reason), or do not move first and last payments (leaves the clue of C-082).
+- c6 dry run: 10,000 payments instead of 5,000 (C-083).
+- Late data: how findings should be reassessed is written down (docs/platform/PHASE6C_C6_PIPELINE_ASSESSMENT.md) and **not implemented**.
+- Evidence: both development datasets pass 474 of 474 rules, 4 of 4 separation checks and 36 of 36 hint tests; the DM1 fingerprints match their pins; docs/platform/PHASE6C_STEP7_REPORT.md.
+- Who decided: the owner (step 7, the two choices above); Claude (the calendar and price constants, the verdict reading).
+
 ### C-070 - Zero invoice features were absent data, not a Gold defect; a silent drop was found
 - Date: 2026-12-06
 - Symptom: `invoices_overpaid_90d` and the below-range count were 0 for every customer of dataset A.
@@ -2102,6 +2117,27 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Cause: only the payments were split between the ordinary and the late files.
 - Fix: records that point at a late payment go with it; at the cut-off nothing refers to anything not yet arrived (tested).
 - Lesson: splitting data by arrival needs the references split with it.
+
+### C-082 - After adding the calendar, any cash deposit outside business hours belonged to a story
+- Date: 2026-12-07
+- Symptom: comparing story and ordinary payments **type by type**: no ordinary cash deposit fell outside 9-17, 39% of story ones did (about 800 per dataset); story wires fell on closed days 28% of the time against 4%.
+- Cause: step 7 gave ordinary payments the bank's calendar but stories only partly (the middle payments of a series). The pooled figures (weekend, night) looked mild and hid it.
+- Fix: every story payment goes through the same rules, a day only moving forward, with money never leaving an account before it arrived; a checker rule (cash in business hours, stories included), a test, and a by-type table in the validation. After the fix: 0% and 0%; wires 4.2% against 4.3%.
+- Lesson: a new rule for ordinary data must reach the planted data in the same change, and clues must be looked for inside each payment type, not only over all payments.
+
+### C-083 - The dry run was too small for the sharing rule
+- Date: 2026-12-07
+- Symptom: the 5,000-payment dry run failed "no incidental sharing": two outside people had only 2 ordinary users.
+- Cause: after the step 7 changes moved which customers were drawn, so few ordinary payments went to some outside parties that two stories made up their only users. Preferring untouched parties in stories did not help and was removed.
+- Fix: the dry run has 10,000 payments (no incidental sharing on four seeds); the loading tests keep 5,000 to stay quick.
+- Lesson: a rule that counts ordinary users needs enough ordinary activity; the dry run stands for the shape of the data, not for its statistics.
+
+### C-084 - Unfinished stories broke code that assumed every step happens
+- Date: 2026-12-07
+- Symptom: a story cut at the end of the data stopped the run with a type error: a payment named an invoice that was never issued.
+- Cause: later steps refer to earlier ones, which an unfinished story may not have.
+- Fix: a missing invoice means the payment, the shipments and the crypto sale that depend on it are not written; promises are not checked for unfinished stories; a test covers it.
+- Lesson: "cut at the end" must be applied to everything that depends on what was cut.
 
 ## Challenge log
 

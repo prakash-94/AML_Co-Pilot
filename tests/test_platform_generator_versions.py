@@ -94,7 +94,7 @@ def test_the_c6_recipes_are_the_approved_ones():
     approved = {"name", "seed", "profile", "period_days", "history_days", "business_share", "counterparties_per_batch", "party_mix", "scenario_plan"}
     assert differs(C6_DEV, NORMAL_HALF) == approved | {"payments"}
     assert (C6_DRY.name, C6_DRY.profile, C6_DRY.data_model) == ("c6-dry", "c6", "DM2")
-    assert differs(C6_DRY, HALF_PART) == approved | {"exact_business_quota", "transfers"}
+    assert differs(C6_DRY, HALF_PART) == approved | {"exact_business_quota", "transfers", "payments"} and C6_DRY.payments == 10000
     assert C6_DRY.seed not in (61000001, 62000001)  # a dry run is never a development dataset
     for cfg in (C6_DEV, C6_DRY):
         cfg.validate()
@@ -121,9 +121,9 @@ def test_the_default_profile_writes_no_dm2_column_or_table_and_c6_fills_the_ones
     assert not {name for _, name in old} & {"scenario_template", "scenario_link", "watchlist_alias", "commodity_price_history"}
     assert "identifier_type" not in old[("landing", "watchlist_entry")][0]
     assert "arrived_late" not in old[("eval", "scenario_record")][0]
-    # steps 5 and 6 (D-150, D-152) fill aliases, templates, links and late flags; price history (step 7) stays empty
+    # steps 5 to 7 (D-150 to D-153) fill aliases, templates, links, late flags and the price history
     assert new[("eval", "scenario_template")] and new[("eval", "scenario_link")]
-    assert reference[("landing", "watchlist_alias")] and reference[("landing", "commodity_price_history")] == []
+    assert reference[("landing", "watchlist_alias")] and reference[("landing", "commodity_price_history")]
     assert any(r["identifier_type"] for r in reference[("landing", "watchlist_entry")])
     assert {r["arrived_late"] for r in new[("eval", "scenario_record")]} == {None, "true", "false"}  # None: not a payment
     # the DM1 columns of every table are the same, in the same order, under both profiles

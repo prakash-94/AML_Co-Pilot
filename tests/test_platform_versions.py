@@ -41,7 +41,7 @@ APPROVED_NEW_TABLES = {
         "price_history_id", "hs_code", "effective_from", "effective_to", "currency_code", "price_low", "price_typical",
         "price_high", "source", "provenance",
     ],
-    "eval.scenario_template": ["scenario_id", "template_code", "template_set", "signature"],
+    "eval.scenario_template": ["scenario_id", "template_code", "template_set", "signature", "unfinished"],  # unfinished: D-153
     "eval.scenario_link": ["link_id", "scenario_id", "linked_scenario_id", "link_entity_type", "link_entity_id"],
 }
 APPROVED_NEW_FEEDS = {"watchlist_alias", "commodity_price_history"}
@@ -175,7 +175,7 @@ def test_dm2_adds_exactly_the_approved_columns_and_tables(dm1, dm2):
     assert added_columns == APPROVED_ADDED_COLUMNS
     assert {full: [c["name"] for c in dm2[full]["columns"]] for full in dm2 if full not in dm1} == APPROVED_NEW_TABLES
     assert len(dm2) == len(dm1) + 4
-    assert sum(len(t["columns"]) for t in dm2.values()) == sum(len(t["columns"]) for t in dm1.values()) + 31
+    assert sum(len(t["columns"]) for t in dm2.values()) == sum(len(t["columns"]) for t in dm1.values()) + 32
 
 
 def test_every_column_added_to_a_dm1_table_is_optional_and_not_a_key(dm1, dm2):

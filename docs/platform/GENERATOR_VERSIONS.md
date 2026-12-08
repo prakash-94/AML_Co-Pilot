@@ -101,7 +101,9 @@ A manifest (`dataset_manifest.json`, in the dataset's private folder) records: g
 
 **Built in step 6 (D-152):** posting delays, slow feeds, late files beside the ordinary ones and the feed catch-up, for c6 only. Version stays `0.2.0` (still no locked c6 dataset).
 
-**Not built yet:** price history (step 7); the leakage checks (step 7); the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.
+**Built in step 7 (D-153):** the bank's calendar, commodity price history, unfinished stories (answer-key column `unfinished`), story wallets that ordinary payments also use, and the statistical validation program. Version stays `0.2.0` (still no locked c6 dataset). The DM1 fingerprints are unchanged.
+
+**Not built yet:** the writer and reviewer workspaces (step 8); the dry-run (step 9). Each step needs the owner's separate approval.
 
 ## Measured in step 2
 

@@ -6,8 +6,9 @@ All of them read the answer key, so they are checks of the generator, never an i
 
 from datetime import date
 
-from aml_platform.generator import posting
+from aml_platform.generator import posting, rhythm
 from aml_platform.generator.c6.plan import LINK_PERCENT, NEW_ACCOUNT_DELAY, templates
+from aml_platform.generator.config import GENERATOR_VERSION, GENERATOR_VERSION_C6
 from aml_platform.quality import sharing
 from aml_platform.quality.checks import Result
 from aml_platform.quality.loader import Dataset
@@ -113,6 +114,52 @@ def _lateness_rules(data: Dataset) -> list[Result]:
     ]
 
 
+ANSWER_VALUES = ("DEVELOPMENT_TEMPLATE", "DEVELOPMENT_FAMILY", "HELDOUT_TEMPLATE", "HELDOUT_FAMILY", GENERATOR_VERSION, GENERATOR_VERSION_C6)
+
+
+def _isolation_rules(data: Dataset) -> list[Result]:
+    """Output: no input file holds, anywhere, a scenario id, a template code, a template's signature, a set name or a
+    generator version (zero tolerance, D-146)."""
+    secret = {r["scenario_id"] for r in data.rows("SELECT scenario_id FROM eval_scenario")}
+    secret |= {r["signature"] for r in data.rows("SELECT signature FROM eval_scenario_template")}
+    codes = {r["template_code"] for r in data.rows("SELECT DISTINCT template_code FROM eval_scenario_template")}
+    secret |= codes | set(ANSWER_VALUES)
+    checked = found = 0
+    for rows in data.landing.values():
+        for row in rows:
+            for value in row.values():
+                if value is not None:
+                    checked += 1
+                    found += value in secret
+    return [Result("landing", "no_answer_key_value_in_any_input_file", checked, found)]
+
+
+def _calendar_rules(data: Dataset) -> list[Result]:
+    """Output: the price history covers every invoice once and never overlaps; ordinary invoices are priced near it; and
+    at most about one story in ten is unfinished."""
+    price = "SELECT count(*) FROM silver_commodity_price_history h WHERE h.hs_code = i.hs_code AND i.issue_date BETWEEN h.effective_from AND h.effective_to"
+    ordinary = "i.invoice_id NOT IN (SELECT record_id FROM eval_scenario_record WHERE record_type = 'INVOICE')"
+    invoices = data.one("SELECT count(*) FROM silver_trade_invoice")
+    scenarios = data.one("SELECT count(*) FROM eval_scenario")
+    unfinished = data.one("SELECT count(*) FROM eval_scenario_template WHERE unfinished = 1")
+    cash = "FROM silver_payment_transaction WHERE transaction_type = 'CASH_DEPOSIT'"
+    return [
+        Result("silver.trade_invoice", "every_invoice_date_has_one_price_range", invoices,
+               data.one(f"SELECT count(*) FROM silver_trade_invoice i WHERE ({price}) <> 1")),
+        Result("silver.commodity_price_history", "price_ranges_never_overlap", data.one("SELECT count(*) FROM silver_commodity_price_history"),
+               data.one("SELECT count(*) FROM silver_commodity_price_history a JOIN silver_commodity_price_history b ON a.hs_code = b.hs_code "
+                        "AND a.price_history_id < b.price_history_id AND a.effective_from <= b.effective_to AND b.effective_from <= a.effective_to")),
+        Result("silver.trade_invoice", "an_ordinary_invoice_is_priced_near_its_days_range", invoices, data.one(
+            f"SELECT count(*) FROM silver_trade_invoice i JOIN silver_commodity_price_history h ON h.hs_code = i.hs_code "
+            f"AND i.issue_date BETWEEN h.effective_from AND h.effective_to WHERE {ordinary} "
+            f"AND (i.unit_price < 0.85 * h.price_typical OR i.unit_price > 1.4 * h.price_typical)")),
+        Result("eval.scenario_template", "at_most_about_one_story_in_ten_is_unfinished", scenarios, max(0, unfinished - scenarios * 12 // 100)),
+        # asked of every payment, stories included: an hour only stories use would give them away
+        Result("silver.payment_transaction", "cash_is_handed_in_during_business_hours", data.one(f"SELECT count(*) {cash}"), data.one(
+            f"SELECT count(*) {cash} AND CAST(substr(event_ts, 12, 2) AS INTEGER) NOT BETWEEN {rhythm.CASH_HOURS[0]} AND {rhythm.CASH_HOURS[1]}")),
+    ]
+
+
 def rules(data: Dataset) -> list[Result]:
     """Input: a loaded c6 dataset. Output: the results of the c6 rules."""
     ages = new_account_ages(data)
@@ -126,4 +173,6 @@ def rules(data: Dataset) -> list[Result]:
         Result("eval.scenario_entity", "no_incidental_sharing_between_typologies", audit.shared, audit.incidental),
         Result("eval.scenario_entity", "related_customers_play_one_typology", related, across),
         *_lateness_rules(data),
+        *_calendar_rules(data),
+        *_isolation_rules(data),
     ]

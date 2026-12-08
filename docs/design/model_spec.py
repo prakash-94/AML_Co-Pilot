@@ -763,6 +763,7 @@ scenario_id | STRING | pk fk=eval.scenario.scenario_id | Scenario
 template_code | STRING | | Template or look-alike family it came from (for example T3 or L2)
 template_set | STRING | | DEVELOPMENT_TEMPLATE, HELDOUT_TEMPLATE, DEVELOPMENT_FAMILY or HELDOUT_FAMILY
 signature | STRING | | The template's signature (shape, speed, number of accounts, how it hides) as JSON text
+unfinished | BOOLEAN | | True when the story was still running at the end of the data, so only its earlier part is there
 """, checks=[one_of("template_set", TEMPLATE_SETS)], restricted=True)
 
 table_dm2("eval", "scenario_link", "ground_truth", "one entity shared on purpose by two scenarios of different patterns", """

@@ -5,7 +5,7 @@ same every time and never depends on how many parts exist (D-074). It is decided
 population it reads was built without knowing which customers would be used (design rule L4).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import ceil
 
@@ -26,6 +26,8 @@ SETTLED_DAYS = 30  # a story that is not about a new account uses accounts at le
 NEW_ACCOUNT_DELAY = (3, 30)  # days from the newest member's account opening to a new-account story's start
 BATCH_SLACK = 4  # scenarios a batch may hold above an equal share
 PLACE_ATTEMPTS = 25  # seeded draws tried until every scenario has customers; the first is used whenever it works
+UNFINISHED_PERCENT = 10  # of stories are still running at the end of the data
+UNFINISHED_MIN_DAYS = 10  # shorter stories are never cut
 # Customer kinds from the rarest to the commonest; placement takes the rarest first.
 SCARCITY = ("trader", "shell_like", "cash_business", "company", "recent_joiner", "sole_trader", "multi_account",
             "modest_spender", "person_with_income", "person", "any")
@@ -43,6 +45,7 @@ class Item:
     template: str
     illicit: bool
     difficulty: str
+    unfinished: bool = False  # still running when the data ends: only the part before the end is written
 
 
 @dataclass(frozen=True)
@@ -95,7 +98,32 @@ def part_items(cfg: GeneratorConfig, part: int) -> list[Item]:
     for number, (typology, template) in enumerate(chosen, start=first):
         difficulty = stream(cfg.seed, "difficulty", number).choice(("EASY", "MEDIUM", "HARD"))
         items.append(Item(number, typology, template, template.startswith("T"), difficulty))
-    return items
+    # About one story in ten is still running when the data ends, laundering and look-alike alike (D-153).
+    cut: set[int] = set()
+    for illicit in (True, False):
+        able = [i.number for i in items if i.illicit == illicit and can_be_unfinished(templates()[(i.typology, i.template)])]
+        wanted = round(sum(i.illicit == illicit for i in items) * UNFINISHED_PERCENT / 100)
+        cut.update(stream(cfg.seed, "c6-unfinished", part, illicit).sample(able, min(wanted, len(able))))
+    return [replace(i, unfinished=True) if i.number in cut else i for i in items]
+
+
+def first_money_day(template: dict) -> float | None:
+    """Output: the latest day offset of the template's first step that moves money, or None when it depends on another step."""
+    for step in template["steps"]:
+        if step["op"] in ("pay", "series", "crypto_buy"):
+            at = step.get("at", 0)
+            return None if isinstance(at, dict) else vocabulary.upper_bound(at)
+    return None
+
+
+def can_be_unfinished(template: dict) -> bool:
+    """Output: whether cutting the story at the end of the data leaves something of it: it lasts long enough, starts with
+    money on a known day, and is not tied to the day an account was opened."""
+    return (
+        template["customers"]["type"] != "recent_joiner"
+        and vocabulary.span_days(template) >= UNFINISHED_MIN_DAYS
+        and first_money_day(template) is not None
+    )
 
 
 def start_window(cfg: GeneratorConfig, template: dict) -> tuple[int, int]:
@@ -103,7 +131,12 @@ def start_window(cfg: GeneratorConfig, template: dict) -> tuple[int, int]:
     return cfg.history_days + 2, cfg.period_days - ceil(vocabulary.span_days(template)) - END_MARGIN
 
 
-def choose(cfg: GeneratorConfig, cell, template: dict, rng, used: set) -> tuple[list, int] | None:
+def needs_wallet(template: dict) -> bool:
+    """Output: whether the story uses a customer's own wallet, so the customer must already be a wallet owner."""
+    return any(a["kind"] == "wallet" and "owner" in a for a in template["actors"].values())
+
+
+def choose(cfg: GeneratorConfig, cell, template: dict, rng, used: set, unfinished: bool = False) -> tuple[list, int] | None:
     """Input: a batch, a template, a random stream and the customers already taken. Output: (customers, start day) or None.
 
     A story about new accounts starts shortly after its customers' accounts opened. Every other story picks its start
@@ -133,10 +166,15 @@ def choose(cfg: GeneratorConfig, cell, template: dict, rng, used: set) -> tuple[
             if earliest <= latest:
                 return people, rng.randint(earliest, latest)
         return None
-    start = rng.randint(first, last)
+    if unfinished:  # between a fifth and four fifths of the story happen before the data ends
+        span = vocabulary.span_days(template)
+        first = max(first, cfg.period_days - int(0.8 * span))
+        last = min(cfg.period_days - 2 - ceil(first_money_day(template)), cfg.period_days - max(2, int(0.2 * span)))
+    start = rng.randint(min(first, last), last)
     pool = [
         c for c in cell.customers
         if c.index not in used and rule(cell, c, "A") and max(a.opened_day for a in c.accounts) <= start - SETTLED_DAYS
+        and (c.wallets or not needs_wallet(template))
     ]
     if len(pool) < count:
         return None
@@ -185,7 +223,7 @@ def place_once(cfg: GeneratorConfig, cells: list, items: list[Item], part: int, 
             if len(placed[cell.batch]) >= cap:
                 continue
             blocked = {index for index, played in near[cell.batch].items() if played - {item.typology}}
-            found = choose(cfg, cell, template, rng, used[cell.batch] | blocked)
+            found = choose(cfg, cell, template, rng, used[cell.batch] | blocked, item.unfinished)
             if found is None:
                 continue
             people, start = found
@@ -229,7 +267,8 @@ def plan_links(cfg: GeneratorConfig, placed: dict[int, list[Placed]], total: int
     for batch, scenarios in placed.items():
         for i, one in enumerate(scenarios):
             for two in scenarios[i + 1:]:
-                if one.item.typology == two.item.typology:
+                # an unfinished story may never reach the shared entity, so it takes no part in a planned link
+                if one.item.typology == two.item.typology or one.item.unfinished or two.item.unfinished:
                     continue
                 actors_one = templates()[(one.item.typology, one.item.template)]["actors"]
                 actors_two = templates()[(two.item.typology, two.item.template)]["actors"]

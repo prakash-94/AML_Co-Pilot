@@ -8,7 +8,7 @@ A batch depends only on the recipe, the code and its number, never on how many p
 from datetime import datetime, time
 
 from aml_platform import model
-from aml_platform.generator import posting, reference
+from aml_platform.generator import posting, prices, reference
 from aml_platform.generator.activity import Ledger, stamp
 from aml_platform.generator.background import add_background
 from aml_platform.generator.c6.plant import plant as plant_c6
@@ -194,6 +194,7 @@ def build_batch(
         landing = {**ref.rows, **new_feeds}
         if c6:
             landing["watchlist_alias"] = reference.base_list_extras(cfg, ref.rows["watchlist_entry"])
+            landing["commodity_price_history"] = prices.history_rows(cfg)
     else:
         cell = build_cell(cfg, ref, batch)
         ledger = Ledger(cell)

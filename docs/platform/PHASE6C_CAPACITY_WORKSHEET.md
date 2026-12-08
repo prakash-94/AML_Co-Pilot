@@ -153,15 +153,15 @@ By template (scenarios, customers each, customers in all):
 
 ## Placing every scenario
 
-The generator's planner placed the scenarios over the 24 batches, rarest kind of customer first: **720 placed, 0 found no customers** (892 customers used).
+The generator's planner placed the scenarios over the 24 batches, rarest kind of customer first: **720 placed, 0 found no customers** (894 customers used).
 
 What if the share of companies were different (a what-if only; nothing is changed):
 
 | Share of companies | Placed | Found no customers | Customer-type clue, scenario against ordinary |
 |---|---|---|---|
-| 5.0% | 712 | 8 | 0.609 |
-| 10.0% | 720 | 0 | 0.585 |
-| 15.0% | 720 | 0 | 0.558 |
+| 5.0% | 712 | 8 | 0.610 |
+| 10.0% | 720 | 0 | 0.584 |
+| 15.0% | 720 | 0 | 0.556 |
 
 ## Outside parties the templates ask for
 
@@ -192,8 +192,8 @@ The full population is counted here. The grouped, repeated-split test of D-146 i
 
 | Comparison | Share of companies in each group | Area under the curve |
 |---|---|---|
-| Scenario customers against ordinary customers | 24.6% against 10.4% | 0.571 |
-| Laundering customers against look-alike customers | 22.2% against 26.3% | 0.520 |
+| Scenario customers against ordinary customers | 24.9% against 10.3% | 0.573 |
+| Laundering customers against look-alike customers | 23.3% against 26.2% | 0.514 |
 
 ## New accounts
 
@@ -202,12 +202,12 @@ The full population is counted here. The grouped, repeated-split test of D-146 i
 ## Sharing of outside entities between scenarios of different typologies
 
 Cap: 72 of 720 scenarios may take part, counting both sides of a link (at most 36 links). Scenarios whose template names an outside entity that could be shared: 423. By kind of entity: BUSINESS 28, COUNTERPARTY 415, DEVICE 13, WALLET 60.
-Links planned by the generator: 31 (62 scenarios), by kind of entity: COUNTERPARTY 31.
+Links planned by the generator: 29 (58 scenarios), by kind of entity: COUNTERPARTY 29.
 
 
 ## The second development dataset (seed 62000001), the same recipe
 
-720 placed, 0 found no customers at the recipe's 12.5% companies. Customer-type clue: 0.570 (scenario against ordinary), 0.522 (laundering against look-alike). Planned links: 27. What-ifs: 5.0% companies: 715 placed, 5 found no customers; 10.0% companies: 720 placed, 0 found no customers.
+720 placed, 0 found no customers at the recipe's 12.5% companies. Customer-type clue: 0.571 (scenario against ordinary), 0.519 (laundering against look-alike). Planned links: 29. What-ifs: 5.0% companies: 715 placed, 5 found no customers; 10.0% companies: 720 placed, 0 found no customers.
 
 ## What this means
 

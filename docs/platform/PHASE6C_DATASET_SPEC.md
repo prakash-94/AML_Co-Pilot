@@ -405,3 +405,12 @@ The owner approved the Stage 6C-2 design with these decisions. Where this sectio
 |---|---|
 | 1 | **Late arrival and releases (section 7.3).** A part is a group of customers over the whole period, so "appears in a later release" is implemented as a **cut-off release**, chosen by the owner: ordinary late payments carry a later recorded date; payments not recorded by the period's last day, with the records that point at them and a late-connected feed's 60-day catch-up, are released after the parts. |
 | 2 | Time of day and week (first row of 7.3) and the start-day items of 7.2 are not built and belong to no step yet. |
+
+## Amendment 4 (2026-12-07, stage 6C-2 step 7; D-153)
+
+| # | Change |
+|---|---|
+| 1 | **Time of day and week (first row of 7.3)** is built for `c6`: salaries from day 24 of the month, regular bills on days 1 to 10, payroll near the month's end, fewer payments on weekends and holidays by payment type, cash in business hours, part of personal online and card payments in the evening. |
+| 2 | **Start days (third row of 7.2).** About 10% of stories are still running when the data ends. The owner chose not to add early starts: the 180 days of history before the first story already give a baseline. |
+| 3 | **Commodity price history** is filled: one range per commodity and month, made up and labelled synthetic, with a drift and one or two sudden moves; trade invoices are priced from their own day's range. |
+| 4 | The row of 7.2 that asks scenario customers' payment counts to match everyone else's within the D-146 margins **fails** and is reported as failed (owner's decision); no limit and no ordinary activity was changed. |

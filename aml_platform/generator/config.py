@@ -251,12 +251,14 @@ C6_DEV = replace(
     scenario_plan="full",
 )
 # A small run-through only; its seed is not a dataset's. Every development template once in 500 customers. Its payments per
-# customer are far fewer than c6-dev's, so it says nothing about volumes (it is there to try the machinery).
+# customer are far fewer than c6-dev's, so it says nothing about volumes (it is there to try the machinery). 10,000
+# payments, no more than the pilot: with 5,000, a few outside parties had too few ordinary users to judge sharing (D-153).
 C6_DRY = replace(
     HALF_PART,
     name="c6-dry",
     seed=60000001,
     profile="c6",
+    payments=10000,
     period_days=545,
     history_days=180,
     business_share=0.125,

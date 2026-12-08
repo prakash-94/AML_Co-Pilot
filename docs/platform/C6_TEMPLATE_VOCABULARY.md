@@ -128,7 +128,17 @@ data.
 - **Customers** are of the kind the template asks for, one story each. Customers connected by a chain of shared device,
   network address, account, street address, owner or parent company play stories of one typology only (D-151). A story about new accounts (`recent_joiner`) starts 3
   to 30 days after the newest member's account was opened; every other story uses accounts at least 30 days old at its start.
-- **Start day:** chosen so that the whole story fits inside the 365 monitored days.
+- **Start day:** chosen so that the whole story fits inside the 365 monitored days, except for about one story in ten
+  (laundering and look-alike alike, step 7, D-153), which is still running when the data ends: what would happen after the
+  last day is simply not there. A story about new accounts, one shorter than 10 days, and one whose first money step has no
+  fixed start are never chosen for this. The answer key marks them (`scenario_template.unfinished`) and their template's
+  promises are not checked, because the story is cut short.
+- **Calendar:** inside a series of payments, the middle ones move off weekends and holidays; the first and last keep their
+  days, so a story's start, length and order do not change.
+- **Goods prices:** an invoice is priced from the synthetic price range of its own issue day, times the template's
+  `price_factor`.
+- **Wallets:** a wallet a story gives to a customer is the customer's own wallet where they have one of that kind, and
+  ordinary crypto payments may use any of a customer's wallets, so no wallet is used by stories only.
 - **Outside parties:** a specialised party (import and export, professional services, property, luxury goods, jewellery,
   vehicles, art) and a party made for a story serve one typology only in their batch. Busy ordinary parties (shops,
   utilities, payroll firms, banks, exchanges, people) may serve any story.
