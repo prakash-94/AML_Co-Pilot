@@ -360,6 +360,21 @@ CUTS = {
     "shipment": "`ship_date` IS NULL OR `ship_date` <= '{day}'",
     "fx_rate": "`rate_date` <= '{day}'",
 }
+# Silver tables Gold reads that the past-day proof cannot rebuild by date, and why (D-160). A table not in CUTS must be here.
+NOT_CUT = {
+    "country": "a list of countries with no dates; the risk rating is today's rating",
+    "location": "a list of places with no dates",
+    "ip_address": "one row per address with no date of its own; the anonymiser flag is today's",
+    "crypto_wallet": "has a first-seen time but its rows are not cut; the service category is today's classification",
+    "commodity": "one reference price range with no dates; dated ranges are in commodity_price_history, which Gold does not read yet",
+    "alert_history_transaction": "a link with no date of its own; it is dated through its alert and its payment",
+    "investigation_case_account": "a link with no date of its own; it is dated through its case",
+}
+# Columns of cut tables that hold the latest state, not the state on the day, and are read by Gold anyway.
+CURRENT_STATE = {
+    "counterparty": ("category_code",),
+    "shipment": ("shipment_status",),
+}
 # What was not yet known by a day: table -> (the date from which it is known, the columns blanked).
 LATER = {
     "account": ("closed_date", ("closed_date",)),
@@ -387,6 +402,32 @@ def cut_view(places: Places, name: str, day: str) -> str:
     return f"SELECT {listed} FROM {places.silver_table(name)}{where}"
 
 
+def cut_places(run_sql, places: Places, build: int, day: str, scratch: str | None = None) -> CutPlaces:
+    """Cuts Silver after a day and rebuilds Gold's activity from it, once. Output: the places that read the cut Silver
+    and the rebuilt activity. Used by the F1 proof below and by the F2 proof (D-161), which names its own scratch table
+    (same columns as proof_activity) so that the F1 proof table is not written to.
+    """
+    for name in SILVER_READ:
+        run_sql(f"CREATE OR REPLACE TEMP VIEW gold_cut_{name} AS {cut_view(places, name, day)}")
+    cut = CutPlaces(places.catalog, places.silver, places.gold, places.records, places.audit, places.sensitive, day)
+    proof, mark = scratch or schema.proof_table().name, f"PRF_{uuid.uuid4().hex[:16].upper()}"
+    if scratch:
+        steps, final = activity.views(cut)
+        for name, query in steps:
+            run_sql(f"CREATE OR REPLACE TEMP VIEW {name} AS {query}")
+        names = [c.name for c in schema.proof_table().columns]
+        listed = ", ".join(f"`{n}`" for n in [*names, *LINEAGE_NAMES])
+        chosen = ", ".join([*(f"`{n}`" for n in names), str(int(build)), f"'{mark}'", f"try_cast('{bronze_audit.now()}' AS TIMESTAMP)"])
+        run_sql(f"INSERT INTO {cut.table(proof)} ({listed}) SELECT {chosen} FROM {final}")
+    else:
+        load.fill(run_sql, cut, proof, lambda where, _: activity.views(where), build, mark, bronze_audit.now())
+    run_sql(
+        f"CREATE OR REPLACE TEMP VIEW gold_cut_activity AS SELECT * FROM {places.table(proof)} "
+        f"WHERE `_run_id` = '{mark}'"
+    )
+    return cut
+
+
 def cut_off(run_sql, places: Places, build: int, day: str) -> list[Result]:
     """Rebuilds one day's rows from Silver as it looked at the end of that day.
 
@@ -394,15 +435,7 @@ def cut_off(run_sql, places: Places, build: int, day: str) -> list[Result]:
     that differ from the stored ones, for the subjects stored on that day. The only rows written are
     the rebuilt activity, added to proof_activity under a mark of their own.
     """
-    for name in SILVER_READ:
-        run_sql(f"CREATE OR REPLACE TEMP VIEW gold_cut_{name} AS {cut_view(places, name, day)}")
-    cut = CutPlaces(places.catalog, places.silver, places.gold, places.records, places.audit, places.sensitive, day)
-    proof, mark = schema.proof_table().name, f"PRF_{uuid.uuid4().hex[:16].upper()}"
-    load.fill(run_sql, cut, proof, lambda where, _: activity.views(where), build, mark, bronze_audit.now())
-    run_sql(
-        f"CREATE OR REPLACE TEMP VIEW gold_cut_activity AS SELECT * FROM {places.table(proof)} "
-        f"WHERE `_run_id` = '{mark}'"
-    )
+    cut = cut_places(run_sql, places, build, day)
     made = dict(load.STEPS)
     results = []
     for table in PROVEN:

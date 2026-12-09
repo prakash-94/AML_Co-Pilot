@@ -231,6 +231,12 @@ def test_every_table_that_has_a_day_is_cut_in_the_proof():
     assert set(checks.LATER) <= dated
 
 
+def test_every_silver_table_gold_reads_is_either_rebuilt_by_date_or_listed_as_not_rebuildable_with_a_reason():
+    assert set(SILVER_READ) == set(checks.CUTS) | set(checks.NOT_CUT) and not set(checks.CUTS) & set(checks.NOT_CUT)
+    assert all(reason for reason in checks.NOT_CUT.values())
+    assert set(checks.CURRENT_STATE) <= set(checks.CUTS)
+
+
 def test_the_cut_blanks_what_was_not_yet_known_and_leaves_out_forbidden_columns():
     alert = checks.cut_view(PRACTICE, "alert_history", "2026-05-31")
     for column in ("closed_date", "outcome", "case_id"):

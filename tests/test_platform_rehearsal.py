@@ -292,3 +292,71 @@ def test_the_command_line_refuses_an_unlocked_dataset(locked, tmp_path, small_ru
     writer.generate(SMALL, plain, parts=1, save_by="part")
     assert proofmatrix.main(["--data", str(plain), "--from", str(tmp_path), "--out", str(tmp_path / "o")]) == 2
     assert "refused:" in capsys.readouterr().out
+
+
+# ---------- Gold F2 group 4a built and proved from a saved Gold (D-161) ----------
+
+
+@pytest.fixture(scope="module")
+def with_f2(locked, rehearsed, tmp_path_factory):
+    """F2 built and proved on the saved Gold of the rehearsal, once: (measurements, the new folder)."""
+    from aml_platform import f2rehearsal
+
+    out = tmp_path_factory.mktemp("f2_out") / "run"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rehearsal, "CYCLE", 1)
+        patch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+        patch.setattr(rehearsal, "DISK_FLOOR_BYTES", 0)
+        done = f2rehearsal.run(locked, rehearsed[1], out, say=lambda line: None)
+    return done, out
+
+
+def test_f2_is_built_checked_and_proved_and_every_earlier_table_is_exactly_as_it_was(with_f2, rehearsed):
+    done, out = with_f2
+    assert (done["status"], done["problems"]) == ("PASSED", [])
+    assert done["earlier_tables_unchanged"] is True and done["lock_still_verifies"] is True
+    f2 = done["f2"]
+    assert f2["building_again_adds_nothing"] and f2["rows_total"] > 0 and all(f2["rows"].values())
+    assert f2["checks"]["failed"] == [] and f2["checks"]["run"] > 50
+    assert f2["second_calculator"]["failed"] == [] and f2["second_calculator"]["run"] >= 6
+    assert f2["cut_off"] and all(day["rows"] > 0 and day["failed"] == [] for day in f2["cut_off"].values())
+    assert sorted(p.name for p in (rehearsed[1] / "gold").iterdir()) == ["silver_standin.db", "silver_standin.json"]
+    assert (out / "gold" / "silver_standin.db").exists() and json.loads((out / "measurements.json").read_text())["status"] == "PASSED"
+
+
+def test_the_f2_program_refuses_another_datasets_run_an_existing_folder_and_an_unlocked_dataset(locked, rehearsed, tmp_path, small_rules, capsys):
+    from aml_platform import f2rehearsal
+
+    other = tmp_path / "other"
+    shutil.copytree(rehearsed[1], other, ignore=shutil.ignore_patterns("volumes", "releases"))
+    path = other / "measurements.json"
+    earlier = json.loads(path.read_text(encoding="utf-8"))
+    earlier["fingerprint"] = "f" * 64
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    with pytest.raises(rehearsal.RefusedError, match="not of this dataset"):
+        f2rehearsal.run(locked, other, tmp_path / "new", say=lambda line: None)
+    with pytest.raises(ValueError, match="already exists"):
+        f2rehearsal.run(locked, rehearsed[1], tmp_path, say=lambda line: None)
+    plain = tmp_path / "unlocked"
+    writer.generate(SMALL, plain, parts=1, save_by="part")
+    assert f2rehearsal.main(["--data", str(plain), "--from", str(rehearsed[1]), "--out", str(tmp_path / "o")]) == 2
+    assert "refused:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "change, found",
+    [
+        (lambda d: d.update(earlier_tables_unchanged=False), "not exactly as it was"),
+        (lambda d: d["f2"].update(building_again_adds_nothing=False), "added rows"),
+        (lambda d: d["f2"]["checks"].update(failed=["x"]), "f2 checks"),
+        (lambda d: d["f2"]["second_calculator"].update(run=0), "judged nothing"),
+        (lambda d: next(iter(d["f2"]["cut_off"].values())).update(failed=["y"]), "cut_off"),
+        (lambda d: next(iter(d["f2"]["cut_off"].values())).update(rows=0), "judged nothing"),
+    ],
+)
+def test_any_mandatory_f2_result_that_is_wrong_fails_the_run(with_f2, change, found):
+    from aml_platform import f2rehearsal
+
+    done = json.loads(json.dumps(with_f2[0], default=str))
+    change(done)
+    assert any(found in problem for problem in f2rehearsal.problems(done))
