@@ -83,7 +83,7 @@ def run(data: Path, source: Path, out: Path, days: list[str] | None = None, say=
         first = clock.time("f2_build", lambda: build.build(session, run_sql, GOLD, f1, "F2_R1", NOW))
         again = clock.time("f2_build_again", lambda: build.build(session, run_sql, GOLD, f1, "F2_R2", NOW))
         number = first["build"]
-        results, examples = clock.time("f2_checks", lambda: checks.run(run_sql, GOLD, number, f1))
+        results, examples = clock.time("f2_checks", lambda: checks.run(run_sql, GOLD, number, f1, say=say))
         ordinary = [r for r in results if r.rule_id != "second_calculator" and not r.rule_id.startswith("second_calculator")]
         second = [r for r in results if r.rule_id.startswith("second_calculator")]
         proofs = {}

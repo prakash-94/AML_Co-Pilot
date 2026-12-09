@@ -3,6 +3,7 @@ calculator and the past-day proof (D-161). All results are blocking.
 """
 
 import hashlib
+import time
 from collections import defaultdict
 
 from aml_platform.gold import Places
@@ -109,26 +110,34 @@ def _compare(table: str, rule: str, held: dict, wanted: dict, examples: list) ->
     return Result(f"gold.{table}", rule, len(set(held) | set(wanted)), wrong)
 
 
-def second_calculator(run_sql, places: Places, b: int, size: int = SAMPLE, world: reference.Second | None = None) -> tuple[list[Result], list[str]]:
+def second_calculator(run_sql, places: Places, b: int, size: int = SAMPLE, world: reference.Second | None = None, say=lambda line: None) -> tuple[list[Result], list[str]]:
     """Output: (the second calculator's results, examples of differences), for a sample of accounts and customers on all
     their days, the flow links of the sampled accounts, every path, and the peer groups of some month ends.
     """
+    began = time.perf_counter()
     world = world or reference.Second(run_sql, places)
+    say(f"second calculator: read Silver in {time.perf_counter() - began:.0f} s")
     examples: list[str] = []
     results = []
+
+    def timed(label: str, work):
+        """Runs one part, says how long it took and keeps its results."""
+        start = time.perf_counter()
+        found = work()
+        results.extend(found if isinstance(found, list) else [found])
+        say(f"second calculator: {label} in {time.perf_counter() - start:.0f} s")
+
     stored = run_sql(of(places, "signal_account_daily", b))
     chosen = sample_ids(stored, "account_id", size, RARE_ACCOUNT)
     held = {(r["account_id"], r["as_of_date"]): r for r in stored if r["account_id"] in set(chosen)}
-    wanted = {k: world.account_values(k[0], as_day(k[1])) for k in held}
-    results.append(_compare("signal_account_daily", "second_calculator", held, wanted, examples))
+    timed(f"{len(held)} account days", lambda: _compare("signal_account_daily", "second_calculator", held, {k: world.account_values(k[0], as_day(k[1])) for k in held}, examples))
     stored = run_sql(of(places, "signal_customer_daily", b))
     chosen_c = sample_ids(stored, "customer_id", size, ())
     held = {(r["customer_id"], r["as_of_date"]): r for r in stored if r["customer_id"] in set(chosen_c)}
-    wanted = {k: world.customer_values(k[0], as_day(k[1])) for k in held}
-    results.append(_compare("signal_customer_daily", "second_calculator", held, wanted, examples))
-    results += baseline_results(run_sql, places, b, world, chosen_c, examples)
-    results.append(_links(run_sql, places, b, world, chosen, examples))
-    results.append(_paths(run_sql, places, b, world, examples))
+    timed(f"{len(held)} customer days", lambda: _compare("signal_customer_daily", "second_calculator", held, {k: world.customer_values(k[0], as_day(k[1])) for k in held}, examples))
+    timed("baselines and peers", lambda: baseline_results(run_sql, places, b, world, chosen_c, examples))
+    timed("flow links", lambda: _links(run_sql, places, b, world, chosen, examples))
+    timed("paths", lambda: _paths(run_sql, places, b, world, examples))
     return results, examples
 
 
@@ -217,7 +226,10 @@ def cut_off(run_sql, places: Places, b: int, f1_build: int, day: str) -> list[Re
     return results
 
 
-def run(run_sql, places: Places, b: int, f1_build: int, size: int = SAMPLE) -> tuple[list[Result], list[str]]:
+def run(run_sql, places: Places, b: int, f1_build: int, size: int = SAMPLE, say=lambda line: None) -> tuple[list[Result], list[str]]:
     """Output: (every ordinary check and the second calculator's results, examples of differences)."""
-    second, examples = second_calculator(run_sql, places, b, size)
-    return [*ordinary(run_sql, places, b, f1_build), *second], examples
+    began = time.perf_counter()
+    first = ordinary(run_sql, places, b, f1_build)
+    say(f"f2 ordinary checks in {time.perf_counter() - began:.0f} s")
+    second, examples = second_calculator(run_sql, places, b, size, say=say)
+    return [*first, *second], examples
