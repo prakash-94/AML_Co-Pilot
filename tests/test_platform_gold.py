@@ -410,6 +410,42 @@ def test_the_past_day_proof_and_the_second_calculator_catch_a_count_that_ignores
     assert {r.table.rsplit(".", 1)[-1] for r in results if not r.passed} >= {"counterparty_profile", "alert_analytics"}
 
 
+# ── C-088 / D-160: the past-day proof on a month end on which nothing was recorded ──
+def test_the_past_day_proof_passes_on_a_month_end_with_no_payment_recorded_that_day(tmp_path):
+    def quiet_month_end():
+        """Output: the practice rows with the only payment of 31 May recorded on the 29th and one in June, so 31 May
+        is a quiet month end that later data confirms.
+        """
+        found = REAL_PRACTICE_ROWS()
+        wire = {"originator_account_id": "A1", "beneficiary_counterparty_id": "CP1", "beneficiary_country_code": "XX"}
+        found["payment_transaction"].append(practice._pay("Z9", "2026-06-02", "09:00:00", "WIRE", "10.00", **wire))
+        for row in found["payment_transaction"]:
+            if row["transaction_id"] == "P11":
+                row.update(event_date="2026-05-29", event_ts="2026-05-29 09:00:00", posted_ts="2026-05-29 23:00:00")
+        return found
+
+    practice.rows = quiet_month_end
+    try:
+        spark = GoldSpark(tmp_path)
+        run_sql = runner(spark)
+        tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        build = load.build(spark, run_sql, PRACTICE, "GLD_QUIET", NOW)["build"]
+    finally:
+        practice.rows = REAL_PRACTICE_ROWS
+    stored = run_sql(f"SELECT count(*) AS n FROM {PRACTICE.table('account_window')} WHERE `as_of_date` = '2026-05-31'")
+    assert int(stored[0]["n"]) > 0  # the month end exists in the full build, because June data follows it
+    results = checks.cut_off(run_sql, PRACTICE, build, "2026-05-31")
+    assert failures(results) == set() and sum(r.rows_checked for r in results) > 0
+
+
+def test_the_cut_places_know_their_day_and_ordinary_places_do_not():
+    cut = checks.CutPlaces(CATALOG, through="2026-05-31")
+    assert cut.through == "2026-05-31" and not hasattr(GOLD, "through")
+    assert "to_date('2026-05-31')" in features.shared_views(cut, 1)[2][1]
+    assert "to_date(" not in features.shared_views(GOLD, 1)[2][1]  # an ordinary build's SQL is unchanged
+
+
 def test_counting_an_alert_or_case_result_before_closing_fails_the_practice(tmp_path, monkeypatch):
     monkeypatch.setattr(profiles, "_closed_as", lambda alias, column, value: f"{alias}.`{column}` = '{value}'")
     verdict = practice_with(tmp_path)

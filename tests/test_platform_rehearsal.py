@@ -232,3 +232,63 @@ def test_the_command_line_builds_gold_again_only_when_asked_and_refuses_an_unloc
     writer.generate(SMALL, plain, parts=1, save_by="part")
     assert rehearsal.main(["--data", str(plain), "--out", str(tmp_path / "o"), "--gold-from", str(rehearsed[1])]) == 2
     assert "refused:" in capsys.readouterr().out
+
+
+# ---------- The past-day proof on every month end, one fresh session each (D-160, C-088) ----------
+
+
+def test_each_shard_takes_every_nth_month_end_and_together_the_shards_cover_all():
+    from aml_platform import proofmatrix
+
+    days = [f"2026-{m:02d}-28" for m in range(1, 8)]
+    parts = [proofmatrix.shard_of(days, (i, 3)) for i in (1, 2, 3)]
+    assert parts[0] == days[0::3] and sorted(day for part in parts for day in part) == days
+    with pytest.raises(ValueError, match="does not exist"):
+        proofmatrix.shard_of(days, (4, 3))
+
+
+def test_every_month_end_of_a_saved_gold_is_proved_in_a_fresh_session(locked, rehearsed, tmp_path, small_rules):
+    from aml_platform import proofmatrix
+
+    done = proofmatrix.run(locked, rehearsed[1], tmp_path / "proofs", say=lambda line: None)
+    assert done["status"] == "PASSED" and sorted(done["days"]) == done["month_ends_in_gold"] == done["chosen"]
+    assert all(d["failed"] == [] and d["rows_checked"] > 0 for d in done["days"].values())
+    saved = json.loads((tmp_path / "proofs" / "proofs.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "PASSED" and saved["fingerprint"] == rehearsed[0]["fingerprint"]
+    assert sorted(p.name for p in (rehearsed[1] / "gold").iterdir()) == ["silver_standin.db", "silver_standin.json"]
+
+
+def test_a_chosen_day_that_is_not_a_month_end_or_another_datasets_run_is_refused(locked, rehearsed, tmp_path, small_rules):
+    from aml_platform import proofmatrix
+
+    with pytest.raises(ValueError, match="not month ends"):
+        proofmatrix.run(locked, rehearsed[1], tmp_path / "a", days=["2026-05-02"], say=lambda line: None)
+    other = tmp_path / "other"
+    shutil.copytree(rehearsed[1], other, ignore=shutil.ignore_patterns("volumes", "releases"))
+    path = other / "measurements.json"
+    earlier = json.loads(path.read_text(encoding="utf-8"))
+    earlier["fingerprint"] = "f" * 64
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    with pytest.raises(rehearsal.RefusedError, match="not of this dataset"):
+        proofmatrix.run(locked, other, tmp_path / "b", say=lambda line: None)
+    with pytest.raises(ValueError, match="already exists"):
+        proofmatrix.run(locked, rehearsed[1], tmp_path, say=lambda line: None)
+
+
+def test_shards_are_merged_and_a_day_nobody_proved_is_listed(locked, rehearsed, tmp_path, small_rules):
+    from aml_platform import proofmatrix
+
+    every = proofmatrix.run(locked, rehearsed[1], tmp_path / "all", days=None, say=lambda line: None)["month_ends_in_gold"]
+    first = proofmatrix.run(locked, rehearsed[1], tmp_path / "one", days=every[:1], say=lambda line: None)
+    merged = proofmatrix.merge([tmp_path / "one"])
+    assert list(merged["days"]) == every[:1] == list(first["days"]) and merged["missing"] == every[1:]
+    assert proofmatrix.merge([tmp_path / "all"])["missing"] == []
+
+
+def test_the_command_line_refuses_an_unlocked_dataset(locked, tmp_path, small_rules, capsys):
+    from aml_platform import proofmatrix
+
+    plain = tmp_path / "unlocked"
+    writer.generate(SMALL, plain, parts=1, save_by="part")
+    assert proofmatrix.main(["--data", str(plain), "--from", str(tmp_path), "--out", str(tmp_path / "o")]) == 2
+    assert "refused:" in capsys.readouterr().out

@@ -41,6 +41,14 @@ def valid(alias: str, day: str) -> str:
     return f"{alias}.`valid_from` <= {day} AND ({alias}.`valid_to` IS NULL OR {alias}.`valid_to` > {day})"
 
 
+def _last_day_known(places: Places) -> str:
+    """Output: the SQL for the last day the build knows. A build is as of its last recorded day. The past-day proof
+    rebuilds as of a chosen day, which may itself have recorded nothing, so that day counts as known (C-088, D-160).
+    """
+    through = getattr(places, "through", "")
+    return f"greatest(max(`recorded_date`), to_date('{through}'))" if through else "max(`recorded_date`)"
+
+
 def shared_views(places: Places, build: int) -> list[tuple[str, str]]:
     """Output: this build's activity, its first day, its month ends and each account's days."""
     return [
@@ -49,7 +57,7 @@ def shared_views(places: Places, build: int) -> list[tuple[str, str]]:
         (
             "gold_month_ends",
             ("SELECT DISTINCT least(last_day(a.`recorded_date`), m.`last`) AS `month_end` FROM gold_act a "
-            "CROSS JOIN (SELECT max(`recorded_date`) AS `last` FROM gold_act) m WHERE a.`recorded_date` IS NOT NULL"),
+            f"CROSS JOIN (SELECT {_last_day_known(places)} AS `last` FROM gold_act) m WHERE a.`recorded_date` IS NOT NULL"),
         ),
         (
             "gold_account_days",

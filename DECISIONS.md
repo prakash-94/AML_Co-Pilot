@@ -2087,6 +2087,17 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off: the acceptance rules read the development answer key. They refuse every seed that is not a development seed.
 - Who decided: the owner (the three additions and the stop limits); Claude (the method).
 
+## D-160 - Datasets 6C-A and 6C-B accepted for development use with recorded exceptions; 6C-4 pre-work and group 4a approved
+- Date: 2026-12-09
+- Status: Owner decision. Gate G3 is closed on this basis. Local only.
+- Decision 1: datasets `c6_a` and `c6_b` are **accepted for development, diagnosis and controlled tuning only, with recorded exceptions; they are not fully accepted.** G3 asked for "all checks pass"; that is not met and the owner waived it for development use. Not an independent-evaluation acceptance (sealed datasets, held-out templates and the freeze do not exist yet) and not a production-readiness statement (`READINESS_REPORT.md`).
+- Exceptions that every report using A or B must state: (1) payment counts per customer, pooled mean and median: FAIL (A +34.1% and +34.6%, B +29.7% and +30.0%, limit 10%); (2) payments per customer of individuals, median: FAIL (+21.6% in both); (3) all inconclusive statistical results (A 9, B 8); (4) payment amounts and timing differ between scenario and ordinary customers (for example the median internal transfer 28,946 against 2,397; no limit exists for this, so it is disclosed, not judged).
+- Restrictions: no limit is weakened and the payment-count gap is not tuned away. Detection evaluation on A and B includes the volume-signal ablation (the same evaluation with signals that rest on payment counts and volumes removed), so a gain that exists only because scenario customers have more payments shows up. Results on A and B are development numbers.
+- Decision 2: Gold F2 is built only on the c6 datasets A and B. DM1 datasets are used only for backward-compatibility tests; DM1 fingerprints, the frozen D3 and D4 rules, the baseline tags and every Gold F1 table stay as they are.
+- Decision 3, pre-work of group 4a: C-088 fixed (the past-day proof is rebuilt as of its own day); the proof is run on every month end of both datasets, each in a fresh session; Silver tables that cannot be rebuilt by date are listed; USD invoices have exchange rate 1, a needed rate that is missing makes the evidence incomplete; reference prices are used only if their range started by the day of judgement and covers the invoice's issue date, never a future or current price, and are flagged incomplete when absent (`gold/pricing.py`).
+- Decision 4: 6C-4 group 4a only (rolling 3- and 14-day signals, bursts, robust baselines with maturity and peer groups, flow links and paths), additive, with traceability to Silver records. 6C-5 processing modes are not part of it. The proposed 30-day lateness horizon is to be measured against the generated delays before it is called validated. If the SQLite stand-in cannot finish within the stop rules (10 GB free disk, 4 hours), stop and report with measurements and a separate local Spark proposal; the environment is not switched without approval. Stop at gate G4a; 4b needs separate approval.
+- Who decided: the owner; Claude (the method).
+
 ## D-159 - Gold counts a payment behind an alert only from the day it was recorded (fixes C-090)
 - Date: 2026-12-09
 - Status: Approved by the owner (scope: the two Gold queries, the independent calculator, regression tests, rebuild of Gold for datasets A and B from their saved Silver). Local only.

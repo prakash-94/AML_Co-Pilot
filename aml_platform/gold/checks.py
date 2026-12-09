@@ -325,7 +325,12 @@ def table_rules(run_sql, places: Places, build: int, table: schema.Table) -> lis
 
 @dataclass(frozen=True)
 class CutPlaces(Places):
-    """The same places, but Silver is cut off after one day and Gold activity is rebuilt from it."""
+    """The same places, but Silver is cut off after one day and Gold activity is rebuilt from it.
+
+    `through` is that day: a build run at the end of it knows it, even if nothing was recorded on it (C-088).
+    """
+
+    through: str = ""
 
     def silver_table(self, name: str) -> str:
         """Output: the view of a Silver table with everything after the day removed."""
@@ -391,7 +396,7 @@ def cut_off(run_sql, places: Places, build: int, day: str) -> list[Result]:
     """
     for name in SILVER_READ:
         run_sql(f"CREATE OR REPLACE TEMP VIEW gold_cut_{name} AS {cut_view(places, name, day)}")
-    cut = CutPlaces(places.catalog, places.silver, places.gold, places.records, places.audit, places.sensitive)
+    cut = CutPlaces(places.catalog, places.silver, places.gold, places.records, places.audit, places.sensitive, day)
     proof, mark = schema.proof_table().name, f"PRF_{uuid.uuid4().hex[:16].upper()}"
     load.fill(run_sql, cut, proof, lambda where, _: activity.views(where), build, mark, bronze_audit.now())
     run_sql(
