@@ -1,6 +1,6 @@
 # Stage 6C-3 rehearsal report (2026-12-09)
 
-Status: **gate G3 NOT met.** Dataset A passed every rehearsal check. Dataset B passed every check except one Gold past-day proof (C-090). Nothing was changed to force a pass. The datasets are not marked fully accepted: the payment-count mean and median failures (and several inconclusive figures) from the statistics step are unchanged.
+Status (updated after the C-090 fix, same day): the first rehearsal of B failed one Gold past-day proof (C-090); the fix (D-159) is in and **Gold was rebuilt for A and B from their saved Silver; both pass every Gold check and proof.** The rehearsals below are the first run (code `00c7b94`); the rebuild is the section at the end. The datasets are **not marked fully accepted**: the payment-count mean and median failures (and several inconclusive figures) from the statistics step are unchanged and still recorded. Nothing was changed to force a pass.
 
 Code: commit `00c7b94`, run from a clean copy. Both rehearsals used `python -m aml_platform.rehearsal` on this computer (a stand-in, not Databricks).
 
@@ -27,3 +27,29 @@ Resources. One CPU core at full use (the stand-in is single-threaded); peak memo
 Silver time. Silver build is the largest stage (62% of A). It took 8,884.8 s on A and 4,634.9 s on B for data of nearly the same size, so the difference is not explained by the data; its cause was not measured (machine load during each run was not recorded). No per-unit Silver timing was recorded: **the specific Silver bottleneck is not identified.** The 4-hour limit was not hit; A finished 239 s under it, a narrow margin.
 
 The failure on B (C-090): see DECISIONS.md C-090. A late-recorded payment linked to an earlier alert is counted in `alerted_payments_to_date` and `payments_behind_to_date` before it was recorded. The same five-link pattern exists in A but does not straddle its proof day.
+
+## Gold rebuilt after the C-090 fix (D-159, code `2e9498e`, 2026-12-09)
+
+What changed: a payment behind an alert is counted only from the day it was recorded, in `counterparty_profile.alerted_payments_to_date`, `alert_analytics.payments_behind_to_date` and `amount_behind_usd_to_date`, and in the independent calculator. Nothing else: no data, Bronze, Silver, limit or check. Command: `python -m aml_platform.rehearsal --data <dataset> --gold-from <first rehearsal> --out <new folder>` (run from a clean copy of `2e9498e`). The first rehearsal folders were only read.
+
+| | A | B |
+|---|---|---|
+| Result | PASSED | PASSED |
+| Silver tables hashing exactly as in the first run (before and after, 30 of 30) | yes | yes |
+| Dataset lock still verifies | yes | yes |
+| Gold tables / rows | 18 / 4,604,537 | 18 / 4,615,307 |
+| Gold checks (all blocking) | 410, none failed | 410, none failed |
+| Second calculator | 16 tables, 378,209 rows, none failed | 16 tables, 379,560 rows, none failed |
+| Building Gold again adds nothing | yes | yes |
+| Past-day proof 31 May 2026 | 42,650 rows, none failed | 43,000 rows, none failed (was 2 failures) |
+| Other month ends proved (read-only) | 30 Apr 42,431; 31 Jul 44,965 rows: none failed | 30 Jun 44,499; 31 Aug 46,136 rows: none failed |
+| Gold build / proofs / total (seconds) | 1,131.5 / 271.5 / 1,689.5 | 1,140.8 / 442.0 / 2,111.4 |
+| Peak memory / lowest free disk | 4.0 GB / 30.2 GB | 4.0 GB / 28.9 GB |
+
+Timings were taken while the full test suite ran on the same computer (B's proofs ran slower, 442 s against 275 s).
+
+Why the Gold hashes changed. A: only `gold.build_log` (it records each run, so it differs on every build); every other Gold table hashes as before (`counterparty_profile` bb60b916ad14b8d3, `alert_analytics` 5c39ec8c96af20e4). B: `gold.counterparty_profile` 1da2237c30537cd2 -> 9a37c5a92aaaf4ff and `gold.alert_analytics` a4c35c40f4654ecd -> 6dc85a4344f5b275 changed (the one late-recorded payment no longer counts on 31 May), plus `gold.build_log` 4d423b9157cce213 -> 40e2eb0e693dc36d. The five late-recorded alert links of each dataset lie between a month end and no other, except B's 25 May / 2 June one, so the 31 May proof is the only month end where the old and new rules differ in these data. Fingerprints are unchanged: A `3b5794b5...6434023`, B `cbc9479d...ae2a34752`.
+
+Tests: 2,270 passed, 0 failed, 1 third-party warning, full run on a clean copy of `2e9498e` (32 min 27 s; 2,261 before, 9 new: 3 for the fault in `test_platform_gold.py`, 6 for the Gold-again mode in `test_platform_rehearsal.py`). Ruff clean (`ruff check .` and the project command). Both of the first two new Gold tests fail on the old code.
+
+Limitations that remain. The payment-count mean and median failures (pooled and individuals' median) and the inconclusive figures are unchanged. The past-day proof still examines one month end per build; the other 14 month ends of each dataset were not proved (only the four above, chosen next to the late links). Gold was rebuilt by the stand-in on this computer, not Databricks; nothing here shows how Databricks behaves. Detection, scoring and the held-out evaluation were not run. The synthetic results do not show real-world performance.

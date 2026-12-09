@@ -64,6 +64,8 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 | 9, after the fix | `3e894f0` | 2,178 | 2,178 | 0 | 0 | 12 (`test_platform_dryrun.py`) | 0 | 30 min 21 s |
 | 10 (documents only) | `f34dfbc` | 2,178 | 2,178 | 0 | 0 | 0 | 0 | 30 min 12 s |
 | D-038 fix (older application) | `c2a7cf5` | 2,228 | 2,228 | 0 | 0 | 50 (`test_incomplete_search.py`) | 0 | 88 min 53 s (why so long was not measured) |
+| 6C-3 (D-158) | `00c7b94` | 2,261 | 2,261 | 0 | 0 | 33 (`test_platform_rehearsal.py` 20, `test_platform_c6_acceptance.py` 13) | 0 | 54 min |
+| C-090 fix (D-159) | `2e9498e` | 2,270 | 2,270 | 0 | 0 | 9 (3 in `test_platform_gold.py`, 6 in `test_platform_rehearsal.py`) | 0 | 32 min 27 s |
 
 **Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
 

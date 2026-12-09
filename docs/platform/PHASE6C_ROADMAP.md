@@ -80,6 +80,8 @@ Sizes are relative effort (S small, M medium, L large), not calendar promises. C
 | Bronze, Silver and Gold F1 rehearsal on this computer | About 25 to 45 minutes each |
 | Record counts per typology, template and look-alike family | |
 
+**Status (2026-12-09):** built and run; see PHASE6C_STEP3_REHEARSAL_REPORT.md. A and B pass Bronze, Silver and Gold (Gold after the C-090 fix, D-159); the payment-count mean and median failures remain recorded, so the datasets are not marked fully accepted. Waiting for the owner at G3.
+
 **Gate G3:** counts match the specification; all checks pass. The development answer keys are used only through the diagnosis program. **Stop.** (Sealed datasets are not generated here unless you chose "earlier and left closed".)
 
 ### 6C-4 Gold F2 (additive), in three groups
