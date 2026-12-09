@@ -46,35 +46,43 @@ def ordinary(run_sql, places: Places, b: int, f1_build: int) -> list[Result]:
     held = f"SELECT `customer_id`, `as_of_date`, `metric_code` FROM ({of(places, 'baseline_metric_daily', b)}) t"
     results.append(f1._differing(run_sql, "gold.baseline_metric_daily", "every_metric_for_every_f1_customer_day", wanted, held, ["customer_id", "as_of_date", "metric_code"]))
     link, activity = of(places, "flow_link", b), f"SELECT * FROM {places.table('account_activity')} WHERE `_gold_build` = {int(f1_build)}"
+    everything = f"SELECT count(*) AS n FROM ({link}) l"
     for end, column, way in (("in", "in_transaction_id", "IN"), ("out", "out_transaction_id", "OUT")):
-        used = (
-            f"SELECT count(*) AS n FROM (SELECT l.`account_id`, l.`{column}`, sum(l.`matched_amount_usd`) AS m FROM ({link}) l "
-            f"GROUP BY l.`account_id`, l.`{column}`) x JOIN ({activity}) a ON a.`transaction_id` = x.`{column}` "
-            f"AND a.`account_id` = x.`account_id` AND a.`direction` = '{way}' WHERE x.m > a.`amount_usd` + 0.005"
+        # Set operations and one grouping instead of joins: the stand-in has no index to join on and a join would be quadratic.
+        beyond = (
+            "SELECT count(*) AS n FROM (SELECT `account_id`, `transaction_id`, sum(`matched`) AS m, max(`amount`) AS a FROM ("
+            f"SELECT `account_id`, `{column}` AS `transaction_id`, `matched_amount_usd` AS `matched`, 0 AS `amount` FROM ({link}) l "
+            f"UNION ALL SELECT `account_id`, `transaction_id`, 0, `amount_usd` FROM ({activity}) a WHERE `direction` = '{way}') u "
+            "GROUP BY `account_id`, `transaction_id`) g WHERE g.m > g.a + 0.005"
         )
-        everything = f"SELECT count(*) AS n FROM ({link}) l"
-        results.append(Result("gold.flow_link", f"no_{end}flow_matched_beyond_its_amount", count(run_sql, everything), count(run_sql, used)))
+        results.append(Result("gold.flow_link", f"no_{end}flow_matched_beyond_its_amount", count(run_sql, everything), count(run_sql, beyond)))
         unknown = (
-            f"SELECT count(*) AS n FROM ({link}) l LEFT JOIN ({activity}) a ON a.`transaction_id` = l.`{column}` "
-            f"AND a.`account_id` = l.`account_id` AND a.`direction` = '{way}' WHERE a.`transaction_id` IS NULL"
+            f"SELECT count(*) AS n FROM (SELECT `account_id`, `{column}` FROM ({link}) l EXCEPT "
+            f"SELECT `account_id`, `transaction_id` FROM ({activity}) a WHERE `direction` = '{way}') x"
         )
         results.append(Result("gold.flow_link", f"{end}_payment_is_a_recorded_{way.lower()}_side_of_the_account", count(run_sql, everything), count(run_sql, unknown)))
     hops = of(places, "flow_path_hop", b)
     pay = places.silver_table("payment_transaction")
-    missing = f"SELECT count(*) AS n FROM ({hops}) h LEFT JOIN {pay} p ON p.`transaction_id` = h.`transaction_id` WHERE p.`transaction_id` IS NULL"
+    missing = f"SELECT count(*) AS n FROM (SELECT `transaction_id` FROM ({hops}) h EXCEPT SELECT `transaction_id` FROM {pay}) x"
     results.append(Result("gold.flow_path_hop", "every_hop_is_a_silver_payment", count(run_sql, f"SELECT count(*) AS n FROM ({hops}) h"), count(run_sql, missing)))
+    pairs = (
+        "SELECT `path_id`, `idx`, max(`before`) AS `before`, max(`now`) AS `now` FROM ("
+        f"SELECT `path_id`, `hop_index` + 1 AS `idx`, `transaction_id` AS `before`, NULL AS `now` FROM ({hops}) h "
+        f"UNION ALL SELECT `path_id`, `hop_index`, NULL, `transaction_id` FROM ({hops}) h) u GROUP BY `path_id`, `idx`"
+    )
     joined = (
-        f"SELECT count(*) AS n FROM ({hops}) h2 JOIN ({hops}) h1 ON h1.`path_id` = h2.`path_id` AND h1.`hop_index` = h2.`hop_index` - 1 "
-        f"LEFT JOIN ({link}) l ON l.`in_transaction_id` = h1.`transaction_id` AND l.`out_transaction_id` = h2.`transaction_id` "
-        "WHERE l.`out_transaction_id` IS NULL"
+        f"SELECT count(*) AS n FROM (SELECT `before`, `now` FROM ({pairs}) p WHERE `before` IS NOT NULL AND `now` IS NOT NULL EXCEPT "
+        f"SELECT `in_transaction_id`, `out_transaction_id` FROM ({link}) l) x"
     )
-    steps = f"SELECT count(*) AS n FROM ({hops}) h WHERE h.`hop_index` > 1"
+    steps = f"SELECT count(*) AS n FROM ({pairs}) p WHERE `before` IS NOT NULL AND `now` IS NOT NULL"
     results.append(Result("gold.flow_path_hop", "every_hop_follows_the_one_before_through_a_link", count(run_sql, steps), count(run_sql, joined)))
+    paths = of(places, "flow_path", b)
     size = (
-        f"SELECT count(*) AS n FROM ({of(places, 'flow_path', b)}) p WHERE p.`hops` <> "
-        f"(SELECT count(*) FROM ({hops}) h WHERE h.`path_id` = p.`path_id`)"
+        "SELECT count(*) AS n FROM (SELECT `path_id`, max(`stated`) AS s, sum(`seen`) AS c FROM ("
+        f"SELECT `path_id`, `hops` AS `stated`, 0 AS `seen` FROM ({paths}) p UNION ALL SELECT `path_id`, 0, 1 FROM ({hops}) h) u "
+        "GROUP BY `path_id`) g WHERE g.s <> g.c"
     )
-    results.append(Result("gold.flow_path", "hops_equal_the_hop_rows", count(run_sql, f"SELECT count(*) AS n FROM ({of(places, 'flow_path', b)}) p"), count(run_sql, size)))
+    results.append(Result("gold.flow_path", "hops_equal_the_hop_rows", count(run_sql, f"SELECT count(*) AS n FROM ({paths}) p"), count(run_sql, size)))
     members = (
         f"SELECT count(*) AS n FROM (SELECT `as_of_date`, `metric_code`, sum(`members`) AS m FROM ({of(places, 'baseline_peer_daily', b)}) x "
         "GROUP BY `as_of_date`, `metric_code`) p JOIN (SELECT `as_of_date`, `metric_code`, count(*) AS c FROM "
