@@ -92,7 +92,7 @@ class More(World):
             for r in read(
                 "payment_transaction",
                 "`transaction_id`, `session_id`, `invoice_id`, `originator_counterparty_id`, "
-                "`beneficiary_counterparty_id`, `amount_usd`",
+                "`beneficiary_counterparty_id`, `amount_usd`, to_date(`posted_ts`) AS `recorded`",
             )
         }
         columns = "`account_id`, `account_type`, `currency_code`, `home_location_id`"
@@ -299,7 +299,9 @@ class More(World):
             if as_day(a["raised_date"]) <= day:
                 for link in self.behind.get(a["alert_history_id"], ()):
                     p = self.payments[link["transaction_id"]]
-                    if party == (p["originator_counterparty_id"] or p["beneficiary_counterparty_id"]):
+                    if p["recorded"] is not None and as_day(p["recorded"]) <= day and party == (
+                        p["originator_counterparty_id"] or p["beneficiary_counterparty_id"]
+                    ):  # recorded by the day, D-159
                         found.add(link["transaction_id"])
         return len(found)
 
@@ -618,7 +620,11 @@ class More(World):
                 for a in rows:
                     customers[a["primary_customer_id"]] += 1
                 behind = {
-                    link["transaction_id"] for a in rows for link in self.behind.get(a["alert_history_id"], ())
+                    link["transaction_id"]
+                    for a in rows
+                    for link in self.behind.get(a["alert_history_id"], ())
+                    if self.payments[link["transaction_id"]]["recorded"] is not None
+                    and as_day(self.payments[link["transaction_id"]]["recorded"]) <= month  # D-159
                 }
                 found[(reason, month)] = {
                     "raised_30d": sum(after(a["raised_date"], month, 30) for a in rows),

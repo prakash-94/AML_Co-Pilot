@@ -393,7 +393,7 @@ def counterparty_profile_views(places: Places, build: int) -> tuple[list[tuple[s
     )
     alerted = (
         "SELECT coalesce(p.`originator_counterparty_id`, p.`beneficiary_counterparty_id`) AS `counterparty_id`, "
-        "p.`transaction_id`, h.`raised_date` "
+        "p.`transaction_id`, h.`raised_date`, to_date(p.`posted_ts`) AS `recorded_date` "
         f"FROM {places.silver_table('alert_history_transaction')} t "
         f"JOIN {places.silver_table('alert_history')} h ON h.`alert_history_id` = t.`alert_history_id` "
         f"JOIN {places.silver_table('payment_transaction')} p ON p.`transaction_id` = t.`transaction_id` "
@@ -403,7 +403,7 @@ def counterparty_profile_views(places: Places, build: int) -> tuple[list[tuple[s
         "counterparty_id",
         "count(DISTINCT h.`transaction_id`) AS `payments`",
         "FROM gold_xp_subjects k JOIN gold_alerted_party h ON h.`counterparty_id` = k.`counterparty_id` "
-        "AND h.`raised_date` <= k.`as_of_date`",
+        "AND h.`raised_date` <= k.`as_of_date` AND h.`recorded_date` <= k.`as_of_date`",  # See D-159
     )
     final = (
         f"SELECT {selected(COUNTERPARTY_CELLS)} FROM gold_xp_subjects s CROSS JOIN gold_start st "

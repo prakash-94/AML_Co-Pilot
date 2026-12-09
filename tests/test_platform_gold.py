@@ -319,6 +319,97 @@ def test_a_quiet_spell_is_judged_as_known_when_the_payment_was_recorded(tmp_path
     assert failures(checks.cut_off(run_sql, PRACTICE, build, "2026-05-07")) == set()
 
 
+# ── C-090 / D-159: a payment behind an alert counts only from the day it was recorded ──
+REAL_PRACTICE_ROWS = practice.rows
+
+
+def with_alerted_late_payments():
+    """Output: the practice rows plus one alert (raised 29 May) behind three wires to CP1: Z1 happened on
+    25 May but was recorded 2 June (the exact fault found on dataset B), Z2 was recorded on the 31 May
+    month end itself, and Z3 one day after it.
+    """
+    found = REAL_PRACTICE_ROWS()
+    wire = {"originator_account_id": "A1", "beneficiary_counterparty_id": "CP1", "beneficiary_country_code": "XX"}
+    found["payment_transaction"] += [
+        practice._pay("Z1", "2026-05-25", "09:00:00", "WIRE", "1546.66", posted="2026-06-02 09:31:29", **wire),
+        practice._pay("Z2", "2026-05-30", "09:00:00", "WIRE", "100.00", posted="2026-05-31 09:00:00", **wire),
+        practice._pay("Z3", "2026-05-30", "10:00:00", "WIRE", "10.00", posted="2026-06-01 00:00:00", **wire),
+    ]
+    found["alert_history"].append(practice._alert("AL9", "C1", "A1", "2026-05-29", "2026-06-05"))
+    found["alert_history_transaction"] += [{"alert_history_id": "AL9", "transaction_id": t} for t in ("Z1", "Z2", "Z3")]
+    return found
+
+
+@pytest.fixture(scope="module")
+def late_alert_world(tmp_path_factory):
+    """The practice world with those payments, built once and saved: (folder, build number)."""
+    folder = tmp_path_factory.mktemp("late_alert")
+    practice.rows = with_alerted_late_payments
+    try:
+        spark = GoldSpark(folder)
+        run_sql = runner(spark)
+        tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        build = load.build(spark, run_sql, PRACTICE, "GLD_LATE_ALERT", NOW)["build"]
+    finally:
+        practice.rows = REAL_PRACTICE_ROWS
+    local.save(spark, folder)
+    return folder, build
+
+
+@pytest.fixture
+def late_alert_copy(late_alert_world, tmp_path):
+    """A private copy of that world: (session, SQL runner, build number)."""
+    spark = GoldSpark(tmp_path)
+    local.restore(spark, late_alert_world[0])
+    return spark, runner(spark), late_alert_world[1]
+
+
+def test_a_payment_behind_an_alert_counts_from_the_day_it_was_recorded_not_the_day_of_the_alert(late_alert_copy):
+    _, run_sql, _ = late_alert_copy
+    party = run_sql(
+        f"SELECT `as_of_date` AS d, `alerted_payments_to_date` AS n FROM {PRACTICE.table('counterparty_profile')} "
+        "WHERE `counterparty_id` = 'CP1' ORDER BY d"
+    )
+    # R01 (the older alert) always counts. 31 May: Z2 (recorded that day) counts, Z1 and Z3 (recorded later) do not.
+    # 2 June: all three count.
+    assert [(r["d"], int(r["n"])) for r in party] == [("2026-05-31", 2), ("2026-06-02", 4)]
+    behind = run_sql(
+        f"SELECT `as_of_date` AS d, `payments_behind_to_date` AS n, `amount_behind_usd_to_date` AS usd "
+        f"FROM {PRACTICE.table('alert_analytics')} WHERE `alert_reason` = 'CASH_ACTIVITY' ORDER BY d"
+    )
+    assert [(r["d"], int(r["n"]), float(r["usd"])) for r in behind] == [
+        ("2026-05-31", 4, 13100.00),  # P01, P02, R01 and Z2
+        ("2026-06-02", 6, 14656.66),  # and Z1 and Z3
+    ]
+
+
+def test_the_second_calculator_and_the_past_day_proof_agree_on_late_recorded_alert_payments(late_alert_copy):
+    _, run_sql, build = late_alert_copy
+    results, examples = job.recalculate(run_sql, PRACTICE, build)
+    assert examples == [] and failures(results) == set()
+    for day in ("2026-05-31", "2026-06-02"):
+        assert failures(checks.cut_off(run_sql, PRACTICE, build, day)) == set(), day
+
+
+def test_the_past_day_proof_and_the_second_calculator_catch_a_count_that_ignores_the_recording_day(late_alert_copy):
+    spark, run_sql, build = late_alert_copy
+    # what dataset B's Gold held before the fix: the late payment Z1 counted on 31 May
+    spark.db.execute(
+        f"UPDATE {named(PRACTICE, 'counterparty_profile')} SET alerted_payments_to_date = 3 "
+        "WHERE counterparty_id = 'CP1' AND as_of_date = '2026-05-31'"
+    )
+    spark.db.execute(
+        f"UPDATE {named(PRACTICE, 'alert_analytics')} SET payments_behind_to_date = 5, amount_behind_usd_to_date = 14646.66 "
+        "WHERE alert_reason = 'CASH_ACTIVITY' AND as_of_date = '2026-05-31'"
+    )
+    found = failures(checks.cut_off(run_sql, PRACTICE, build, "2026-05-31"))
+    assert {("counterparty_profile", "same_without_the_future:2026-05-31"),
+            ("alert_analytics", "same_without_the_future:2026-05-31")} <= found
+    results, _ = job.recalculate(run_sql, PRACTICE, build)
+    assert {r.table.rsplit(".", 1)[-1] for r in results if not r.passed} >= {"counterparty_profile", "alert_analytics"}
+
+
 def test_counting_an_alert_or_case_result_before_closing_fails_the_practice(tmp_path, monkeypatch):
     monkeypatch.setattr(profiles, "_closed_as", lambda alias, column, value: f"{alias}.`{column}` = '{value}'")
     verdict = practice_with(tmp_path)

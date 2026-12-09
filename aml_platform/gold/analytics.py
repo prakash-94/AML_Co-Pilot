@@ -105,7 +105,8 @@ def alert_analytics_views(places: Places, build: int) -> tuple[list[tuple[str, s
         "FROM (SELECT DISTINCT a.`as_of_date`, a.`alert_reason`, p.`transaction_id`, p.`amount_usd` "
         f"FROM gold_al a JOIN {places.silver_table('alert_history_transaction')} t "
         "ON t.`alert_history_id` = a.`alert_history_id` "
-        f"JOIN {places.silver_table('payment_transaction')} p ON p.`transaction_id` = t.`transaction_id`) g",
+        f"JOIN {places.silver_table('payment_transaction')} p ON p.`transaction_id` = t.`transaction_id` "
+        "AND to_date(p.`posted_ts`) <= a.`as_of_date`) g",  # a payment counts from the day it was recorded, D-159
     )
     final = (
         f"SELECT {selected(ALERT_CELLS)} FROM gold_al_totals t "

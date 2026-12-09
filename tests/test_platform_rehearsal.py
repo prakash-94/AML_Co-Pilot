@@ -5,6 +5,7 @@ that only a development dataset may be rehearsed are lowered just enough to let 
 """
 
 import json
+import shutil
 import time
 from collections import namedtuple
 from dataclasses import replace
@@ -150,3 +151,84 @@ def test_an_unlocked_dataset_and_an_existing_folder_are_refused(locked, tmp_path
     assert rehearsal.main(["--data", str(plain), "--out", str(tmp_path / "o1")]) == 2
     assert rehearsal.main(["--data", str(locked), "--out", str(tmp_path)]) == 2
     assert capsys.readouterr().out.count("refused:") == 2
+
+
+# ---------- Gold again from a saved Silver (D-159, C-090) ----------
+
+
+@pytest.fixture
+def small_rules(monkeypatch):
+    """The small dataset is let in as the development dataset, and the disk floor is lowered for the test machine."""
+    monkeypatch.setattr(rehearsal, "CYCLE", 1)
+    monkeypatch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+    monkeypatch.setattr(rehearsal, "DISK_FLOOR_BYTES", 0)
+
+
+@pytest.fixture(scope="module")
+def regolded(locked, rehearsed, tmp_path_factory):
+    """Gold built again from the saved Silver of the rehearsal, once: (measurements, the new folder)."""
+    out = tmp_path_factory.mktemp("regold_out") / "run"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rehearsal, "CYCLE", 1)
+        patch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+        patch.setattr(rehearsal, "DISK_FLOOR_BYTES", 0)
+        done = rehearsal.regold(locked, rehearsed[1], out, say=lambda line: None)
+    return done, out
+
+
+def test_gold_built_again_from_the_saved_silver_leaves_silver_exactly_as_it_was(regolded, rehearsed):
+    done, out = regolded
+    assert (done["status"], done["problems"]) == ("PASSED", [])
+    assert done["silver_unchanged"] is True and done["lock_still_verifies"] is True
+    assert done["bronze"] == rehearsed[0]["bronze"] and done["silver"] == rehearsed[0]["silver"]  # carried, not run again
+    assert done["gold"]["tables"] == 18 and done["gold"]["cut_off"]["rows"] > 0 and done["gold"]["cut_off"]["failed"] == []
+    assert {"restore_saved", "table_hashes_before", "gold_build", "gold_proofs", "table_hashes", "save_gold"} <= set(done["stages"])
+    assert not {"bronze_load", "silver_build"} & set(done["stages"])
+    assert json.loads((out / "measurements.json").read_text(encoding="utf-8"))["status"] == "PASSED"
+
+
+def test_gold_built_again_with_unchanged_code_gives_the_same_gold_values(regolded, rehearsed):
+    done, _ = regolded
+    before = rehearsed[0]["hashes"]
+    # the build log and the proof rows record when and under which run they were made, so only they may differ
+    assert set(done["gold_tables_changed"]) <= {"gold.build_log", "gold.proof_activity"}
+    assert all(done["hashes"][name] == before[name] for name in before if name.startswith("silver"))
+
+
+def test_the_saved_run_is_left_untouched(regolded, rehearsed):
+    saved = rehearsed[1] / "gold"
+    assert sorted(p.name for p in saved.iterdir()) == ["silver_standin.db", "silver_standin.json"]
+    assert regolded[1] != rehearsed[1] and (regolded[1] / "gold" / "silver_standin.db").exists()
+
+
+def test_a_silver_table_that_is_not_as_the_earlier_run_recorded_fails_the_run(locked, rehearsed, tmp_path, small_rules):
+    source = tmp_path / "source"
+    shutil.copytree(rehearsed[1], source, ignore=shutil.ignore_patterns("volumes", "releases"))
+    path = source / "measurements.json"
+    earlier = json.loads(path.read_text(encoding="utf-8"))
+    earlier["hashes"]["silver.customer"] = "0" * 16
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    done = rehearsal.regold(locked, source, tmp_path / "again", say=lambda line: None)
+    assert done["status"] == "FAILED" and done["silver_unchanged"] is False
+    assert "a Silver table is not as it was" in done["problems"]
+
+
+def test_gold_is_not_rebuilt_from_another_datasets_run_or_into_an_existing_folder(locked, rehearsed, tmp_path, small_rules):
+    other = tmp_path / "other"
+    shutil.copytree(rehearsed[1], other, ignore=shutil.ignore_patterns("volumes", "releases"))
+    path = other / "measurements.json"
+    earlier = json.loads(path.read_text(encoding="utf-8"))
+    earlier["fingerprint"] = "f" * 64
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    with pytest.raises(rehearsal.RefusedError, match="not of this dataset"):
+        rehearsal.regold(locked, other, tmp_path / "new", say=lambda line: None)
+    with pytest.raises(ValueError, match="already exists"):
+        rehearsal.regold(locked, rehearsed[1], tmp_path, say=lambda line: None)
+    assert not (tmp_path / "new").exists()
+
+
+def test_the_command_line_builds_gold_again_only_when_asked_and_refuses_an_unlocked_dataset(locked, rehearsed, tmp_path, small_rules, capsys):
+    plain = tmp_path / "unlocked"
+    writer.generate(SMALL, plain, parts=1, save_by="part")
+    assert rehearsal.main(["--data", str(plain), "--out", str(tmp_path / "o"), "--gold-from", str(rehearsed[1])]) == 2
+    assert "refused:" in capsys.readouterr().out
