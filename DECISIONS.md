@@ -2246,6 +2246,15 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Lesson: "never shown as clear" is a claim about every screen and report; open each one.
 - Related: D-038, C-021
 
+### C-090 - Gold's past-day proof failed on dataset B: two values counted a payment that was not yet recorded
+- Date: 2026-12-09
+- Symptom: the 6C-3 rehearsal of dataset B (6c3_rehearsal_b) finished every stage, but the past-day proof for 31 May 2026 reported two differing rows: `counterparty_profile` CPY_H85FRDYTX500S187, `alerted_payments_to_date` stored 1, rebuilt 0 (1 of 3,930 rows); and `alert_analytics` FUNDS_MOVEMENT, `payments_behind_to_date` 78 against 77 and `amount_behind_usd_to_date` 171,056.79 against 169,510.13 (1 of 8 rows). Dataset A passed the same proof (and everything else).
+- Cause: one payment (TXN_KB94H1GGNA18WWFR, USD 1,546.66) happened on 25 May, was recorded on 2 June, but is linked to an alert raised on 29 May. The two values count the payments behind alerts raised by the day without asking whether each payment had been recorded by that day (`gold/profiles.py` and `gold/analytics.py`, mirrored in `gold/reference_b.py`). The proof rebuilds the day from Silver as recorded by 31 May, where that payment does not yet exist. So Gold used a fact that was recorded after the day. The data holds five such links in A and five in B (a late-recorded payment linked to an alert raised before it was recorded, D-152); only B has one that straddles a proof month end.
+- Kind: correctness, not speed. Both rehearsals finished inside the four-hour limit (A 14,160.9 s, B 9,499.3 s).
+- Fix: NOT FIXED. The approved conditions forbid changing the data, the limits or any check. Proposed (needs approval): count a payment behind an alert only from the day it was recorded (a `posted` condition in the two Gold queries and in the second calculator), then rebuild Gold from the saved Silver of A and B (about 40 minutes each, no Bronze or Silver rework). The datasets, their fingerprints and every validation rule stay exactly as they are; Gold output hashes for A and B would change and be re-recorded.
+- Lesson: the cut-off proof checks one month end only; the same weakness exists on any month end that falls between an alert's date and its payment's recording date.
+- Related: D-152, C-088, D-158
+
 ## Challenge log
 
 ### C-069 - The new datasets were refused by Bronze's fixed row totals
