@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from aml_platform import vault
 from aml_platform.bronze import audit as bronze_audit
 from aml_platform.cloud import DATASETS
 from aml_platform.cloud import job as cloud_job
@@ -1033,6 +1034,9 @@ def write_config(folder, seed):
 def test_the_root_cause_report_refuses_every_dataset_that_is_not_a_development_set(tmp_path, capsys):
     assert diagnose.development_name(write_config(tmp_path / "a", 20261126)) == "A"
     assert diagnose.development_name(write_config(tmp_path / "b", 31000001)) == "B"
+    for label, seed in vault.DEVELOPMENT_SEEDS.items():  # the c6 development sets (D-158)
+        assert diagnose.development_name(write_config(tmp_path / label, seed)) == label
+    assert set(diagnose.DEVELOPMENT_SEEDS) == {20261126, 31000001, *vault.DEVELOPMENT_SEEDS.values()}
     for sealed in (32000001, 33000001, 34000001, 35000001, 1):  # the sealed sets, and any other seed
         with pytest.raises(program.NotAllowed, match="development list"):
             diagnose.development_name(write_config(tmp_path / str(sealed), sealed))

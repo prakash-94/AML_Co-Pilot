@@ -28,7 +28,7 @@ from aml_platform.gold import local as gold_local
 
 # Seeds of the datasets the rules may be examined and tuned on. Every other seed is refused, so
 # a sealed dataset cannot be diagnosed by mistake (D-130, D-133).
-DEVELOPMENT_SEEDS = {20261126: "A", 31000001: "B"}
+DEVELOPMENT_SEEDS = {20261126: "A", 31000001: "B", 61000001: "6C-A", 62000001: "6C-B"}  # see D-158
 
 
 def development_name(data: Path) -> str:

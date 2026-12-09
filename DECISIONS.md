@@ -2078,6 +2078,15 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner (the contents); Claude (the sorting, the intervals, the recommended order).
 - Who decided: the owner (the step and its limits); Claude (the method).
 
+## D-158 - Stage 6C-3: a rehearsal program for locked development data, acceptance rules for story counts and fairness, two seeds for diagnosis
+- Date: 2026-12-08
+- Status: Approved by the owner (stage 6C-3 only; gate G3 follows). Local only.
+- Decision: `python -m aml_platform.rehearsal` takes one locked c6 development dataset through Bronze, Silver and Gold, refuses any other data, runs no detection and no scoring, and stops itself below 10 GB of free disk or after four hours (the owner's limits). `python -m aml_platform.quality.acceptance` judges what the data checker did not: 20 laundering and 40 look-alike stories per typology, 5 per laundering template, 8 per family, two look-alikes per laundering story, and every story customer of a kind its template asks for. The diagnosis program's development list now holds 61000001 and 62000001.
+- Options considered: lifting the 10,000-payment cap of the practice run (rejected: it makes its own data and also runs detection); adding the count rules to the data checker (rejected: they hold only for a dataset of three parts, and the checker's recorded results would no longer compare with step 7); reusing the DM1 rehearsals (rejected: fixed to DM1 data and its row totals).
+- What "fairness" means here: the same rule chooses the customers of both kinds of story, and the proportion is fixed. It does not show that the chosen customers are alike in how they behave; the payment-count margin shows they are not (D-153).
+- Trade-off: the acceptance rules read the development answer key. They refuse every seed that is not a development seed.
+- Who decided: the owner (the three additions and the stop limits); Claude (the method).
+
 ## D-038 - A search or assessment that did not finish is never shown as clear (older application)
 - Date: 2026-12-08 (number reserved on 2026-11-26)
 - Status: Approved by the owner; written and tested on this computer on `production-hardening`. **Not deployed**: `main` and the app deployed in Databricks still have the fault (C-021), so that app should stay out of use.

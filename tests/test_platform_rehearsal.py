@@ -1,0 +1,152 @@
+"""Stage 6C-3 (D-158): the full-size rehearsal program, on a small c6 dataset made in a temporary folder.
+
+The chain, its stop rules and its refusals. The dataset here is the small dry-run recipe, locked for real; the checks
+that only a development dataset may be rehearsed are lowered just enough to let it in.
+"""
+
+import json
+import time
+from collections import namedtuple
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from aml_platform import rehearsal, vault
+from aml_platform.generator import manifest, writer
+from aml_platform.generator.config import C6_DEV, C6_DRY, NORMAL_HALF
+
+SMALL = replace(C6_DRY, payments=5000)
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+Usage = namedtuple("Usage", "total used free")
+
+
+@pytest.fixture(scope="module")
+def locked(tmp_path_factory):
+    """One accepted, locked part of the small c6 dataset."""
+    folder = tmp_path_factory.mktemp("rehearsal_data") / "data"
+    writer.generate(SMALL, folder, parts=1, save_by="part")
+    writer.accept_parts(folder, SMALL, 1, "CHK_TEST")
+    manifest.lock_dataset(folder, SMALL, commit=COMMIT)
+    return folder
+
+
+@pytest.fixture(scope="module")
+def rehearsed(locked, tmp_path_factory):
+    """The whole rehearsal of it, once."""
+    out = tmp_path_factory.mktemp("rehearsal_out") / "run"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rehearsal, "CYCLE", 1)
+        patch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+        patch.setattr(rehearsal, "DISK_FLOOR_BYTES", 0)
+        done = rehearsal.run(locked, out, say=lambda line: None)
+    return done, out
+
+
+def test_the_whole_chain_passes_and_is_written_down(rehearsed):
+    done, out = rehearsed
+    assert (done["status"], done["problems"]) == ("PASSED", [])
+    assert done["bronze"]["rows_loaded"] == done["bronze"]["released_rows"] == done["bronze"]["rows_compared_with_source"]
+    assert done["bronze"]["second_load_added"] == 0 and done["bronze"]["value_check_proof_ok"] and done["bronze"]["late_releases"] == 1
+    assert done["silver"]["rows"] > done["bronze"]["released_rows"] / 2 and done["silver"]["rows_held_in_quarantine"] == 0
+    assert done["gold"]["tables"] == 18 and done["gold"]["second_calculator"]["rows"] > 0 and done["gold"]["cut_off"]["rows"] > 0
+    assert done["lock_still_verifies"] and done["total_seconds"] > 0 and done["lowest_free_disk_gb"] > 0
+    assert json.loads((out / "measurements.json").read_text(encoding="utf-8"))["status"] == "PASSED"
+
+
+def test_it_runs_no_detection_and_leaves_the_data_as_it_was(rehearsed, locked):
+    _, out = rehearsed
+    assert not (out / "detection").exists()
+    assert manifest.verify_lock(locked, SMALL) == []
+    text = Path(rehearsal.__file__).read_text(encoding="utf-8")
+    assert "aml_platform.detection" not in text and "answer_rows" not in text
+
+
+@pytest.mark.parametrize(
+    "change, found",
+    [
+        (lambda d: d["silver"].update(rows_held_in_quarantine=1), "quarantine"),
+        (lambda d: d["bronze"].update(second_load_added=7), "exactly the released rows once"),
+        (lambda d: d["bronze"].update(value_check_proof_ok=False), "value comparison"),
+        (lambda d: d["gold"]["cut_off"].update(failed=["gold.x: 1 of 2"]), "gold cut_off"),
+        (lambda d: d["gold"]["second_calculator"].update(rows=0), "judged nothing"),
+        (lambda d: d["silver"].update(building_again_adds_nothing=False), "building again"),
+    ],
+)
+def test_any_mandatory_result_that_is_wrong_fails_the_run(rehearsed, change, found):
+    done = json.loads(json.dumps(rehearsed[0], default=str))
+    change(done)
+    assert any(found in problem for problem in rehearsal.problems(done))
+
+
+# ---------- the owner's two stop rules ----------
+
+
+def test_the_run_must_stop_below_ten_gigabytes_or_after_four_hours():
+    assert rehearsal.DISK_FLOOR_BYTES == 10 * 10**9 and rehearsal.TIME_LIMIT_SECONDS == 4 * 3600
+    assert rehearsal.reason_to_stop(11 * 10**9, 3600) is None
+    assert "free disk" in rehearsal.reason_to_stop(9 * 10**9, 1)
+    assert "4 hours" in rehearsal.reason_to_stop(50 * 10**9, 4 * 3600 + 1)
+
+
+def test_the_watch_reports_the_first_reason_and_remembers_the_lowest_free_disk(tmp_path, monkeypatch):
+    free = iter([20 * 10**9, 15 * 10**9, 9 * 10**9])
+    monkeypatch.setattr(rehearsal.shutil, "disk_usage", lambda folder: Usage(0, 0, next(free, 9 * 10**9)))
+    monkeypatch.setattr(rehearsal, "WATCH_EVERY_SECONDS", 0.01)
+    told: list[str] = []
+    watch = rehearsal.Watch(tmp_path, told.append)
+    watch.start()
+    until = time.perf_counter() + 5
+    while not told and time.perf_counter() < until:
+        time.sleep(0.01)
+    watch.stop()
+    assert len(told) == 1 and "free disk" in told[0] and watch.lowest_free == 9 * 10**9
+
+
+def test_a_run_that_starts_with_too_little_disk_does_nothing(locked, tmp_path, monkeypatch):
+    monkeypatch.setattr(rehearsal, "CYCLE", 1)
+    monkeypatch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+    monkeypatch.setattr(rehearsal, "DISK_FLOOR_BYTES", 10**18)
+    done = rehearsal.run(locked, tmp_path / "run", say=lambda line: None)
+    assert done["status"] == "STOPPED" and "free disk" in done["stopped_because"] and "bronze" not in done
+    assert not (tmp_path / "run" / "volumes").exists()
+
+
+# ---------- what may be rehearsed ----------
+
+
+@pytest.mark.parametrize(
+    "cfg, parts, lock_problems, why",
+    [
+        (NORMAL_HALF, 3, [], "development seed"),
+        (replace(C6_DEV, seed=123456789), 3, [], "development seed"),  # a seed like a sealed one
+        (C6_DRY, 3, [], "development seed"),
+        (C6_DEV, 1, [], "3 parts"),
+        (C6_DEV, 4, [], "3 parts"),
+        (C6_DEV, 3, ["a file changed"], "lock does not verify"),
+    ],
+)
+def test_only_a_whole_locked_development_dataset_is_admitted(monkeypatch, tmp_path, cfg, parts, lock_problems, why):
+    monkeypatch.setattr(rehearsal, "read_settings", lambda folder: cfg)
+    monkeypatch.setattr(rehearsal.writer, "started_parts", lambda folder, recipe: parts)
+    monkeypatch.setattr(rehearsal.manifest, "verify_lock", lambda folder, recipe: lock_problems)
+    with pytest.raises(rehearsal.RefusedError, match=why):
+        rehearsal.admit(tmp_path)
+
+
+@pytest.mark.parametrize("seed", [61000001, 62000001])
+def test_both_development_datasets_are_admitted(monkeypatch, tmp_path, seed):
+    monkeypatch.setattr(rehearsal, "read_settings", lambda folder: replace(C6_DEV, seed=seed))
+    monkeypatch.setattr(rehearsal.writer, "started_parts", lambda folder, recipe: 3)
+    monkeypatch.setattr(rehearsal.manifest, "verify_lock", lambda folder, recipe: [])
+    assert rehearsal.admit(tmp_path).seed == seed
+
+
+def test_an_unlocked_dataset_and_an_existing_folder_are_refused(locked, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rehearsal, "CYCLE", 1)
+    monkeypatch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+    plain = tmp_path / "unlocked"
+    writer.generate(SMALL, plain, parts=1, save_by="part")
+    assert rehearsal.main(["--data", str(plain), "--out", str(tmp_path / "o1")]) == 2
+    assert rehearsal.main(["--data", str(locked), "--out", str(tmp_path)]) == 2
+    assert capsys.readouterr().out.count("refused:") == 2

@@ -309,7 +309,9 @@ def test_no_bronze_silver_gold_detection_or_cloud_code_imports_the_templates():
             if "generator.c6" in path.read_text(encoding="utf-8"):
                 users.append(path.relative_to(ROOT).as_posix())
     # Only the generator's batch writer and the checker of generated data (which reads the answer key anyway) use them (D-150).
-    assert sorted(users) == ["aml_platform/generator/batches.py", "aml_platform/quality/c6.py", "aml_platform/quality/checks.py"]
+    # The acceptance of a development dataset counts its stories per template, from the answer key (D-158).
+    assert sorted(users) == ["aml_platform/generator/batches.py", "aml_platform/quality/acceptance.py", "aml_platform/quality/c6.py",
+                             "aml_platform/quality/checks.py"]
 
 
 def test_the_default_profile_does_not_use_the_interpreter():
