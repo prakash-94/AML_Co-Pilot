@@ -285,6 +285,14 @@ def test_shards_are_merged_and_a_day_nobody_proved_is_listed(locked, rehearsed, 
     assert proofmatrix.merge([tmp_path / "all"])["missing"] == []
 
 
+def test_every_month_end_of_the_f2_tables_is_proved_in_a_fresh_session(locked, with_f2, tmp_path, small_rules):
+    from aml_platform import proofmatrix
+
+    done = proofmatrix.run(locked, with_f2[1], tmp_path / "f2proofs", say=lambda line: None, f2=True)
+    assert done["status"] == "PASSED" and done["tables"] == "F2" and sorted(done["days"]) == done["month_ends_in_gold"]
+    assert all(d["failed"] == [] and d["rows_checked"] > 0 for d in done["days"].values())
+
+
 def test_the_command_line_refuses_an_unlocked_dataset(locked, tmp_path, small_rules, capsys):
     from aml_platform import proofmatrix
 

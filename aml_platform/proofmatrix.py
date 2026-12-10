@@ -18,6 +18,8 @@ from aml_platform.cloud import job as cloud_job
 from aml_platform.dryrun import peak_memory_mb
 from aml_platform.generator import writer
 from aml_platform.gold import checks, local
+from aml_platform.gold.f2 import checks as f2_checks
+from aml_platform.gold.f2 import schema as f2_schema
 from aml_platform.gold.local import GoldSpark
 
 
@@ -30,13 +32,19 @@ def month_ends(run_sql, build: int = 1) -> list[str]:
     return [str(r["d"])[:10] for r in rows]
 
 
-def prove_day(source: Path, volumes: Path, day: str, build: int = 1) -> dict:
-    """Input: the saved run, a scratch folder, a day. Output: what the proof found, in a fresh session."""
+def prove_day(source: Path, volumes: Path, day: str, build: int = 1, f2: bool = False) -> dict:
+    """Input: the saved run, a scratch folder, a day and whether to prove the F2 tables instead of F1's. Output: what the
+    proof found, in a fresh session.
+    """
     session = GoldSpark(volumes)
     local.restore(session, source / "gold")
     run_sql = cloud_job.sql_runner(session)
     began = time.perf_counter()
-    results = checks.cut_off(run_sql, rehearsal.GOLD, build, day)
+    if f2:
+        log = run_sql(f"SELECT `build`, `f1_build` FROM {rehearsal.GOLD.table(f2_schema.LOG_NAME)} WHERE `status` = 'SUCCEEDED' ORDER BY `build` DESC")[0]
+        results = f2_checks.cut_off(run_sql, rehearsal.GOLD, int(log["build"]), int(log["f1_build"]), day)
+    else:
+        results = checks.cut_off(run_sql, rehearsal.GOLD, build, day)
     return {
         "day": day, "rows_checked": sum(r.rows_checked for r in results), "tables": len(results),
         "failed": checks.failed(results), "seconds": round(time.perf_counter() - began, 1),
@@ -55,7 +63,7 @@ def shard_of(days: list[str], shard: tuple[int, int]) -> list[str]:
 
 
 def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), days: list[str] | None = None,
-        say=print) -> dict:
+        say=print, f2: bool = False) -> dict:
     """Proves the chosen month ends of an earlier rehearsal's Gold, one fresh session each. Output: the result, also
     saved as `proofs.json` in `out` after every day.
 
@@ -79,7 +87,7 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
     if unknown:
         raise ValueError(f"not month ends of this build: {unknown}")
     done = {"data": data.name, "fingerprint": fingerprint, "code": writer.code_version(), "source": str(source),
-            "month_ends_in_gold": every, "chosen": chosen, "status": "RUNNING", "days": {}}
+            "month_ends_in_gold": every, "chosen": chosen, "status": "RUNNING", "days": {}, "tables": "F2" if f2 else "F1"}
     path = out / "proofs.json"
 
     def write() -> None:
@@ -98,7 +106,7 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
     watch.start()
     try:
         for day in chosen:
-            done["days"][day] = prove_day(source, out / "volumes", day)
+            done["days"][day] = prove_day(source, out / "volumes", day, f2=f2)
             say(f"{day}: {done['days'][day]['rows_checked']} rows, failed {done['days'][day]['failed']}, "
                 f"{done['days'][day]['seconds']} s, peak {done['days'][day]['peak_memory_mb']} MB")
             write()
@@ -133,11 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="a new folder")
     parser.add_argument("--shard", default="1/1", help="i/n: prove every n-th month end, starting with the i-th")
     parser.add_argument("--days", help="comma-separated month ends instead of a shard")
+    parser.add_argument("--f2", action="store_true", help="prove the F2 tables (the folder must hold a saved Gold with F2 built)")
     args = parser.parse_args(argv)
     say = lambda line: sys.stdout.write(line + "\n") and sys.stdout.flush()
     try:
         number, count = (int(x) for x in args.shard.split("/"))
-        done = run(args.data, args.source, args.out, (number, count), args.days.split(",") if args.days else None, say)
+        done = run(args.data, args.source, args.out, (number, count), args.days.split(",") if args.days else None, say, args.f2)
     except (rehearsal.RefusedError, ValueError) as error:
         sys.stdout.write(f"refused: {error}\n")
         return 2
