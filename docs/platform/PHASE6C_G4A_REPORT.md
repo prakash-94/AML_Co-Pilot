@@ -1,60 +1,133 @@
-# Stage 6C-4 group 4a, gate G4a report (2026-12-09)
+# Stage 6C-4 group 4a, gate G4a report (2026-12-09; F1 month-end proof results added 2026-12-10)
 
 Branch `production-hardening`. Local stand-in only: nothing ran in Databricks, nothing was deployed, `main`, the baseline tag, the sealed data and the writer and reviewer workspaces were not touched. Groups 4b and 4c are not started. Datasets A and B (`c6_a`, `c6_b`) are accepted **for development use with recorded exceptions** (D-160), not fully accepted: the payment-count gap (pooled mean and median, individuals' median), the inconclusive statistics and the differences in payment amounts and timing between scenario and ordinary customers all still stand. Every number below is a development number on synthetic data and says nothing about real-world performance.
 
 ## 0. Verdict
 
-**Group 4a is built and proved, with one open item: the F1 past-day proof on all 18 month ends is not finished.** A has 11 of 18 month ends proved and B has 6 of 18; none of the proofs run so far failed. The matrix is therefore **not** described as passed. Everything else asked for in the pre-work and in group 4a is done (sections 1 to 6). Commits: six local commits `32abb18` to `507f543` (this report is added by a seventh, documentation-only commit); the full suite and Ruff were run on `507f543`.
+**Group 4a is built, and the past-day proof now passes on all 18 calendar month ends of both datasets: F1 36 of 36 (section 2) and F2 36 of 36 (section 4), with 0 failed rows.** The F1 proofs were run on two code versions (`32abb18` for 17, `7e931af` for 19), and they cover the 18 calendar month ends only, not Gold's last snapshot of 12 October 2027 or the days between month ends (section 3). Acceptance of gate G4a is the owner's decision. Commits: six local commits `32abb18` to `507f543`, with the full suite and Ruff run on `507f543`; this report in a seventh, documentation-only commit (`55159f5`); then `7e931af` (D-163, the session index that made the late F1 proofs feasible, section 7); the results of 10 December are added by a further documentation-only commit.
 
 ## 1. Pre-work (owner's list, D-160)
 
 | Item | Result |
 |---|---|
 | C-088 fixed | The past-day proof now rebuilds as of its own day (`CutPlaces.through`), so it works on a month end on which nothing was recorded. A regression test fails on the old code and passes on the new. |
-| Past-day proof on every month end, fresh session each | **Incomplete**, see section 2. |
+| Past-day proof on every month end, fresh session each | Done, 36 of 36 passed (section 2), later than ordered: group 4a was built first. |
 | Silver tables that cannot be rebuilt by date | 7 of the 22 Silver tables Gold reads: `country`, `location`, `ip_address`, `crypto_wallet`, `commodity`, `alert_history_transaction`, `investigation_case_account` (reasons in `checks.NOT_CUT`). Also two columns of rebuilt tables that hold today's state and are read by Gold: `counterparty.category_code`, `shipment.shipment_status`. A test fails if a table Gold reads is neither rebuilt by date nor listed. |
 | Dollar invoices and missing rates | `gold/pricing.py`: a dollar invoice has rate 1; another currency needs the rate of its own issue date, otherwise `fx_missing` and no dollar value; no nearby date's rate is used. Seven tests. On A and B every invoice (4,246 and 3,320) is in dollars and has a rate row, so no invoice would be incomplete; the non-dollar case is covered by tests only. F1 (frozen) still joins by exact date for every currency. |
 | Dated commodity prices | `pricing.reference_prices`: a range counts only if it started by the day of judgement and covers the invoice's issue date; no later range and no current price is ever substituted; none qualifying means `price_missing`. On A and B every invoice has a price range. F1 (frozen) reads the undated range of `commodity`; those F1 values are not changed. Group 4c will wire this in (Gold does not read `commodity_price_history` yet). |
 | Lateness horizon of 30 days against the generated delays | Payments by days from event to recording, A / B: same day 85.98% / 86.24%; 1 day 3.56% / 3.52%; 2 to 3 days 7.11% / 6.99%; 4 to 15 days 2.78% / 2.68%; 16 to 30 days 0.01% / 0.02%; over 30 days 0.04% (151) / 0.04% (162); never recorded (all rejected) 0.51% / 0.51%. So 30 days covers 99.96% of payments. All payments beyond it were recorded on one day, 28 September 2027, the day after the period end (lags of 31 to 60 days): the generator's late-connected feed, the designed backfill case. The horizon therefore matches this generated data; it is **not** validated against real lateness, and the LATE and BACKFILL modes belong to 6C-5. |
 
-## 2. The past-day proof of the F1 tables on all 18 month ends (INCOMPLETE)
+## 2. The past-day proof of the F1 tables on all 18 month ends: PASSED (36 of 36)
 
-Each month end is proved in a fresh session by `python -m aml_platform.proofmatrix` (shards `1/2` and `2/2` of each dataset). Results recorded in `local_data/6c4_proofs_{a1,a2,b1,b2}/proofs.json`.
+**Status: A 18 of 18, B 18 of 18, total 36 of 36. No proof failed.**
 
-| Month end | Dataset A | Dataset B |
-|---|---|---|
-| 2026-04-30 | passed, 42,431 rows, 41 s | passed, 42,738 rows, 42 s |
-| 2026-05-31 | passed, 42,650 rows, 127 s | passed, 43,000 rows, 306 s |
-| 2026-06-30 | passed, 43,914 rows, 307 s | passed, 44,499 rows, 309 s |
-| 2026-07-31 | passed, 44,965 rows, 580 s | passed, 45,183 rows, 1,083 s |
-| 2026-08-31 | passed, 46,041 rows, 970 s | passed, 46,136 rows, 970 s |
-| 2026-09-30 | passed, 46,616 rows, 1,389 s | passed, 46,533 rows, 2,001 s |
-| 2026-10-31 | passed, 46,713 rows, 1,888 s | not yet proved |
-| 2026-11-30 | passed, 48,679 rows, 2,533 s | not yet proved |
-| 2026-12-31 | passed, 49,258 rows, 3,986 s | not yet proved |
-| 2027-01-31 | passed, 49,088 rows, 4,980 s | not yet proved |
-| 2027-02-28 | passed, 49,676 rows, 6,921 s | not yet proved |
-| 2027-03-31 | not yet proved | not yet proved |
-| 2027-04-30 | not yet proved | not yet proved |
-| 2027-05-31 | not yet proved | not yet proved |
-| 2027-06-30 | not yet proved | not yet proved |
-| 2027-07-31 | not yet proved | not yet proved |
-| 2027-08-31 | not yet proved | not yet proved |
-| 2027-09-30 | not yet proved | not yet proved |
+### 2.1 Result, runtime and code version of every proof
 
-**Status: A 11 of 18, B 6 of 18. No proof run so far has failed. 7 days of A (31 Mar to 30 Sep 2027) and 12 days of B are not yet proved.** Nothing here shows that the unproved month ends pass.
+| Month end | A rows | A seconds | A code | B rows | B seconds | B code |
+|---|---|---|---|---|---|---|
+| 2026-04-30 | 42,431 | 41 | `32abb18` | 42,738 | 42 | `32abb18` |
+| 2026-05-31 | 42,650 | 127 | `32abb18` | 43,000 | 306 | `32abb18` |
+| 2026-06-30 | 43,914 | 307 | `32abb18` | 44,499 | 309 | `32abb18` |
+| 2026-07-31 | 44,965 | 580 | `32abb18` | 45,183 | 1,083 | `32abb18` |
+| 2026-08-31 | 46,041 | 970 | `32abb18` | 46,136 | 970 | `32abb18` |
+| 2026-09-30 | 46,616 | 1,389 | `32abb18` | 46,533 | 2,001 | `32abb18` |
+| 2026-10-31 | 46,713 | 1,888 | `32abb18` | 46,756 | 255 | `7e931af` |
+| 2026-11-30 | 48,679 | 2,533 | `32abb18` | 48,781 | 306 | `7e931af` |
+| 2026-12-31 | 49,258 | 3,986 | `32abb18` | 49,156 | 365 | `7e931af` |
+| 2027-01-31 | 49,088 | 4,980 | `32abb18` | 49,122 | 423 | `7e931af` |
+| 2027-02-28 | 49,676 | 6,921 | `32abb18` | 49,721 | 481 | `7e931af` |
+| 2027-03-31 | 51,289 | 557 | `7e931af` | 51,374 | 552 | `7e931af` |
+| 2027-04-30 | 52,228 | 629 | `7e931af` | 52,235 | 626 | `7e931af` |
+| 2027-05-31 | 53,334 | 705 | `7e931af` | 53,543 | 697 | `7e931af` |
+| 2027-06-30 | 53,677 | 783 | `7e931af` | 53,766 | 775 | `7e931af` |
+| 2027-07-31 | 53,678 | 864 | `7e931af` | 53,711 | 863 | `7e931af` |
+| 2027-08-31 | 54,712 | 955 | `7e931af` | 54,753 | 3,065 | `7e931af` |
+| 2027-09-30 | 53,720 | 1,045 | `7e931af` | 53,696 | 4,100 | `7e931af` |
 
-Earlier, single-session proofs also passed (A: 30 Apr, 31 May, 31 Jul 2026; B: 31 May, 30 Jun, 31 Aug 2026, after the C-090 fix); they are not counted above because they were not run in fresh sessions.
+"Rows" is the number of stored rows compared. "Seconds" is the actual runtime of that proof; the machine's load and power state differed between runs, so the times are not a benchmark. Code versions:
 
-Why it is incomplete:
-- The proof gets slower with every later month (A: 41 s for the first month end, 1,888 s for 31 October, 3,986 s for 31 December, 6,921 s for 28 February), because it rebuilds all of F1's history up to the day in the SQLite stand-in. Extrapolated, but not measured, the last months of A would each pass the four-hour limit while other work shares the computer.
-- A's two shards stopped by themselves at the four-hour limit (6 and 5 days done). B's first shard was stopped by me (not by the limit) to free memory, with its 3 finished days saved; B's second shard ended with `PermissionError: [Errno 13]` after 3 days (cause not confirmed; probably a brief file lock while saving its results file).
-- **The owner's order was to finish this proof before implementing group 4a. I ran it in parallel with the group 4a work instead; if a later month end had failed, the F2 work would have had to be revisited.**
+- `32abb18` (17 proofs, 9 December): `python -m aml_platform.proofmatrix`, one fresh session per day, shards `1/2` and `2/2`. Recorded in `local_data/6c4_proofs_{a1,a2,b1,b2}/proofs.json`.
+- `7e931af` (19 proofs, 10 December): a diagnostic timing program kept outside the repository, calling the same `gold/checks.cut_off`, one fresh process per day, one at a time. B ran through a loader that changes only the two dataset folder paths. Evidence in `E:\AML_diag\f1_index_validation` (B 28 February) and `E:\AML_diag\f1_remaining` (the other 18).
+
+The two versions differ for F1 in two ways: the stand-in index of D-163, and the preparation step of `cut_off` moved into its own function (`cut_places`) so that the F2 proof can share it. The comparisons made are the same.
+
+### 2.2 What was compared, and against what
+
+**Against stored Gold (all 36 proofs).** Each proof rebuilds the 11 tables as of the day from Silver cut after that day, and compares the rebuilt rows with the rows stored Gold holds for that day: every column of the table design, in both directions (rows missing and rows invented). All 11 tables of all 36 proofs had **0 failed rows**, so no value-level difference was found. Only subjects that have a stored row on that day are compared.
+
+Rows per table for the 19 proofs on `7e931af` (the earlier records hold totals only):
+
+| Dataset, month end | account window | customer window | transaction indicator | account profile | customer profile | counterparty profile | business profile | typology indicator | alert analytics | investigation analytics | customer sensitive profile | Total |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A 2027-03-31 | 11,152 | 5,579 | 1,069 | 11,152 | 5,579 | 3,994 | 1,590 | 5,579 | 8 | 8 | 5,579 | 51,289 |
+| A 2027-04-30 | 11,358 | 5,677 | 1,204 | 11,358 | 5,677 | 3,994 | 1,590 | 5,677 | 8 | 8 | 5,677 | 52,228 |
+| A 2027-05-31 | 11,549 | 5,772 | 1,548 | 11,549 | 5,772 | 3,994 | 1,590 | 5,772 | 8 | 8 | 5,772 | 53,334 |
+| A 2027-06-30 | 11,722 | 5,870 | 1,153 | 11,722 | 5,870 | 3,994 | 1,590 | 5,870 | 8 | 8 | 5,870 | 53,677 |
+| A 2027-07-31 | 11,931 | 5,969 | 340 | 11,931 | 5,969 | 3,994 | 1,590 | 5,969 | 8 | 8 | 5,969 | 53,678 |
+| A 2027-08-31 | 12,000 | 6,000 | 1,112 | 12,000 | 6,000 | 3,994 | 1,590 | 6,000 | 8 | 8 | 6,000 | 54,712 |
+| A 2027-09-30 | 12,000 | 6,000 | 120 | 12,000 | 6,000 | 3,994 | 1,590 | 6,000 | 8 | 8 | 6,000 | 53,720 |
+| B 2026-10-31 | 10,210 | 5,119 | 277 | 10,210 | 5,119 | 3,981 | 1,586 | 5,119 | 8 | 8 | 5,119 | 46,756 |
+| B 2026-11-30 | 10,423 | 5,230 | 1,425 | 10,423 | 5,230 | 3,988 | 1,586 | 5,230 | 8 | 8 | 5,230 | 48,781 |
+| B 2026-12-31 | 10,606 | 5,322 | 1,063 | 10,606 | 5,322 | 3,991 | 1,586 | 5,322 | 8 | 8 | 5,322 | 49,156 |
+| B 2027-01-31 | 10,778 | 5,412 | 323 | 10,778 | 5,412 | 3,993 | 1,586 | 5,412 | 8 | 8 | 5,412 | 49,122 |
+| B 2027-02-28 | 10,932 | 5,489 | 306 | 10,932 | 5,489 | 3,993 | 1,586 | 5,489 | 8 | 8 | 5,489 | 49,721 |
+| B 2027-03-31 | 11,166 | 5,595 | 1,066 | 11,166 | 5,595 | 3,994 | 1,586 | 5,595 | 8 | 8 | 5,595 | 51,374 |
+| B 2027-04-30 | 11,339 | 5,681 | 1,237 | 11,339 | 5,681 | 3,994 | 1,586 | 5,681 | 8 | 8 | 5,681 | 52,235 |
+| B 2027-05-31 | 11,592 | 5,797 | 1,575 | 11,592 | 5,797 | 3,994 | 1,586 | 5,797 | 8 | 8 | 5,797 | 53,543 |
+| B 2027-06-30 | 11,745 | 5,870 | 1,200 | 11,745 | 5,870 | 3,994 | 1,586 | 5,870 | 8 | 8 | 5,870 | 53,766 |
+| B 2027-07-31 | 11,945 | 5,974 | 329 | 11,945 | 5,974 | 3,994 | 1,586 | 5,974 | 8 | 8 | 5,974 | 53,711 |
+| B 2027-08-31 | 12,000 | 6,000 | 1,157 | 12,000 | 6,000 | 3,994 | 1,586 | 6,000 | 8 | 8 | 6,000 | 54,753 |
+| B 2027-09-30 | 12,000 | 6,000 | 100 | 12,000 | 6,000 | 3,994 | 1,586 | 6,000 | 8 | 8 | 6,000 | 53,696 |
+
+For these 19, each count was also read separately from the saved Gold and was equal. The stored Gold is the one the earlier proofs used: its 50 table hashes matched the recorded ones (A at the start of both parts of the run, B at the 28 February run), and the saved files' hashes were checked before each later proof and after the last. For the 18 proofs of the final sequence, the dataset locks and the code were checked at the same points, and each proof sent the same 214 statements (kind, name and first 200 characters, dates masked) as the reference run. They wrote no warning and no error.
+
+**Against earlier proofs (historical comparison).** None of the 18 dates of the final sequence, nor B 28 February 2027, had been proved before, so they are compared with stored Gold only. A historical comparison exists for two dates of A, re-proved as diagnostics with the index before it was committed (on `55159f5` plus the uncommitted change): 31 August 2026 (158 s, was 970 s) and 28 February 2027 (508 s, was 6,921 s). Both passed with the same total rows as the `32abb18` proofs (46,041 and 49,676). They are not counted again in the 36.
+
+### 2.3 How the matrix came to be finished, and the earlier stop
+
+- The proof got slower with every later month on `32abb18`: 41 s for the first month end, 6,921 s for A 28 February 2027. A's two shards stopped by themselves at the four-hour limit (6 and 5 days done). B's first shard was stopped by me (not by the limit) to free memory, with its 3 finished days saved.
+- A large part of that time was one match on `digital_session` that grew with the square of the data (C-092). The index of D-163 removed it. The late months then took minutes.
+- B's second shard (`b2`) ended with `PermissionError: [Errno 13] Permission denied`. **The cause is unknown.** What the records show: the message names no file; the third day's result (30 September 2026, passed) is in its `proofs.json`, but neither the line the program prints for that day nor the shard's exit line is in the log, and no traceback was found there. In the code that ran, that line is printed before the results file is saved, so the error probably arose while writing to the log rather than while saving the results. That is an inference, and it does not say why access was denied. The guess first written here (a brief file lock while saving the results file) is withdrawn.
+- The final sequence of 18 was paused once at the owner's request, during A 30 September 2027 (68 of 214 statements done). That partial run is kept and not counted; the date was run again from the start and passed.
+- **The owner's order was to finish this proof before implementing group 4a. I ran it in parallel with the group 4a work instead.** No later month end failed.
 - A faster route (a real local Spark) was proposed. Its benchmark B0 ran the existing practice program, hung at stage 1,694 and was ended by me; B1 and B2 were not run. No Spark code is part of this report's commits.
 
-How to finish it (not started): rerun the remaining days one per process, with the machine to themselves, and ask the owner for a one-off time exception for the days that may pass four hours rather than change the rule; or choose the faster route.
+### 2.4 Two slow proofs: what was observed
 
-## 3. Group 4a: what was built (D-161)
+B 31 August 2027 took 3,065 s and B 30 September 2027 4,100 s; the same dates of A took 955 s and 1,045 s, and B 31 July 2027 took 863 s. Both slow proofs passed, within the four-hour limit.
+
+| Observed | B 31 August | B 30 September |
+|---|---|---|
+| Data read, compared with B 31 July (253.8 GB) | 284.7 GB | 315.2 GB |
+| Processor time of the statements, share of their elapsed time | 1,716 s of 3,064 s (56%) | 3,940 s of 4,100 s (96%) |
+| Processor seconds per GB read (B 31 July: 3.4) | 6.0 | 12.5 |
+
+Windows logged, on 10 December: power source changes at 12:06, 13:05, 13:31 and 13:53; the computer in Modern Standby from 12:19 to 12:46 (with a momentary exit at 12:32). B 31 August ran from about 12:04 to 12:55, B 30 September from about 12:55 to 14:04. The interrupted first run of A 30 September was also slow (12.8 processor seconds per GB), and power source changes were logged during it at 08:38 and 08:39.
+
+**These are observations. That the power or standby events caused the slowdown is not proven.**
+
+## 3. Date range, and what the month-end proof does not cover
+
+Actual dates in datasets A and B (read from their saved Silver and Gold; the same in both unless shown):
+
+| | Earliest | Latest |
+|---|---|---|
+| Payment events (`event_date`) | 2026-04-01 | 2027-09-27 |
+| Records (`posted_ts`, `recorded_date`) | 2026-04-01 | 2027-10-12 |
+| Gold `as_of_date` | 2026-04-01 | 2027-10-12 |
+
+- The events fill the generator's period exactly: 545 days from 1 April 2026 (180 of history, 365 after) end on **27 September 2027**.
+- Records go on after the period: 840 payments of A and 858 of B were recorded from 28 September on, the last on 12 October.
+- Gold's month-end rule takes the earlier of the month's last day and the last recorded day. So the stored Gold has **19** snapshot dates: the 18 calendar month ends from 30 April 2026 to 30 September 2027, and a part-month snapshot on **12 October 2027**.
+- **Why the last proved date is 30 September 2027:** it is the last calendar month end Gold holds, and the proof matrix is defined as the calendar month ends. It lies 3 days after the last event, and uses what was recorded by that day. It is not the end of the records.
+
+**Not covered, so no claim of validity over the whole horizon is made:**
+
+- the **12 October 2027** snapshot has not been proved, for F1 or F2;
+- rows stored under any other date, such as the activity days between month ends (`account_window`, `customer_window`, `transaction_indicator`), are not compared by this proof;
+- records made from 1 to 12 October (151 account-activity rows in A, 150 in B) are not in any proved snapshot.
+
+## 4. Group 4a: what was built (D-161)
 
 Seven tables beside F1, none of F1's touched: `flow_link`, `flow_path`, `flow_path_hop`, `signal_account_daily`, `signal_customer_daily`, `baseline_metric_daily`, `baseline_peer_daily` (plus `build_log_f2`, `feature_catalog_f2`, `proof_activity_f2`). Rolling 3- and 14-day totals; burst ratios and the largest burst; weighted dwell quantiles and forwarded shares; robust baselines with maturity and month-end peer groups; flow links (FIFO within 168 hours) and paths of two to four payments. Every flow link and path hop names Silver payment ids; every F2 daily row is tied to one F1 window row and to the F1 `account_activity` rows (which carry the Silver payment id) inside its stated window.
 
@@ -77,9 +150,9 @@ Times vary with the load of the computer (A's first, aborted attempt built F2 in
 
 Paths: in both datasets no start reached the work limit of 50 paths, so no path is marked `truncated`. Mean delay of a link is about 90 hours.
 
-## 4. Past-day proof of the F2 tables on all 18 month ends: PASSED
+## 5. Past-day proof of the F2 tables on all 18 month ends: PASSED
 
-Each month end proved in a fresh session (`proofmatrix --f2`). 36 of 36 passed, 0 failures.
+Each month end proved in a fresh session (`proofmatrix --f2`). 36 of 36 passed, 0 failures. Like the F1 matrix, it covers the calendar month ends only (section 3).
 
 | Month end | Dataset A | Dataset B |
 |---|---|---|
@@ -102,32 +175,34 @@ Each month end proved in a fresh session (`proofmatrix --f2`). 36 of 36 passed, 
 | 2027-08-31 | passed, 55,311 rows | passed, 55,313 rows |
 | 2027-09-30 | passed, 54,278 rows | passed, 54,260 rows |
 
-## 5. Compatibility with DM1 and the frozen rules
+## 6. Compatibility with DM1 and the frozen rules
 
 The frozen detection rules were run again, with the current code and a Gold rebuilt by the current code, on the original development datasets A and B (DM1). Findings: 711 and 679, identical to the recorded G1 runs in every field except the result id, which includes the detector version (it changed because earlier steps edited files the version covers). The fast-path replay is identical and agrees with Gold on 2,243,126 and 2,221,691 facts (0 different). No F2 code is read by detection. F2 was built only on the c6 datasets.
 
-## 6. Tests and Ruff
+## 7. Tests and Ruff
 
 On a clean copy of `507f543`, in the project `.venv`: **2,331 passed, 0 failed, 0 skipped**, 1 warning (the same third-party `starlette` / `anyio` one), 1 h 35 min 45 s (long because other work shared the computer). Ruff: `ruff check .` and `ruff check aml_copilot tests seed_high_risk_accounts.py` both clean. The previous recorded count was 2,270; **61 tests are new**. A collect-only comparison against the baseline ids (`TEST_BASELINE_IDS.txt`, 1,688): 643 ids added, **0 removed**. Pre-existing test files edited, by adding tests only (no line removed): `test_platform_gold.py` and `test_platform_rehearsal.py`. New files: `test_platform_gold_f2.py` (37 tests), `test_platform_gold_pricing.py` (7). A few tests in these files damage a stored value on purpose and show that the second calculator or the proof catches it.
 
-## 7. Differences from the dictionary, and what is not built
+After this report was first written, `7e931af` (D-163) was committed. On its content (run before the commit, in the working copy, with the uncommitted Spark test left out by `--ignore=tests/test_platform_spark_tables.py`): **2,333 passed, 0 failed, 0 skipped**, the same 1 warning, 35 min 12 s; 2 tests new, 0 removed; both Ruff commands clean.
+
+## 8. Differences from the dictionary, and what is not built
 
 - `shared_destination_customers_30d` is not built: it needs the hub marking of group 4b.
 - A path is every stretch of two to four payments from a start that no link produced, not only the longest chain: the first design failed the past-day proof (C-091).
 - Peer groups exist at month ends only; added columns are listed in D-161.
 - F2 is computed in Python on the machine running the job, not as Spark SQL. At 6,000 customers it needs about 5 to 8 GB of memory (peak 8.2 GB measured). A much larger dataset or Databricks would need a different execution.
 
-## 8. Volume-based columns (for the ablation, D-160)
+## 9. Volume-based columns (for the ablation, D-160)
 
 `schema.VOLUME_COLUMNS` lists the F2 columns that rest on how many payments there are or how much money moves (payment counts and dollars over 3 and 14 days, burst ratios, peak day, active days, net flow ratio, and the value and baseline of the baseline metrics). A detection evaluation that uses F2 must also be run without them and both results shown. Datasets A and B carry the recorded exceptions; nothing here tunes them away.
 
-## 9. Remaining limitations and blockers for group 4b
+## 10. Remaining limitations and blockers for group 4b
 
-1. **The F1 month-end matrix is incomplete** (section 2). The F2 proof reuses F1's rebuild of activity from cut Silver, so F2 inherits any weakness in that rebuild at the month ends not yet proved.
+1. The past-day proof covers calendar month ends only: not the 12 October 2027 snapshot and not the days between month ends (section 3). The F1 results come from two code versions (section 2.1).
 2. Everything ran in the SQLite stand-in on one computer, not Databricks; the stand-in is far slower than Spark for the F1 proof. F2 in Python on the driver would need a decision for Databricks.
 3. The second calculation is a sample; the unsampled rows are covered only by the ordinary checks and the past-day proof.
 4. The 30-day lateness horizon matches the generated data only; no LATE or BACKFILL mode exists (6C-5).
 5. The non-dollar exchange-rate rule and the dated-price rule are tested on made-up rows only (all invoices in A and B are in dollars); Gold does not read `commodity_price_history` yet (4c).
 6. Datasets A and B are accepted for development with exceptions (payment-count gap, inconclusive statistics, amount and timing differences); results on them are development numbers and need the volume-signal ablation.
 7. Group 4b needs the hub marking (`shared_destination_customers_30d`) and a plan for the memory and time of graph tables in the stand-in.
-8. The owner's decision is needed on how to close the F1 matrix before group 4b.
+8. The F1 month-end matrix was closed on 10 December (section 2). Whether to accept gate G4a, and whether the 12 October snapshot must be proved first, is the owner's decision.
