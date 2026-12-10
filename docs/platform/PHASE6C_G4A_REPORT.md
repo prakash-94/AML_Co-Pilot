@@ -4,14 +4,14 @@ Branch `production-hardening`. Local stand-in only: nothing ran in Databricks, n
 
 ## 0. Verdict
 
-**Group 4a is built, and the past-day proof now passes on all 18 calendar month ends of both datasets: F1 36 of 36 (section 2) and F2 36 of 36 (section 4), with 0 failed rows.** The F1 proofs were run on two code versions (`32abb18` for 17, `7e931af` for 19), and they cover the 18 calendar month ends only, not Gold's last snapshot of 12 October 2027 or the days between month ends (section 3). Acceptance of gate G4a is the owner's decision. Commits: six local commits `32abb18` to `507f543`, with the full suite and Ruff run on `507f543`; this report in a seventh, documentation-only commit (`55159f5`); then `7e931af` (D-163, the session index that made the late F1 proofs feasible, section 7); the results of 10 December are added by a further documentation-only commit.
+**Group 4a is built. The past-day proof passes on the 18 calendar month ends of both datasets: F1 36 of 36 (section 2) and F2 36 of 36 (section 5), with 0 failed rows. These are month-end results. They are not validation of every date (section 3).** Some roadmap requirements for group 4a are **not met or have no evidence** (section 11), so this report does not claim that group 4a is complete. Acceptance of gate G4a is the owner's decision. The F1 proofs were run on two code versions (`32abb18` for 17, `7e931af` for 19). Commits: six local commits `32abb18` to `507f543`, with the full suite and Ruff run on `507f543`; this report in a seventh, documentation-only commit (`55159f5`); then `7e931af` (D-163, the session index that made the late F1 proofs feasible, section 7); the results of 10 December are added by a further documentation-only commit.
 
 ## 1. Pre-work (owner's list, D-160)
 
 | Item | Result |
 |---|---|
 | C-088 fixed | The past-day proof now rebuilds as of its own day (`CutPlaces.through`), so it works on a month end on which nothing was recorded. A regression test fails on the old code and passes on the new. |
-| Past-day proof on every month end, fresh session each | Done, 36 of 36 passed (section 2), later than ordered: group 4a was built first. |
+| Past-day proof on every month end, fresh session each | Done for the 18 calendar month ends of each dataset, 36 of 36 passed (section 2), later than ordered: group 4a was built first. Month ends only (section 3). |
 | Silver tables that cannot be rebuilt by date | 7 of the 22 Silver tables Gold reads: `country`, `location`, `ip_address`, `crypto_wallet`, `commodity`, `alert_history_transaction`, `investigation_case_account` (reasons in `checks.NOT_CUT`). Also two columns of rebuilt tables that hold today's state and are read by Gold: `counterparty.category_code`, `shipment.shipment_status`. A test fails if a table Gold reads is neither rebuilt by date nor listed. |
 | Dollar invoices and missing rates | `gold/pricing.py`: a dollar invoice has rate 1; another currency needs the rate of its own issue date, otherwise `fx_missing` and no dollar value; no nearby date's rate is used. Seven tests. On A and B every invoice (4,246 and 3,320) is in dollars and has a rate row, so no invoice would be incomplete; the non-dollar case is covered by tests only. F1 (frozen) still joins by exact date for every currency. |
 | Dated commodity prices | `pricing.reference_prices`: a range counts only if it started by the day of judgement and covers the invoice's issue date; no later range and no current price is ever substituted; none qualifying means `price_missing`. On A and B every invoice has a price range. F1 (frozen) reads the undated range of `commodity`; those F1 values are not changed. Group 4c will wire this in (Gold does not read `commodity_price_history` yet). |
@@ -19,7 +19,7 @@ Branch `production-hardening`. Local stand-in only: nothing ran in Databricks, n
 
 ## 2. The past-day proof of the F1 tables on all 18 month ends: PASSED (36 of 36)
 
-**Status: A 18 of 18, B 18 of 18, total 36 of 36. No proof failed.**
+**Status: A 18 of 18, B 18 of 18, total 36 of 36 month-end proofs. No proof failed. This is not validation of every date (section 3).**
 
 ### 2.1 Result, runtime and code version of every proof
 
@@ -53,7 +53,13 @@ The two versions differ for F1 in two ways: the stand-in index of D-163, and the
 
 ### 2.2 What was compared, and against what
 
-**Against stored Gold (all 36 proofs).** Each proof rebuilds the 11 tables as of the day from Silver cut after that day, and compares the rebuilt rows with the rows stored Gold holds for that day: every column of the table design, in both directions (rows missing and rows invented). All 11 tables of all 36 proofs had **0 failed rows**, so no value-level difference was found. Only subjects that have a stored row on that day are compared.
+**Against stored Gold (all 36 proofs).** Each proof removes from Silver what is dated after the day (section 1 lists what cannot be removed by date), rebuilds F1's account activity from that, and rebuilds the day's rows of the 11 tables. It compares every column of the table design with the stored row. All 11 tables of all 36 proofs had **0 failed rows**.
+
+**Limits of that comparison.** The first version of this section said that all 11 tables are rebuilt from the cut Silver and compared in both directions. Both statements were too strong:
+
+- **Six tables are rebuilt from the cut data only:** `account_window`, `customer_window`, `transaction_indicator`, `counterparty_profile`, `alert_analytics`, `investigation_analytics`.
+- **Five also read stored Gold tables as they are** (the same day's rows): `account_profile`, `customer_profile`, `business_profile`, `typology_indicator`, `customer_sensitive_profile`. The stored `account_window` and `customer_window` rows they read are themselves compared on that day. `customer_features_daily` and `customer_behaviour_daily` are **not** rebuilt by the proof on any date, so what `customer_profile` and `typology_indicator` copy from those two is not tested against later data.
+- **Missing rows:** only subjects with a stored row on the day are compared. A stored row that the rebuild does not reproduce is found. A row that should be stored and is missing is **not** found by this proof; completeness rests on the ordinary checks.
 
 Rows per table for the 19 proofs on `7e931af` (the earlier records hold totals only):
 
@@ -106,7 +112,7 @@ Windows logged, on 10 December: power source changes at 12:06, 13:05, 13:31 and 
 
 **These are observations. That the power or standby events caused the slowdown is not proven.**
 
-## 3. Date range, and what the month-end proof does not cover
+## 3. Month-end results are not full-date validation
 
 Actual dates in datasets A and B (read from their saved Silver and Gold; the same in both unless shown):
 
@@ -121,11 +127,24 @@ Actual dates in datasets A and B (read from their saved Silver and Gold; the sam
 - Gold's month-end rule takes the earlier of the month's last day and the last recorded day. So the stored Gold has **19** snapshot dates: the 18 calendar month ends from 30 April 2026 to 30 September 2027, and a part-month snapshot on **12 October 2027**.
 - **Why the last proved date is 30 September 2027:** it is the last calendar month end Gold holds, and the proof matrix is defined as the calendar month ends. It lies 3 days after the last event, and uses what was recorded by that day. It is not the end of the records.
 
-**Not covered, so no claim of validity over the whole horizon is made:**
+**No claim of validity over the whole date range is made.** What the F1 past-day proof compared, in data rows of the stored Gold:
 
-- the **12 October 2027** snapshot has not been proved, for F1 or F2;
-- rows stored under any other date, such as the activity days between month ends (`account_window`, `customer_window`, `transaction_indicator`), are not compared by this proof;
-- records made from 1 to 12 October (151 account-activity rows in A, 150 in B) are not in any proved snapshot.
+| F1 rows | A | B | Past-day proof |
+|---|---|---|---|
+| The 11 tables, on the 18 calendar month ends | 882,669 | 884,703 | Yes, with the limits of section 2.2 |
+| The 11 tables, every other date including 12 October | 1,083,221 | 1,085,762 | No |
+| Six other tables: `account_activity`, the four daily feature and behaviour tables, `network_edge_daily` | 2,638,207 | 2,644,402 | No, on any date |
+| Total | 4,604,097 | 4,614,867 | 19% compared |
+
+- `transaction_indicator`: a proof compares only the rows dated that day (payment sides recorded that day): 15,361 of 389,868 rows in A and 15,291 of 389,862 in B (3.9%).
+- F2, share of rows dated on the 18 month ends (A / B): flow links 4% / 5%, flow paths 4% / 5%, account signals 36% / 36%, customer signals 22% / 22%, baseline metrics 22% / 22%, peer groups 94% / 95%.
+- **12 October 2027** is a last-recorded-day snapshot, not a calendar month end under D-160. It is outside the calendar month-end proof matrix and has not been proved, for F1 or F2. A separate cutoff proof would remove no later records (cutting after 12 October removes no Silver row and blanks no value, checked on A and B), so it could not detect use of later data. **None of this independently validates the snapshot.**
+- Records made from 1 to 12 October (151 account-activity rows in A, 150 in B) are not in any proved snapshot.
+
+Other checks reach some of these rows. They do not replace the proof:
+
+- The ordinary checks (410, none failed) apply keys and rules to every row, recalculate the 30-day money in and out of every `account_window` row as known on its date, and compare which payment sides `transaction_indicator` holds, and their amounts, with Silver.
+- The F1 second calculator recalculated a sample (100 accounts and 100 customers, plus some with rare facts) on all their dates: 16 tables, 378,209 rows in A and 379,560 in B, no difference (`local_data/6c3_regold_{a,b}/measurements.json`). It does not remove later data; it applies the date rules in separate code, and it needed the same fix as Gold for C-090 (D-159). It does not recalculate `account_activity`.
 
 ## 4. Group 4a: what was built (D-161)
 
@@ -152,7 +171,7 @@ Paths: in both datasets no start reached the work limit of 50 paths, so no path 
 
 ## 5. Past-day proof of the F2 tables on all 18 month ends: PASSED
 
-Each month end proved in a fresh session (`proofmatrix --f2`). 36 of 36 passed, 0 failures. Like the F1 matrix, it covers the calendar month ends only (section 3).
+Each month end proved in a fresh session (`proofmatrix --f2`). 36 of 36 passed, 0 failures. Like the F1 matrix, it covers the calendar month ends only (section 3). It rebuilds F2 from F1's activity rebuilt from the cut Silver, takes the list of account and customer days from the stored F1 window tables, and compares in both directions.
 
 | Month end | Dataset A | Dataset B |
 |---|---|---|
@@ -198,11 +217,39 @@ After this report was first written, `7e931af` (D-163) was committed. On its con
 
 ## 10. Remaining limitations and blockers for group 4b
 
-1. The past-day proof covers calendar month ends only: not the 12 October 2027 snapshot and not the days between month ends (section 3). The F1 results come from two code versions (section 2.1).
+1. The past-day proof covers calendar month ends only, and within them has the limits of section 2.2. The F1 results come from two code versions (section 2.1).
 2. Everything ran in the SQLite stand-in on one computer, not Databricks; the stand-in is far slower than Spark for the F1 proof. F2 in Python on the driver would need a decision for Databricks.
-3. The second calculation is a sample; the unsampled rows are covered only by the ordinary checks and the past-day proof.
+3. The second calculations are samples; unsampled rows are covered by the ordinary checks and, on the proved dates only, by the past-day proof.
 4. The 30-day lateness horizon matches the generated data only; no LATE or BACKFILL mode exists (6C-5).
 5. The non-dollar exchange-rate rule and the dated-price rule are tested on made-up rows only (all invoices in A and B are in dollars); Gold does not read `commodity_price_history` yet (4c).
 6. Datasets A and B are accepted for development with exceptions (payment-count gap, inconclusive statistics, amount and timing differences); results on them are development numbers and need the volume-signal ablation.
 7. Group 4b needs the hub marking (`shared_destination_customers_30d`) and a plan for the memory and time of graph tables in the stand-in.
-8. The F1 month-end matrix was closed on 10 December (section 2). Whether to accept gate G4a, and whether the 12 October snapshot must be proved first, is the owner's decision.
+8. The F1 month-end matrix was closed on 10 December (section 2). The requirements in section 11 are open.
+
+## 11. Open requirements and decisions
+
+Found on 10 December while checking group 4a against its written requirements. The first version of this report did not name them. Nothing below is completed.
+
+### 11.1 Rollback implementation and rollback tests: UNRESOLVED
+
+- **Required by:** PHASE6C_ROADMAP.md, "6C-4 Gold F2": "Each group is built with its hand-worked tests, the second-calculator reconciliation, the "no look-ahead" test, the migration and rollback tests and a measurement of rows and seconds on DEV1 (and a half-size run for scaling)." PHASE6C_GOLD_DATA_DICTIONARY.md section 6, "Tests required before any table is accepted", Rollback rows: "Mark a new build `ROLLED_BACK` and read through the "latest good build" view" and "Drop all new tables" (the frozen rules still give identical findings).
+- **State:** no F2 rollback test exists. The first one cannot pass today without new code: `build_log_f2` allows only `STARTED` and `SUCCEEDED` (`gold/f2/schema.py`), `choose_build` treats any `SUCCEEDED` build as done, and F2 has no "latest good build" view. For the second, the frozen rules were rerun on a DM1 Gold that has no F2 tables (section 6), which is not the same test.
+
+### 11.2 F2 tables are not in the migration registry: NOT MET, needs implementation
+
+- **Required by:** PHASE6C_ROADMAP.md, "Amendment 1", row 8: "**Versioned migrations.** All additive changes go through the migration registry (D-141): ordered, checksummed, applied once, rolled back only for the last one, history never edited." The amendment says that where it differs from the text above it, it governs. The same row is in PHASE6C_GOLD_DATA_DICTIONARY.md, "Amendment 1", row 8. D-141: "Every table or column stage 6C adds goes through an ordered registry of migrations."
+- **State:** the ten F2 tables (seven, plus `build_log_f2`, `feature_catalog_f2`, `proof_activity_f2`) are created by `gold/f2/build.provision`. The registry (`aml_platform/migrations/versions.py`) holds only M001 and M002.
+- **Work needed, not done:** a new migration for the F2 tables, F2 provisioning through the registry, and tests (applied once; rolling back drops only the F2 tables; other tables unchanged). Rolling back a migration is designed to drop the tables that migration created. It could satisfy the "drop all new tables" requirement of 11.1 only after an actual test demonstrates that exactly the F2 tables are dropped and all pre-existing tables remain unchanged (with the dictionary's pass condition quoted in 11.1 also met). No such test exists or has been run, so this is not completed evidence. It would not satisfy the "mark a build ROLLED_BACK" requirement. A change to the files in `gold/f2` changes the F2 code fingerprint, so it would need to be shown that the F2 values are unchanged.
+
+### 11.3 Half-size scaling run and performance record
+
+- **Required by:** the roadmap sentence quoted in 11.1 ("and a half-size run for scaling"); dictionary section 6, Performance, "Size and time": "Each table's rows and build seconds are recorded on development data; time per row is stable between a half-size and a full-size dataset (no hidden quadratic growth); budgets are set after the first measurement and then enforced".
+- **Half-size run: not done. PROPOSED WAIVER, NOT APPROVED, needs the owner's approval:** postpone it to group 4b, which needs a plan for memory and time anyway (section 10, item 7). Until it is run, how F2's time and memory grow with size is unmeasured.
+- **Build seconds per table: MISSING** (only the total F2 build time was recorded, section 4). **Performance budgets: MISSING** (none set). No waiver is proposed for either.
+
+### 11.4 The 12 October snapshot, and a reading for the owner
+
+- **12 October 2027 snapshot: classified by the owner (10 December).** It is a last-recorded-day snapshot, not a calendar month end under D-160, although Gold's month-end rule gives it month-end rows. It is outside the calendar month-end proof matrix, and a separate cutoff proof would remove no later records. **This does not independently validate the snapshot** (section 3).
+- **Incremental against full build** (dictionary section 6, Reconciliation): F2 has no day-by-day processing. The roadmap puts the incremental runner in 6C-5, so it is read here as not due in 4a.
+
+A full-population run of the second calculator would reach more rows than the sample does. No written acceptance criterion asks for it; it has not been run and is not counted here.
