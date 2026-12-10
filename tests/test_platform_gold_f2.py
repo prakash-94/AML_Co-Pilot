@@ -71,6 +71,11 @@ def test_the_seven_tables_are_described_once_and_are_not_f1_tables():
         assert len(names) == len(set(names)) and set(t.key) <= set(names) and "feature_set_version" in names
 
 
+def test_the_volume_columns_for_the_ablation_exist_in_the_tables():
+    for name, columns in schema.VOLUME_COLUMNS.items():
+        assert set(columns) <= {c.name for c in schema.table(name).columns}, name
+
+
 def test_the_catalog_holds_one_row_for_every_column():
     assert len(schema.catalog_rows()) == sum(len(t.columns) for t in schema.tables())
     assert {r["feature_set_version"] for r in schema.catalog_rows()} == {"F2"}

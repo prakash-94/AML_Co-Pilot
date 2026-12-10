@@ -230,6 +230,19 @@ def flow_path_hop() -> Table:
     return Table("flow_path_hop", cols, ("path_id", "hop_index", "feature_set_version"), ("hop_index >= 1 AND hop_index <= 4",))
 
 
+# Columns whose value rests on how many payments there are or how much money moves (D-160). Scenario customers have more
+# payments than ordinary ones in datasets A and B, so a detection evaluation must also be run with these left out (the
+# volume-signal ablation) and the two results shown side by side.
+VOLUME_COLUMNS = {
+    "signal_account_daily": (
+        "tx_count_3d", "tx_count_14d", "in_usd_3d", "in_usd_14d", "out_usd_3d", "out_usd_14d", "tx_burst_ratio_7d_90d",
+        "in_burst_ratio_7d_90d", "out_burst_ratio_7d_90d", "peak_day_tx_count_30d", "active_days_30d", "net_flow_ratio_30d",
+    ),
+    "signal_customer_daily": ("own_accounts_active_7d",),
+    "baseline_metric_daily": ("value_30d", "base_median", "base_mad", "robust_z"),  # IN_USD, OUT_USD, TX_COUNT, CASH_USD rows
+}
+
+
 @lru_cache(maxsize=1)
 def tables() -> tuple[Table, ...]:
     """Output: the F2 group 4a tables, in the order they are built."""
