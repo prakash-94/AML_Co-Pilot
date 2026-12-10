@@ -95,6 +95,8 @@ Each group is built with its hand-worked tests, the second-calculator reconcilia
 
 **Gates G4a, G4b, G4c:** each ends with a short measured report (rows, seconds, tests) and an unchanged-existing-tables proof. **Stop after each.**
 
+**Status of 4a (2026-12-09, D-160, D-161):** built and proved on datasets A and B (all seven tables, 130 ordinary checks, the independent second calculation, the F2 past-day proof on all 18 month ends of each dataset, every Silver and F1 table unchanged, frozen rules reproduced; 2,331 tests passed, Ruff clean); evidence in PHASE6C_G4A_REPORT.md. **One item is open: the F1 past-day proof on all 18 month ends is incomplete (A 11 of 18, B 6 of 18, no failures so far).** Gate G4a waits for the owner's decision; 4b and 4c are not approved.
+
 ### 6C-5 Detection framework
 | Work | Done when |
 |---|---|

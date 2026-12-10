@@ -66,6 +66,9 @@ Each row is one full run on a clean temporary copy of the commit, with the comma
 | D-038 fix (older application) | `c2a7cf5` | 2,228 | 2,228 | 0 | 0 | 50 (`test_incomplete_search.py`) | 0 | 88 min 53 s (why so long was not measured) |
 | 6C-3 (D-158) | `00c7b94` | 2,261 | 2,261 | 0 | 0 | 33 (`test_platform_rehearsal.py` 20, `test_platform_c6_acceptance.py` 13) | 0 | 54 min |
 | C-090 fix (D-159) | `2e9498e` | 2,270 | 2,270 | 0 | 0 | 9 (3 in `test_platform_gold.py`, 6 in `test_platform_rehearsal.py`) | 0 | 32 min 27 s |
+| 6C-4 pre-work and group 4a (D-160, D-161) | `507f543` | 2,331 | 2,331 | 0 | 0 | 61 (`test_platform_gold_f2.py` 37, `test_platform_gold_pricing.py` 7, `test_platform_gold.py` 3, `test_platform_rehearsal.py` 14) | 0 | 1 h 35 min 45 s (other work shared the computer) |
+
+**Group 4a details.** The same one third-party warning. A collect-only comparison of the 2,331 ids against `TEST_BASELINE_IDS.txt` (1,688 ids): 643 ids added, none removed. Pre-existing test files edited, by adding tests only (no line removed): `test_platform_gold.py` (+42 lines) and `test_platform_rehearsal.py` (+136 lines). The run was on a clean copy of `507f543`; `ruff check .` and the project's own Ruff command were clean. The earlier run on `cf9a754` (before the last commit) gave 2,330 passed.
 
 **Step 1 details.** The same one third-party warning as the baseline. No pre-existing test file was edited; two files were added (`tests/test_platform_versions.py`, and `tests/dm1_baseline.json`, the frozen DM1 structure the new tests read). Code changed: `aml_platform/model.py` and `docs/design/model_spec.py`; they are exercised by `tests/test_platform_versions.py`, `tests/test_data_model.py` (51 tests, unchanged and passing), `tests/test_platform_parts.py` (the pinned pilot and half fingerprints, unchanged and passing) and, through the default data model, the generator, quality, Bronze, Silver and Gold tests.
 
