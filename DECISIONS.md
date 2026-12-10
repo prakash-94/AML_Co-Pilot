@@ -2087,6 +2087,17 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off: the acceptance rules read the development answer key. They refuse every seed that is not a development seed.
 - Who decided: the owner (the three additions and the stop limits); Claude (the method).
 
+## D-163 - One index in the local stand-in so that the past-day proof matches sessions from the payments
+- Date: 2026-12-10
+- Status: Approved by the owner (this index only, with its test, the Gold test files and one timed proof of dataset A, 31 August 2026). Local only; not committed when written.
+- Decision: `aml_platform/gold/local.py` `INDEXES` for `digital_session` also holds `("session_id",)`, added last so the two existing indexes keep their names. It is built when a stand-in is filled or a saved one is restored; saved files are not changed. The proof's SQL, its checks, every Gold definition and the data are unchanged.
+- Why: C-092. Without the index SQLite started the proof's session match at the customers and read every payment out once for each session.
+- Measured, dataset A, 31 August 2026, fresh session, same timing wrapper: the session statement took 854.2 s before and 0.21 s with the index. The whole proof took 1,216.9 s before and 158.2 s with it (970.2 s is what the matrix recorded for this date). The proof gave 46,041 rows in 11 tables and no failure, with every table's rows judged equal to the run before.
+- Plans, on empty tables: of 212 queries of the normal Gold build only the session match changes, and it reads the tables in the same order, now through this index instead of one SQLite builds for itself; of 180 queries of the proof only the session match changes, and its order changes to start from the payments.
+- Limitations: (1) the total speed-up is not all due to the index. Statements whose plan and SQL did not change also ran about 2.3 times faster in the second run, and loading the saved file took 1.7 s against 5.0 s, so the computer was slower during the first run; the cause is not known. (2) Measured on one date of one dataset; the later month ends have not been timed with the index. (3) It affects only the SQLite stand-in; Databricks has its own query planner. (4) The month ends proved before this change were proved without the index. (5) The other slow statements (window totals, earlier payments, money in before) are not helped by it.
+- Options considered: a four-column index on `digital_session` (same plan, larger); indexes on `payment_transaction` (did not fix the plan, or changed five other plans); table statistics (did not fix it and made the normal build's plan slow); changing the proof's SQL (not allowed).
+- Who decided: the owner; Claude (the method).
+
 ## D-161 - Gold F2 group 4a: rolling signals, bursts, baselines, flow links and paths
 - Date: 2026-12-09
 - Status: Approved by the owner (group 4a only, after the D-160 pre-work). Local only; 4b and 4c are not started.
@@ -2280,6 +2291,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Fix: all three fixed, with tests. Found by looking at the real page in a browser with made-up records, and by comparing the report SQL (run in local Spark) record by record with the web list.
 - Lesson: "never shown as clear" is a claim about every screen and report; open each one.
 - Related: D-038, C-021
+
+### C-092 - The past-day proof matched sessions the wrong way round and read every payment once per session
+- Date: 2026-12-10
+- Symptom: the F1 past-day proof grew much faster than the data: 41 s for the first month end of dataset A and 6,921 s for 28 February 2027, so the month-end matrix could not be finished within the four-hour limit.
+- Cause (the largest part): one statement, the match of payments to online sessions (`gold_ti_session`), took 344 of 421 s at 30 June and 854 of 1,217 s at 31 August. The proof reads Silver through views cut off after the day, and SQLite then started from the customers, looked up each customer's sessions and, for every session, read all outgoing payments. The normal build starts from the payments, so it never showed there.
+- How it was found: timing each SQL statement of two proofs with a wrapper outside the project, then comparing query plans on empty tables.
+- Fix: D-163, one index on the session id in the stand-in. Not a change to the proof or its results.
+- Not settled: whether the rest of the proof grows too fast, and whether the late month ends now fit within four hours.
+- Lesson: when a slow program is only "slow with more data", time its parts before estimating; and a plan seen in one program is not the plan of another that reads the same tables through views.
+- Related: D-163, C-088, D-160
 
 ### C-091 - The first path design failed the past-day proof: a "complete chain" depends on later links
 - Date: 2026-12-09

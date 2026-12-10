@@ -1418,3 +1418,38 @@ def test_the_pass_marks_are_those_measured_in_the_rehearsal():
     assert rows["transaction_indicator"] < rows["account_activity"]
     assert rows["account_window"] == rows["account_features_daily"] == rows["account_behaviour_daily"]
     assert rows["customer_window"] == rows["customer_features_daily"] == rows["customer_behaviour_daily"]
+
+
+# ── C-092 / D-163: matching payments to sessions must start from the payments, in the proof as in the build ──
+def session_match_plan(folder, statements) -> list[str]:
+    """Input: a folder and the statements a run would send. Output: SQLite's plan for the working table that matches
+    payments to online sessions, on empty tables indexed as a restored stand-in is. Only views are created, and nothing
+    is read: it is a plan, not a timing.
+    """
+    spark = GoldSpark(folder)
+    tables.provision(runner(spark), GOLD, SILVER_READ)
+    for full in list(spark.columns):
+        spark.index(full)
+    for statement in statements:
+        found = re.fullmatch(r"CREATE OR REPLACE TEMP VIEW (\w+) AS (SELECT .*)", statement, re.DOTALL)
+        if not found:
+            continue
+        if found[1] == "gold_ti_session":
+            plan = spark.db.execute("EXPLAIN QUERY PLAN " + spark._translate(found[2])).fetchall()
+            return [row[-1] for row in plan if row[-1].startswith(("SCAN", "SEARCH"))]
+        spark._answer(statement)
+    raise AssertionError("no statement makes gold_ti_session")
+
+
+@pytest.mark.parametrize("run", ["past-day proof", "ordinary build"])
+def test_the_session_match_starts_from_the_payments_and_looks_each_session_up_by_its_id(tmp_path, run):
+    if run == "past-day proof":
+        sent = []
+        checks.cut_off(lambda q: sent.append(q) or [{"n": 1, "missing": 0, "extra": 0}], GOLD, 1, "2026-05-31")
+    else:
+        steps, _ = indicators.transaction_indicator_views(GOLD, 1)
+        sent = [f"CREATE OR REPLACE TEMP VIEW {name} AS {query}" for name, query in steps]
+    plan = session_match_plan(tmp_path, sent)
+    assert plan[0].startswith("SCAN t"), plan  # the payments, not the customers
+    assert any("digital_session" in line and "(session_id=?)" in line for line in plan), plan
+    assert not any("(direction=?)" in line for line in plan), plan  # never all payments out for each session

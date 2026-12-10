@@ -147,7 +147,9 @@ INDEXES = {
     "business": (("business_id",),),
     "account_holder": (("account_id",), ("customer_id",)),
     "customer": (("customer_id",), ("address_token",)),
-    "digital_session": (("customer_id", "session_date"), ("device_id",)),
+    # session_id: without it SQLite starts the past-day proof's session match from the customers and
+    # reads every payment out once for each session (C-092, D-163). Added last, so the others keep their names.
+    "digital_session": (("customer_id", "session_date"), ("device_id",), ("session_id",)),
     "kyc_profile": (("customer_id",),),
 }
 
