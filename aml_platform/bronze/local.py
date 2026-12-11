@@ -70,6 +70,17 @@ def _text(value) -> str | None:
     return None if value is None else str(value)
 
 
+def append_only_triggers(full: str) -> dict[str, str]:
+    """Output: trigger name -> the one definition that makes a table append-only here."""
+    return {
+        f"{full} no {change}": (
+            f'CREATE TRIGGER "{full} no {change}" BEFORE {change} ON "{full}" '
+            f"BEGIN SELECT RAISE(ABORT, 'this table is append-only'); END"
+        )
+        for change in ("UPDATE", "DELETE")
+    }
+
+
 class LocalSpark:
     """The part of a Spark session that Bronze uses."""
 
@@ -169,11 +180,8 @@ class LocalSpark:
         self.db.execute(f'CREATE TABLE "{full}" ({columns})')
         self.columns[full], self.rules[full] = [(n, k) for n, k, _ in listed], {}
         if "'delta.appendOnly' = 'true'" in statement:
-            for change in ("UPDATE", "DELETE"):
-                self.db.execute(
-                    f'CREATE TRIGGER "{full} no {change}" BEFORE {change} ON "{full}" '
-                    f"BEGIN SELECT RAISE(ABORT, 'this table is append-only'); END"
-                )
+            for definition in append_only_triggers(full).values():
+                self.db.execute(definition)
         return []
 
     def _insert(self, full: str, statement: str) -> list[dict]:
@@ -215,7 +223,22 @@ class LocalSpark:
         if found := re.match(r"CREATE TABLE (\S+) \((.*)\) USING DELTA", statement):
             return self._create_table(found, statement)
         if found := re.fullmatch(r"SHOW TBLPROPERTIES (\S+)", statement):
-            return [{"key": f"delta.constraints.{c}", "value": ""} for c in self.rules[found[1]]]
+            full = found[1]
+            shown = [
+                {"key": f"delta.constraints.{name}", "value": rule}
+                for name, rule in self.rules[full].items()
+            ]
+            # Here the append-only setting is two triggers. Only their exact definitions on this
+            # table count: another trigger of the same name may let an edit through.
+            held = dict(
+                self.db.execute(
+                    "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?",
+                    (full,),
+                )
+            )
+            if all(held.get(name) == sql for name, sql in append_only_triggers(full).items()):
+                shown.append({"key": "delta.appendOnly", "value": "true"})
+            return shown
         if found := re.fullmatch(r"ALTER TABLE (\S+) ADD CONSTRAINT (\S+) CHECK \((.*)\)", statement):
             self.rules[found[1]][found[2]] = found[3]
             return []

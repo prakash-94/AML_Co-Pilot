@@ -2087,6 +2087,25 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off: the acceptance rules read the development answer key. They refuse every seed that is not a development seed.
 - Who decided: the owner (the three additions and the stop limits); Claude (the method).
 
+## D-165 - Migration safeguards: strict order, safe retry and roll-back, no applying again, old registries refused (stage 6C-4 step S2)
+- Date: 2026-12-10
+- Status: Accepted by the owner (2026-12-11). Local only: tested in the SQLite stand-in; not committed when written. Adds to D-141. It does not accept stage 6C-4 or gate G4a.
+- Decision: the registry of migrations (a "migration" is a versioned change to the tables) works like this.
+  1. Order: the applied migrations are always the first N of the list. `apply_all` applies what is pending, in order; `apply_next` applies exactly one, and only when all earlier ones are applied.
+  2. History: four events (`APPLY_STARTED`, `APPLIED`, `ROLLBACK_STARTED`, `ROLLED_BACK`), numbered, in a table that refuses edits. An interrupted apply or roll-back is finished by calling it again, with the definition the attempt was started with.
+  3. A migration that reached `APPLIED` and was then rolled back is never applied again. One that never reached `APPLIED` may be rolled back, corrected and applied.
+  4. Ownership: a migration refuses tables that already exist and records what it will create. Roll-back checks all of those tables first and drops only them. Added columns stay; a column of the same name that no earlier attempt of that migration recorded is refused.
+  5. A registry in the earlier format is refused by `events`, `history`, `status`, `apply_all`, `apply_next` and `roll_back` and left as it is. It is recognised by its columns, append-only protection and rules, not only by a missing `sequence` column. There is no upgrade.
+  6. Reading creates nothing. Apply and roll-back refuse a catalog this project did not make.
+  7. In the stand-in, a table's properties now include its rule texts and whether it is append-only. Append-only counts only when both triggers are on that table with exactly the definition table creation writes.
+  - The checksums of M001 and M002 are unchanged. The finding tables are now created only by a migration that adds columns to them.
+- Why: faults in the earlier framework (C-094). The roadmap (Amendment 1, row 8) requires migrations "applied once, rolled back only for the last one, history never edited". D-141 called the history append-only, but nothing enforced it.
+- Options considered: applying again after a roll-back (the earlier behaviour, which a test required: rejected, because the requirement says applied once); letting a later migration be applied on its own (the first S2 design: rejected, it could run ahead of earlier ones); upgrading an old registry in place (not done: the owner chose refusal; no supported workflow was found that had used one, and Databricks was not checked); judging append-only by trigger names (the first version: rejected, look-alike triggers passed); trying an UPDATE and a DELETE during the check (rejected: it needs a write, and one row cannot show that a conditional trigger blocks all rows).
+- Trade-offs: with strict order, rolling back an applied migration ends that database's progress through the list; the registry offers no way back, so the data is rebuilt. A half-applied migration whose code was edited must be restored before it can be retried or rolled back; there is no override.
+- Limitations: no lock, so concurrent runs are not supported; `events`, `history` and `status` do not check that the numbers run 1, 2, 3; for tables that migrations create, rule texts, empty-or-not and append-only are not checked; a table or column re-created by hand with the same shape cannot be told apart; rules and exact triggers rebuilt by hand pass; nothing is verified on Databricks; the F2 tables are not in the registry.
+- Evidence: `tests/test_platform_migration_registry.py` (new, 166 tests); `tests/test_platform_migrations.py` (9 tests; one assertion changed from "can be applied again" to "is refused"; no test removed). Agreed 16-file regression set: 1,303 passed, 0 failed, 0 skipped (20 min 2 s). `tests/test_platform_practice6c.py`: 8 passed. Both Ruff commands clean. Full standard test suite on the S1/S2 working tree: 2,549 passed, 0 failed, 0 skipped, in 35 min 18 s. Both agreed Ruff checks passed. One third-party Starlette deprecation warning. The untracked Spark test file and tests_spark/ were excluded. This was not a clean-copy run. The roadmap's rerun of the frozen rules on datasets A and B was not run.
+- Who decided: the owner (the scope, refusing old registries, never applying again, acceptance); Claude (the method).
+
 ## D-164 - A Gold F2 build succeeds only when every table reads back as computed (stage 6C-4 step S1)
 - Date: 2026-12-10
 - Status: Accepted by the owner. Local only; not committed when written. Adds to D-161. It does not accept stage 6C-4 or gate G4a.
@@ -2302,6 +2321,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Fix: all three fixed, with tests. Found by looking at the real page in a browser with made-up records, and by comparing the report SQL (run in local Spark) record by record with the web list.
 - Lesson: "never shown as clear" is a claim about every screen and report; open each one.
 - Related: D-038, C-021
+
+### C-094 - The migration framework could drop a table it had not created, and could misreport its history
+- Date: 2026-12-10
+- Symptom: none seen in use (no program outside the tests ran it). Found while designing step S2 and reproduced.
+- Faults: applying M002 alone also created the finding tables; a roll-back dropped a table that existed before, with its row; an edited definition made a roll-back drop another table; history rows could be deleted; a roll-back against a catalog this project did not make created a registry table there; reading the status created one; a column of the wrong type was recorded as applied; two events in the same second gave the wrong status.
+- Cause: nothing recorded which tables a migration owned, history was ordered by time, and the registry table was neither protected nor checked.
+- Found later, during the owner's reviews of the fix: an old registry with a `sequence` column added by hand was not recognised, and a refused apply added a rule to it; look-alike triggers counted as append-only; a half-applied migration could be rolled back with an edited definition.
+- Fix: D-165.
+- Lesson: "append-only" written in a document is not a safeguard until code enforces it and a test tries to break it.
+- Related: D-141, D-165
 
 ### C-093 - A stopped Gold F2 build could be marked succeeded with rows missing
 - Date: 2026-12-10

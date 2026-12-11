@@ -105,9 +105,10 @@ def test_only_the_last_migration_can_be_rolled_back_and_only_its_own_tables_are_
     assert not set(M002.tables) & shown and set(M001.tables) <= shown  # M001 untouched
     assert {name: fingerprint(run_sql, name) for name in existing_names()} == before
     assert migrations.status(run_sql, PLACES)["M002"]["event"] == "ROLLED_BACK"
-    assert migrations.apply_all(spark, run_sql, PLACES, MIGRATIONS, stamp(4)) == ["M002"]  # it can be applied again
+    with pytest.raises(MigrationError, match="not applied again"):  # applied once only (row 8)
+        migrations.apply_all(spark, run_sql, PLACES, MIGRATIONS, stamp(4))
     history = [(r["migration_id"], r["event"]) for r in migrations.history(run_sql, PLACES)]
-    assert history == [("M001", "APPLIED"), ("M002", "APPLIED"), ("M002", "ROLLED_BACK"), ("M002", "APPLIED")]
+    assert history == [("M001", "APPLIED"), ("M002", "APPLIED"), ("M002", "ROLLED_BACK")]
 
 
 def test_rolling_back_the_first_migration_leaves_the_added_columns_and_every_old_table(session):
