@@ -2087,6 +2087,17 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off: the acceptance rules read the development answer key. They refuse every seed that is not a development seed.
 - Who decided: the owner (the three additions and the stop limits); Claude (the method).
 
+## D-164 - A Gold F2 build succeeds only when every table reads back as computed (stage 6C-4 step S1)
+- Date: 2026-12-10
+- Status: Accepted by the owner. Local only; not committed when written. Adds to D-161. It does not accept stage 6C-4 or gate G4a.
+- Decision: before an F2 build is marked `SUCCEEDED`, each of its tables and its catalog is read back and compared with the rows computed now. The comparison is a fingerprint (SHA-256) of every row, sorted with duplicates kept, then one fingerprint of those, plus the row count. Values are first put into one form: missing stays missing (never empty text); whole numbers; money rounded half up to the column's places; other numbers as their shortest exact text; true or false; times as the same instant in UTC with any fraction kept (a time that cannot be read fails the check). The build number, run and time written are not part of the content. An empty table is written and then checked. An unfinished build whose stored rows differ is left untouched and never marked succeeded; a new build number is used for the rebuild. If rows just written do not read back as computed, the build stops.
+- Why: C-093.
+- Options considered: comparing row counts (ruled out by the owner: a count cannot show a damaged value); removing the unfinished rows and writing them again (not done: nothing earlier is overwritten, D-107).
+- Trade-offs: every table is read back, which costs time and memory; not measured at full size. A build already marked `SUCCEEDED` is returned as it is and not compared again. `gold/f2/build.py` is part of F2's code fingerprint, so the F2 evidence on datasets A and B was produced under the earlier fingerprint; they have not been rebuilt.
+- Not included: no `FAILED` or `ROLLED_BACK` status, no "latest good build" view, no change to the tables.
+- Evidence: `tests/test_platform_gold_f2.py` went from 37 to 87 tests (50 new, none removed). 15-file regression set: 1,137 passed, 0 failed, 0 skipped (20 min 55 s). Both Ruff commands clean. Practice data only; datasets A and B were not opened. Full standard test suite on the S1/S2 working tree: 2,549 passed, 0 failed, 0 skipped, in 35 min 18 s. Both agreed Ruff checks passed. One third-party Starlette deprecation warning. The untracked Spark test file and tests_spark/ were excluded. This was not a clean-copy run.
+- Who decided: the owner (the requirements and the review); Claude (the method).
+
 ## D-163 - One index in the local stand-in so that the past-day proof matches sessions from the payments
 - Date: 2026-12-10
 - Status: Approved by the owner (this index only, with its test, the Gold test files and one timed proof of dataset A, 31 August 2026). Local only; not committed when written.
@@ -2291,6 +2302,16 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Fix: all three fixed, with tests. Found by looking at the real page in a browser with made-up records, and by comparing the report SQL (run in local Spark) record by record with the web list.
 - Lesson: "never shown as clear" is a claim about every screen and report; open each one.
 - Related: D-038, C-021
+
+### C-093 - A stopped Gold F2 build could be marked succeeded with rows missing
+- Date: 2026-12-10
+- Symptom: none seen in a run. Found in a read-only design review of group 4a.
+- Cause: when a build was resumed, any table that already held at least one row for it was skipped as finished. Rows are written in batches of 100,000, so a stop between batches left part of a table, and the next run marked the whole build succeeded.
+- How it was shown: the 14 first new tests all failed on the old `gold/f2/build.py`.
+- Fix: D-164. The owner's review of the first fix found that one instant written two ways (`.5` and `.500000`, or another time offset) compared as different; times are now compared as instants.
+- Not checked: whether any saved build of datasets A or B holds such a gap (saved data was not opened).
+- Lesson: "has rows" is not "is complete".
+- Related: D-164, D-161, D-107
 
 ### C-092 - The past-day proof matched sessions the wrong way round and read every payment once per session
 - Date: 2026-12-10

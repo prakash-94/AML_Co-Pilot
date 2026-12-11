@@ -7,11 +7,12 @@ fail when a stored value is damaged.
 
 import hashlib
 import re
-from datetime import date
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from aml_platform.dryrun import content_hash
 from aml_platform.gold import FORBIDDEN_COLUMNS, SILVER_READ, f2, local
 from aml_platform.gold import checks as f1_checks
 from aml_platform.gold import schema as f1_schema
@@ -405,3 +406,442 @@ def test_the_f2_past_day_proof_writes_only_to_its_own_scratch_table(fresh):
     before = count("proof_activity")
     checks.cut_off(run_sql, PRACTICE, f2_build, f1_build, "2026-05-07")
     assert count("proof_activity") == before and count(schema.SCRATCH_NAME) > 0
+
+
+# ── an interrupted, damaged or half-written build (stage 6C-4 step S1) ──
+# Everything here works on the made-up practice world in temporary folders.
+TABLES = [t.name for t in schema.tables()]
+WITH_CATALOG = [*TABLES, schema.CATALOG_NAME]
+
+
+class Interrupted(RuntimeError):
+    """Stands for the program being stopped."""
+
+
+@pytest.fixture(scope="module")
+def f1_only(tmp_path_factory):
+    """The practice world with F1 built and nothing of F2, saved: (folder, F1 build)."""
+    spark, verdict = practised(tmp_path_factory.mktemp("f2_f1_only"))
+    folder = tmp_path_factory.mktemp("f2_f1_saved")
+    local.save(spark, folder)
+    return folder, verdict["build"]["build"]
+
+
+@pytest.fixture
+def unbuilt(f1_only, tmp_path):
+    """Output: (session, runner, F1 build) on a private copy that has no F2 tables yet."""
+    spark = GoldSpark(tmp_path)
+    local.restore(spark, f1_only[0])
+    return spark, runner(spark), f1_only[1]
+
+
+def run_build(unbuilt) -> dict:
+    """Output: what one F2 build call did."""
+    spark, run_sql, f1_build = unbuilt
+    return build.build(spark, run_sql, PRACTICE, f1_build, "F2_S1", NOW)
+
+
+def statuses(run_sql, number: int) -> list[str]:
+    """Output: the log lines of one build number."""
+    found = run_sql(
+        f"SELECT `status` FROM {PRACTICE.table(schema.LOG_NAME)} WHERE `build` = {number}"
+    )
+    return sorted((r["status"] for r in found), key=["STARTED", "SUCCEEDED"].index)
+
+
+def stored(run_sql, table: str, number: int) -> list[dict]:
+    """Output: one build's rows of a table."""
+    return run_sql(f"SELECT * FROM {PRACTICE.table(table)} WHERE `_gold_build` = {number}")
+
+
+def same_as_a_clean_build(run_sql, number: int, world) -> list[str]:
+    """Output: the tables of a build that differ from those of a build that was never interrupted.
+    """
+    return [
+        n
+        for n in WITH_CATALOG
+        if content_hash(stored(run_sql, n, number)) != content_hash(rows(world, n))
+    ]
+
+
+def stop_during(patch, table: str, after_batches: int) -> None:
+    """Writes one row a time and stops the program when `table` has had that many batches."""
+    real, seen = build.bronze_tables.append, []
+
+    def append(spark, run_sql, full, columns, batch):
+        if full == PRACTICE.table(table):
+            if len(seen) == after_batches:
+                raise Interrupted(table)
+            seen.append(len(batch))
+        real(spark, run_sql, full, columns, batch)
+
+    patch.setattr(build, "BATCH", 1)
+    patch.setattr(build.bronze_tables, "append", append)
+
+
+def stop_before_success(patch) -> None:
+    """Stops the program when every table is written and the build is about to be marked as
+    succeeded.
+    """
+    real = build._log
+
+    def log(*args):
+        if args[6] == "SUCCEEDED":
+            raise Interrupted("before SUCCEEDED")
+        real(*args)
+
+    patch.setattr(build, "_log", log)
+
+
+def empty(patch, table: str) -> None:
+    """Makes one table rightly hold no row."""
+    real = build.compute_each
+
+    def compute_each(*args, **kwargs):
+        for name, found in real(*args, **kwargs):
+            yield name, [] if name == table else found
+
+    patch.setattr(build, "compute_each", compute_each)
+
+
+def interrupted(unbuilt, monkeypatch, stop, *details) -> None:
+    """Runs a build that is stopped part way."""
+    with monkeypatch.context() as patch:
+        stop(patch, *details)
+        with pytest.raises(Interrupted):
+            run_build(unbuilt)
+
+
+@pytest.mark.parametrize("table", ["flow_link", "signal_account_daily"])
+def test_a_build_stopped_between_batches_is_never_marked_succeeded(
+    unbuilt, world, monkeypatch, table
+):
+    _, run_sql, f1_build = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_during, table, 1)
+    assert statuses(run_sql, 1) == ["STARTED"] and len(stored(run_sql, table, 1)) == 1
+    again = run_build(unbuilt)
+    assert statuses(run_sql, 1) == ["STARTED"]  # the half-written build never succeeds
+    assert (again["build"], again["abandoned_build"]) == (2, 1)
+    assert statuses(run_sql, 2) == ["STARTED", "SUCCEEDED"]
+    assert len(stored(run_sql, table, 1)) == 1  # nothing was topped up or deleted
+    assert same_as_a_clean_build(run_sql, 2, world) == []
+    results, examples = checks.run(
+        run_sql, PRACTICE, 2, f1_build
+    )  # the independent second calculator among them
+    assert examples == [] and [r.table + " " + r.rule_id for r in results if not r.passed] == []
+
+
+def test_a_build_stopped_between_tables_keeps_the_whole_ones_and_fills_the_rest(
+    unbuilt, world, monkeypatch
+):
+    _, run_sql, _ = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_during, "signal_account_daily", 0)
+    again = run_build(unbuilt)
+    assert (again["build"], again["abandoned_build"]) == (1, None)
+    assert again["kept_from_earlier_attempt"] == TABLES[:3] and again["filled"] == TABLES[3:]
+    assert (
+        statuses(run_sql, 1) == ["STARTED", "SUCCEEDED"]
+        and same_as_a_clean_build(run_sql, 1, world) == []
+    )
+
+
+def test_a_build_stopped_just_before_success_is_checked_and_not_written_again(
+    unbuilt, world, monkeypatch
+):
+    _, run_sql, _ = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_before_success)
+    assert statuses(run_sql, 1) == ["STARTED"]
+    held = {n: len(stored(run_sql, n, 1)) for n in WITH_CATALOG}
+    again = run_build(unbuilt)
+    assert (again["build"], again["abandoned_build"], again["filled"]) == (1, None, [])
+    assert again["kept_from_earlier_attempt"] == TABLES and statuses(run_sql, 1) == [
+        "STARTED",
+        "SUCCEEDED",
+    ]
+    assert {n: len(stored(run_sql, n, 1)) for n in WITH_CATALOG} == held
+    assert same_as_a_clean_build(run_sql, 1, world) == []
+
+
+@pytest.mark.parametrize(
+    "table, damage",
+    [
+        (
+            "signal_account_daily",
+            "UPDATE {t} SET tx_count_14d = tx_count_14d + 1 WHERE account_id = 'A1'",
+        ),
+        (
+            "signal_account_daily",
+            "UPDATE {t} SET round_amount_share_30d = NULL WHERE round_amount_share_30d IS NOT NULL",
+        ),
+        ("flow_link", "DELETE FROM {t} WHERE out_transaction_id = 'P02'"),
+        ("flow_path", "INSERT INTO {t} SELECT * FROM {t} LIMIT 1"),
+        ("flow_path_hop", "UPDATE {t} SET amount_usd = amount_usd + 0.01 WHERE hop_index = 1"),
+        (
+            schema.CATALOG_NAME,
+            "UPDATE {t} SET meaning = 'something else' WHERE column_name = 'account_id'",
+        ),
+    ],
+    ids=["changed", "emptied", "missing-row", "duplicated-row", "one-cent", "catalog"],
+)
+def test_damaged_rows_of_an_unfinished_build_are_not_reused(
+    unbuilt, world, monkeypatch, table, damage
+):
+    spark, run_sql, _ = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_before_success)
+    full = f'"{PRACTICE.table(table)}"'
+    assert spark.db.execute(damage.format(t=full)).rowcount > 0
+    again = run_build(unbuilt)
+    assert statuses(run_sql, 1) == ["STARTED"]
+    assert (again["build"], again["abandoned_build"]) == (2, 1)
+    assert (
+        statuses(run_sql, 2) == ["STARTED", "SUCCEEDED"]
+        and same_as_a_clean_build(run_sql, 2, world) == []
+    )
+
+
+def test_a_table_that_is_rightly_empty_builds_and_resumes(unbuilt, monkeypatch):
+    _, run_sql, _ = unbuilt
+    empty(monkeypatch, "flow_path_hop")
+    interrupted(unbuilt, monkeypatch, stop_before_success)
+    again = run_build(unbuilt)
+    assert (again["build"], again["abandoned_build"], again["rows"]["flow_path_hop"]) == (
+        1,
+        None,
+        0,
+    )
+    assert statuses(run_sql, 1) == ["STARTED", "SUCCEEDED"]
+
+
+def test_rows_in_a_table_that_should_be_empty_are_not_reused(unbuilt, monkeypatch):
+    _, run_sql, _ = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_before_success)
+    empty(monkeypatch, "flow_path_hop")
+    again = run_build(unbuilt)
+    assert (again["build"], again["abandoned_build"], again["rows"]["flow_path_hop"]) == (2, 1, 0)
+    assert statuses(run_sql, 1) == ["STARTED"]
+
+
+def test_rows_that_do_not_read_back_as_written_stop_the_build(unbuilt, monkeypatch):
+    spark, run_sql, _ = unbuilt
+    real = build.store
+
+    def store(spark_, run_sql_, places, table, found, number, run_id, now):
+        written = real(spark_, run_sql_, places, table, found, number, run_id, now)
+        if table == "signal_account_daily":
+            spark.db.execute(f'UPDATE "{PRACTICE.table(table)}" SET tx_count_3d = tx_count_3d + 1')
+        return written
+
+    monkeypatch.setattr(build, "store", store)
+    with pytest.raises(build.StoredContentError, match="signal_account_daily"):
+        run_build(unbuilt)
+    assert (
+        statuses(run_sql, 1) == ["STARTED"] and statuses(run_sql, 2) == []
+    )  # no automatic second attempt
+
+
+def test_the_content_digest_depends_on_every_value_and_duplicate_but_not_on_order_or_form():
+    kinds = {
+        "name": "STRING",
+        "amount": "DECIMAL(18,2)",
+        "n": "INT",
+        "share": "DOUBLE",
+        "flag": "BOOLEAN",
+        "day": "DATE",
+        "at": "TIMESTAMP",
+    }
+    columns = list(kinds.items())
+    row = {
+        "name": "a",
+        "amount": "12.50",
+        "n": 3,
+        "share": 0.1,
+        "flag": True,
+        "day": "2026-05-07",
+        "at": "2026-05-07 09:00:00",
+    }
+    read_back = {
+        "name": "a",
+        "amount": 12.5,
+        "n": "3",
+        "share": 0.1,
+        "flag": "true",
+        "day": date(2026, 5, 7),
+        "at": datetime(2026, 5, 7, 9, tzinfo=UTC),
+    }
+    other = {**row, "name": "b"}
+    digest = lambda found: build.content_digest(found, columns)
+    assert digest([row]) == digest([read_back])
+    assert digest([row, other]) == digest([other, row])
+    assert (
+        digest([row])[1] == 1
+        and digest([row, row])[1] == 2
+        and digest([row, row])[0] != digest([row])[0]
+    )
+    changes = [
+        ("name", "b"),
+        ("name", ""),
+        ("name", None),
+        ("amount", "12.51"),
+        ("amount", None),
+        ("n", 4),
+        ("share", 0.1000000000000001),
+        ("flag", False),
+        ("flag", None),
+        ("day", "2026-05-08"),
+        ("at", "2026-05-07 09:00:01"),
+        ("at", "2026-05-07 09:00:00.5"),
+    ]
+    for name, value in changes:
+        assert digest([{**row, name: value}]) != digest([row]), (name, value)
+    assert digest([{**row, "name": None}]) != digest([{**row, "name": ""}])
+    assert digest([{**row, "share": -0.0}]) == digest([{**row, "share": 0.0}])
+
+
+# ── timestamps: one instant, one form ──
+def digest_of_a_time(value) -> tuple[str, int]:
+    """Output: the digest of a table of one row holding one timestamp."""
+    return build.content_digest([{"at": value}], [("at", "TIMESTAMP")])
+
+
+MINUS_SIX = timezone(timedelta(hours=-6))
+
+
+@pytest.mark.parametrize(
+    "expected, written",
+    [
+        (
+            "2026-05-07 09:00:00.5",
+            ["2026-05-07 09:00:00.5", "2026-05-07 09:00:00.500", "2026-05-07 09:00:00.500000"],
+        ),
+        (
+            "2026-05-07 09:00:00",
+            ["2026-05-07 09:00:00", "2026-05-07 09:00:00.0", "2026-05-07 09:00:00.000000"],
+        ),
+        ("2026-05-07 09:00:00", ["2026-05-07 09:00:00", "2026-05-07T09:00:00"]),
+        (
+            "2026-05-07 09:00:00",
+            [
+                "2026-05-07T09:00:00Z",
+                "2026-05-07T09:00:00+00:00",
+                "2026-05-07 09:00:00+0000",
+                "2026-05-07 09:00:00-00:00",
+                datetime(2026, 5, 7, 9, tzinfo=UTC),
+            ],
+        ),
+        (
+            "2026-05-07 09:00:00",
+            [
+                "2026-05-07 11:00:00+02:00",
+                "2026-05-07 03:00:00-06:00",
+                "2026-05-07T14:30:00+05:30",
+                datetime(2026, 5, 7, 3, tzinfo=MINUS_SIX),
+            ],
+        ),
+        ("2026-05-07 23:30:00", ["2026-05-07 23:30:00Z", "2026-05-08 01:30:00+02:00"]),
+        ("2025-12-31 23:00:00", ["2025-12-31 23:00:00Z", "2026-01-01 05:00:00+06:00"]),
+        ("2026-05-07 09:00:00.25", ["2026-05-07 09:00:00.25Z", "2026-05-07 11:00:00.250000+02:00"]),
+        ("2026-05-07 09:00:00.1234567", ["2026-05-07T09:00:00.12345670Z"]),
+    ],
+    ids=[
+        "half",
+        "whole",
+        "separator",
+        "utc",
+        "offsets",
+        "midnight",
+        "year",
+        "both",
+        "seven-digits",
+    ],
+)
+def test_one_instant_has_one_form_however_it_is_written(expected, written):
+    assert [build._canonical(v, "TIMESTAMP") for v in written] == [expected] * len(written)
+    assert {digest_of_a_time(v) for v in written} == {digest_of_a_time(expected)}
+
+
+@pytest.mark.parametrize(
+    "one, other",
+    [
+        ("2026-05-07 09:00:00.5", "2026-05-07 09:00:00.05"),
+        ("2026-05-07 09:00:00.000001", "2026-05-07 09:00:00.000002"),
+        ("2026-05-07 09:00:00.1234567", "2026-05-07 09:00:00.1234568"),
+        ("2026-05-07 09:00:00", "2026-05-07 09:00:00.0000001"),
+        ("2026-05-07 09:00:00+00:00", "2026-05-07 09:00:00+02:00"),
+        ("2026-05-07 09:00:00Z", "2026-05-07 09:00:00-00:01"),
+        ("2026-05-07 09:00:00", "2026-05-08 09:00:00"),
+    ],
+)
+def test_different_instants_stay_different(one, other):
+    assert digest_of_a_time(one) != digest_of_a_time(other)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "yesterday",
+        "2026-05-07",
+        "2026-05-07 09:00",
+        "2026-13-07 09:00:00",
+        "2026-05-07 25:00:00",
+        "2026-05-07 09:00:60",
+        "2026-05-07 09:00:00.",
+        "2026-05-07 09:00:00+2",
+        "2026-05-07 09:00:00+02",
+        "2026-05-07 09:00:00+05:99",
+        "2026-05-07 09:00:00+24:00",
+        "2026-05-07 09:00:00 CST",
+        "0001-01-01 00:00:00+01:00",
+        date(2026, 5, 7),
+    ],
+)
+def test_a_time_that_cannot_be_read_safely_fails_the_comparison(value):
+    with pytest.raises(build.UnreadableValue):
+        digest_of_a_time(value)  # even against itself it is never taken as equal
+
+
+def test_a_missing_time_is_still_only_missing():
+    assert (
+        digest_of_a_time(None) == digest_of_a_time(None) != digest_of_a_time("2026-05-07 09:00:00")
+    )
+
+
+def test_stored_times_written_another_way_are_accepted(unbuilt, monkeypatch):
+    spark, run_sql, _ = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_before_success)
+    full = f'"{PRACTICE.table("flow_path_hop")}"'
+    another = "replace(event_ts, ' ', 'T') || '.000000+00:00'"
+    assert spark.db.execute(f"UPDATE {full} SET event_ts = {another}").rowcount > 0
+    again = run_build(unbuilt)
+    assert (again["build"], again["abandoned_build"]) == (1, None)
+    assert statuses(run_sql, 1) == ["STARTED", "SUCCEEDED"]
+
+
+@pytest.mark.parametrize("change", ["event_ts || '.5'", "'yesterday'"], ids=["later", "unreadable"])
+def test_stored_times_that_differ_or_cannot_be_read_are_not_reused(
+    unbuilt, world, monkeypatch, change
+):
+    spark, run_sql, _ = unbuilt
+    interrupted(unbuilt, monkeypatch, stop_before_success)
+    full = f'"{PRACTICE.table("flow_path_hop")}"'
+    assert spark.db.execute(f"UPDATE {full} SET event_ts = {change}").rowcount > 0
+    again = run_build(unbuilt)
+    assert (again["build"], again["abandoned_build"]) == (2, 1)
+    assert statuses(run_sql, 1) == ["STARTED"]
+    assert same_as_a_clean_build(run_sql, 2, world) == []
+
+
+def test_a_time_that_reads_back_unreadable_stops_the_build(unbuilt, monkeypatch):
+    spark, run_sql, _ = unbuilt
+    real = build.store
+
+    def store(spark_, run_sql_, places, table, found, number, run_id, now):
+        written = real(spark_, run_sql_, places, table, found, number, run_id, now)
+        if table == "flow_path_hop":
+            spark.db.execute(f"UPDATE \"{PRACTICE.table(table)}\" SET event_ts = 'yesterday'")
+        return written
+
+    monkeypatch.setattr(build, "store", store)
+    with pytest.raises(build.StoredContentError, match="flow_path_hop"):
+        run_build(unbuilt)
+    assert statuses(run_sql, 1) == ["STARTED"] and statuses(run_sql, 2) == []

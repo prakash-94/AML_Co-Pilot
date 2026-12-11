@@ -3,12 +3,18 @@
 `compute` turns the inputs into plain row dictionaries; `store` writes them; `build` does both under a numbered,
 fingerprinted, resumable build, like F1 (D-107): the same inputs and code build nothing twice, changed code or inputs
 make a new number, and nothing earlier is overwritten. F1 tables are only read.
+
+A build is marked SUCCEEDED only when every table, read back, holds exactly the rows computed for
+it. An unfinished build whose stored rows differ is left as it is and a new number is built instead.
 """
 
 import hashlib
+import json
+import re
 from calendar import monthrange
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 from aml_platform.bronze import tables as bronze_tables
@@ -27,6 +33,25 @@ from aml_platform.gold.f2.baselines import robust_z
 
 BATCH = 100_000
 FILES = ("__init__.py", "baselines.py", "build.py", "flows.py", "schema.py", "signals.py", "source.py")
+# Which build, run and time wrote a row: not part of its content.
+LINEAGE_COLUMNS = frozenset(name for name, _, _ in LINEAGE)
+MONTH = re.compile(r"\d{4}-\d{2}")
+# Day, space or T, time, any number of fraction digits, then nothing, Z or an offset.
+TIMESTAMP = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?", re.ASCII
+)
+
+
+class StoredContentError(RuntimeError):
+    """A table's stored rows are not the rows computed for it, so its build must not succeed."""
+
+
+class EarlierRowsDiffer(StoredContentError):
+    """The rows an earlier, unfinished attempt left in a table are not the rows computed now."""
+
+
+class UnreadableValue(StoredContentError):
+    """A value that cannot be read safely as its column type, so it is never taken as equal."""
 
 
 def iso(day: int | None) -> str | None:
@@ -236,6 +261,195 @@ def count(run_sql, places: Places, table: str, build: int) -> int:
     return int(run_sql(f"SELECT count(*) AS n FROM {places.table(table)} WHERE `_gold_build` = {int(build)}")[0]["n"])
 
 
+def _utc(text: str) -> str:
+    """Input: a timestamp as text. Output: it as `YYYY-MM-DD HH:MM:SS` in UTC, followed by its
+    fraction of a second without closing zeros (nothing when the fraction is zero). A time with no
+    offset is UTC already: that is how F2 writes its times.
+    Raises UnreadableValue for anything else.
+
+    The fraction is kept as digits, because Python's own reader drops those past the sixth.
+    """
+    found = TIMESTAMP.fullmatch(text)
+    if not found:
+        raise UnreadableValue(f"not a timestamp: {text!r}")
+    day, clock, fraction, zone = found.groups()
+    try:
+        moment = datetime.fromisoformat(f"{day} {clock}")
+        if zone and zone != "Z":
+            hours, minutes = int(zone[1:3]), int(zone[-2:])
+            if hours > 23 or minutes > 59:
+                raise ValueError("no such offset")
+            offset = timedelta(hours=hours, minutes=minutes)
+            moment = moment - offset if zone[0] == "+" else moment + offset
+    except (ValueError, OverflowError) as error:
+        raise UnreadableValue(f"not a timestamp: {text!r}") from error
+    fraction = (fraction or "").rstrip("0")
+    return moment.isoformat(sep=" ") + (f".{fraction}" if fraction else "")
+
+
+def _canonical(value, kind: str):
+    """Input: a value and its column type. Output: the one form it has in a digest, whether it was
+    computed here or read back from a table. A number or flag that cannot be read as its type is
+    kept as text, so that it shows as a difference. A timestamp that cannot be read raises
+    UnreadableValue.
+
+    Missing stays missing (never the same as empty text). INT is a whole number. DECIMAL is rounded
+    half up to the column's places, as the stored column is. DOUBLE is the shortest text that gives
+    the same number back, with -0.0 as 0.0. BOOLEAN is true or false however it was written.
+    TIMESTAMP is the instant in UTC (see `_utc`). DATE and STRING are the text itself.
+    """
+    if value is None:
+        return None
+    text = str(value)
+    if kind == "BOOLEAN":
+        return {"true": True, "1": True, "false": False, "0": False}.get(text.lower(), text)
+    if kind == "TIMESTAMP":
+        return _utc(text)
+    try:
+        if kind in ("INT", "BIGINT"):
+            number = Decimal(text)
+            return int(number) if number == number.to_integral_value() else text
+        if kind.startswith("DECIMAL"):
+            unit = Decimal(1).scaleb(-int(kind.rstrip(")").split(",")[1]))
+            return f"{Decimal(text).quantize(unit, rounding=ROUND_HALF_UP):f}"
+        if kind == "DOUBLE":
+            return repr(float(text) + 0.0)
+    except (InvalidOperation, ValueError, OverflowError):
+        return text
+    return text
+
+
+def _row_hash(row: dict, columns: list[tuple[str, str]]) -> bytes:
+    """Output: the SHA-256 of one row: its canonical values as a JSON list, in the table's column
+    order.
+    """
+    values = [_canonical(row[name], kind) for name, kind in columns]
+    return hashlib.sha256(
+        json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).digest()
+
+
+def _digest_of(hashes: list[bytes]) -> tuple[str, int]:
+    """Input: row hashes. Output: (SHA-256 over the sorted hashes, how many). Sorting makes the
+    order of the rows irrelevant; every copy of a repeated row keeps its place, so duplicates
+    change the result.
+    """
+    return hashlib.sha256(b"".join(sorted(hashes))).hexdigest(), len(hashes)
+
+
+def content_digest(rows: list[dict], columns: list[tuple[str, str]]) -> tuple[str, int]:
+    """Input: rows and (column, type) pairs. Output: (digest of their content, number of rows)."""
+    return _digest_of([_row_hash(row, columns) for row in rows])
+
+
+def stored_digest(
+    run_sql, places: Places, table: str, columns: list[tuple[str, str]], number: int
+) -> tuple[str, int]:
+    """Output: the digest of what one table holds for one build, read back. A table with a day
+    column is read a month at a time, so that a large one is never held as rows all at once.
+    """
+    listed = ", ".join(f"`{name}`" for name, _ in columns)
+    mine = f"FROM {places.table(table)} WHERE `_gold_build` = {int(number)}"
+    parts = [""]
+    if any(name == "as_of_date" for name, _ in columns):
+        months = [
+            r["m"] for r in run_sql(f"SELECT DISTINCT substr(`as_of_date`, 1, 7) AS m {mine}")
+        ]
+        # A stored day that is not a date goes into no command: the table is then read whole.
+        if all(m is None or MONTH.fullmatch(str(m)) for m in months):
+            parts = [
+                " AND `as_of_date` IS NULL"
+                if m is None
+                else f" AND substr(`as_of_date`, 1, 7) = '{m}'"
+                for m in months
+            ]
+    hashes: list[bytes] = []
+    for part in parts:
+        hashes += [_row_hash(row, columns) for row in run_sql(f"SELECT {listed} {mine}{part}")]
+    return _digest_of(hashes)
+
+
+def _stored_as_computed(
+    run_sql,
+    places: Places,
+    table: str,
+    columns: list[tuple[str, str]],
+    rows: list[dict],
+    number: int,
+    write,
+) -> bool:
+    """Makes sure a table holds exactly these rows for a build: writes them when it holds none, then
+    reads back and compares. `rows` is emptied once they are written and hashed, to free memory.
+    Output: True when written now.
+
+    Raises EarlierRowsDiffer when rows were there before and differ, StoredContentError when the
+    rows just written do not read back as computed. A stored value that cannot be read counts as
+    differing; a computed one raises UnreadableValue before anything is written.
+    """
+    expected = content_digest(rows, columns)
+    held = count(run_sql, places, table, number)
+    if not held:
+        write()
+    rows.clear()
+    found, reason = None, ""
+    try:
+        found = stored_digest(run_sql, places, table, columns, number)
+    except UnreadableValue as unread:
+        reason = f" ({unread})"
+    if found != expected:
+        kind = EarlierRowsDiffer if held else StoredContentError
+        raise kind(
+            f"{table}: build {number} does not hold the {expected[1]} rows computed for it{reason}"
+        )
+    return not held
+
+
+def _fill(
+    spark, run_sql, places: Places, inputs: Inputs, number: int, run_id: str, now: str, say
+) -> tuple[list[str], list[str]]:
+    """Completes and verifies every F2 table and the catalog for one build number. Output: (tables
+    written now, tables found already whole). Raises StoredContentError.
+    """
+    filled, kept = [], []
+    for table, rows in compute_each(inputs):
+        total = len(rows)
+        columns = [
+            (n, kind) for n, kind, _ in schema.description(table)[0] if n not in LINEAGE_COLUMNS
+        ]
+
+        def write(table=table, rows=rows):
+            """Writes the computed rows of this table."""
+            store(spark, run_sql, places, table, rows, number, run_id, now)
+
+        if _stored_as_computed(run_sql, places, table, columns, rows, number, write):
+            filled.append(table)
+            say(f"gold f2 {table}: {total} rows for build {number}")
+        else:
+            kept.append(table)
+    catalog = [
+        {**r, "_gold_build": number, "_run_id": run_id, "_built_at": now}
+        for r in schema.catalog_rows()
+    ]
+    columns = [(c.name, c.kind) for c in schema.catalog_columns()]
+
+    def write_catalog(rows=tuple(catalog)):
+        """Writes the catalog rows of this build."""
+        bronze_tables.append(
+            spark, run_sql, places.table(schema.CATALOG_NAME), _catalog_description(), list(rows)
+        )
+
+    _stored_as_computed(
+        run_sql, places, schema.CATALOG_NAME, columns, catalog, number, write_catalog
+    )
+    return filled, kept
+
+
+def _next_number(run_sql, places: Places) -> int:
+    """Output: the build number after every one the log holds."""
+    rows = run_sql(f"SELECT max(`build`) AS b FROM {places.table(schema.LOG_NAME)}")
+    return int(rows[0]["b"] or 0) + 1
+
+
 def choose_build(run_sql, places: Places, fingerprint: str) -> tuple[int, str]:
     """Output: (build number, 'done', 'resume' or 'new') for these inputs and this code."""
     rows = run_sql(f"SELECT `build`, `fingerprint`, `status` FROM {places.table(schema.LOG_NAME)}")
@@ -255,33 +469,53 @@ def _log(spark, run_sql, places: Places, build: int, f1_build: int, fingerprint:
     bronze_tables.append(spark, run_sql, places.table(schema.LOG_NAME), list(schema.LOG_COLUMNS), [row])
 
 
-def build(spark, run_sql, places: Places, f1_build: int, run_id: str, now: str, say=lambda message: None) -> dict:
-    """Input: a session, a SQL runner, the places, the F1 build to follow, a run id and a time. Output: what it did."""
+def build(
+    spark, run_sql, places: Places, f1_build: int, run_id: str, now: str, say=lambda message: None
+) -> dict:
+    """Input: a session, a SQL runner, the places, the F1 build to follow, a run id and a time.
+    Output: what it did.
+
+    A new or unfinished build is marked SUCCEEDED only after every table reads back as computed. An
+    unfinished build whose stored rows differ is left untouched and, once, a new number is built.
+    Raises ValueError when the F1 build has not succeeded, StoredContentError when rows written now
+    do not read back as computed. A build already marked SUCCEEDED is returned as it is and not
+    compared again.
+    """
     provision(run_sql, places)
-    f1 = run_sql(f"SELECT `fingerprint` FROM {places.table('build_log')} WHERE `build` = {int(f1_build)} AND `status` = 'SUCCEEDED'")
+    f1 = run_sql(
+        f"SELECT `fingerprint` FROM {places.table('build_log')} "
+        f"WHERE `build` = {int(f1_build)} AND `status` = 'SUCCEEDED'"
+    )
     if not f1:
         raise ValueError(f"F1 build {f1_build} has not succeeded; F2 follows only a finished build")
     fingerprint = f"{f1[0]['fingerprint']}-{code_fingerprint()}"
     number, kind = choose_build(run_sql, places, fingerprint)
-    filled, skipped = [], []
+    filled, kept, abandoned = [], [], None
     if kind == "new":
         _log(spark, run_sql, places, number, f1_build, fingerprint, "STARTED", now)
     if kind != "done":
-        for table, rows in compute_each(Inputs(run_sql, places, f1_build)):
-            if count(run_sql, places, table, number):
-                skipped.append(table)
-                continue
-            store(spark, run_sql, places, table, rows, number, run_id, now)
-            filled.append(table)
-            say(f"gold f2 {table}: {len(rows)} rows for build {number}")
-            del rows
-        catalog = [{**r, "_gold_build": number, "_run_id": run_id, "_built_at": now} for r in schema.catalog_rows()]
-        if not count(run_sql, places, schema.CATALOG_NAME, number):
-            bronze_tables.append(spark, run_sql, places.table(schema.CATALOG_NAME), _catalog_description(), catalog)
+        inputs = Inputs(run_sql, places, f1_build)
+        try:
+            filled, kept = _fill(spark, run_sql, places, inputs, number, run_id, now, say)
+        except EarlierRowsDiffer as differs:
+            # Its rows stay where they are (D-107). It is never marked as succeeded, so no
+            # reader takes it.
+            abandoned, number, kind = number, _next_number(run_sql, places), "new"
+            say(f"gold f2: build {abandoned} is left unfinished ({differs}); building {number}")
+            _log(spark, run_sql, places, number, f1_build, fingerprint, "STARTED", now)
+            filled, kept = _fill(spark, run_sql, places, inputs, number, run_id, now, say)
         _log(spark, run_sql, places, number, f1_build, fingerprint, "SUCCEEDED", now)
     rows = {t.name: count(run_sql, places, t.name, number) for t in schema.tables()}
-    return {"build": number, "f1_build": f1_build, "kind": kind, "fingerprint": fingerprint, "filled": filled,
-            "kept_from_earlier_attempt": skipped, "rows": rows}
+    return {
+        "build": number,
+        "f1_build": f1_build,
+        "kind": kind,
+        "fingerprint": fingerprint,
+        "filled": filled,
+        "kept_from_earlier_attempt": kept,
+        "abandoned_build": abandoned,
+        "rows": rows,
+    }
 
 
 def _catalog_description() -> list[tuple[str, str, bool]]:
