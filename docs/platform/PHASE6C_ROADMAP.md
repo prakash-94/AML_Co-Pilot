@@ -2,6 +2,8 @@
 
 Date: 2026-12-06. Status: **a plan only. Nothing here has started.** It waits for your approval. It belongs to [PHASE6C_DESIGN.md](PHASE6C_DESIGN.md); the data it needs is in [PHASE6C_DATASET_SPEC.md](PHASE6C_DATASET_SPEC.md) and [PHASE6C_GOLD_DATA_DICTIONARY.md](PHASE6C_GOLD_DATA_DICTIONARY.md).
 
+**Update 2026-12-11:** the work has since started. 6C-1 to 6C-3 have been carried out (the 6C-3 datasets are accepted for development use with recorded exceptions, D-160), and 6C-4 group 4a is built but not accepted. The status paragraphs below give each step's state; the plan, its gates and its acceptance criteria are unchanged.
+
 ## 0. In plain words
 
 The work is split into small steps. After each important step I stop, show you what exists and what it measured, and wait. Nothing is generated and nothing is built until you approve the design. No step uses Databricks, deploys anything, touches `main`, or changes a frozen rule or a recorded result.
@@ -95,7 +97,9 @@ Each group is built with its hand-worked tests, the second-calculator reconcilia
 
 **Gates G4a, G4b, G4c:** each ends with a short measured report (rows, seconds, tests) and an unchanged-existing-tables proof. **Stop after each.**
 
-**Status of 4a (2026-12-09, D-160, D-161):** built and proved on datasets A and B (all seven tables, 130 ordinary checks, the independent second calculation, the F2 past-day proof on all 18 month ends of each dataset, every Silver and F1 table unchanged, frozen rules reproduced; 2,331 tests passed, Ruff clean); evidence in PHASE6C_G4A_REPORT.md. **One item is open: the F1 past-day proof on all 18 month ends is incomplete (A 11 of 18, B 6 of 18, no failures so far).** Gate G4a waits for the owner's decision; 4b and 4c are not approved.
+**Status of 4a (updated 2026-12-11, D-160, D-161):** built and proved on datasets A and B (all seven tables, 130 ordinary checks, the independent second calculation, the F2 past-day proof on all 18 month ends of each dataset, every Silver and F1 table unchanged, frozen rules reproduced; 2,331 tests passed, Ruff clean); evidence in PHASE6C_G4A_REPORT.md. **The F1 past-day proof was completed on 10 December: 36 of 36 month ends passed across two code versions, 17 on `32abb18` and 19 on `7e931af`.** The F2 result is separate. All are month-end results. Gate G4a waits for the owner's decision and has open requirements (including PHASE6C_G4A_REPORT.md section 11); 4b and 4c are not approved.
+
+**Hardening after 4a (D-164, D-165):** the owner has accepted the implementations of S1 (an F2 build succeeds only when verified) and S2 (migration registry safeguards). They were committed on 2026-12-11 (`e8308a9`, `4159606`) and had not been pushed as of 2026-12-11. A clean copy of `4159606` gave 2,549 passed, 0 failed, 0 skipped, with both Ruff checks passing (2026-12-11). **This is not acceptance of group 4a or of 6C-4.** Still open, among other items: the ten F2 tables (seven feature tables, a build log, a catalog and a proof scratch table) are created by the build itself and are not in the migration registry; F2 has no "latest good build" view (G4a report section 11.1), and a code search on 2026-12-11 found none for the view listed under 6C-1; no rerun of the frozen rules on the original development datasets A and B is recorded after the G4a run (report section 6). How the registry is to treat the three supporting tables is an open question for the next design step (S3, not yet approved); this note decides nothing and changes no requirement.
 
 ### 6C-5 Detection framework
 | Work | Done when |
