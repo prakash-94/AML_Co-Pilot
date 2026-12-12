@@ -106,4 +106,241 @@ M002 = Migration(
     },
 )
 
-MIGRATIONS = (M001, M002)
+# M003: the ten Gold F2 tables of group 4a (stage 6C-4 step S3). Written out here, not read from
+# gold/f2/schema.py, so that a later edit there cannot change what a database was given. F2 tables
+# made before M003 existed are never adopted: applying the list refuses them first (see
+# `_refuse_clashes` in this package). The build log holds `note` and allows ROLLED_BACK, which
+# is written when a build is abandoned or rolled back (`gold/f2/lifecycle.py`, D-166).
+_BUILT = [("_gold_build", "INT", False), ("_run_id", "STRING", False),
+          ("_built_at", "TIMESTAMP", False)]
+
+M003 = Migration(
+    "M003",
+    "Gold F2: the seven feature tables, the build log, the catalog and the proof scratch table",
+    tables={
+        "flow_link": (
+            [
+                ("account_id", "STRING", False), ("as_of_date", "DATE", False),
+                ("feature_set_version", "STRING", False), ("in_transaction_id", "STRING", False),
+                ("out_transaction_id", "STRING", False),
+                ("matched_amount_usd", "DECIMAL(18,2)", False), ("delay_hours", "DOUBLE", False),
+                ("out_party_type", "STRING", False), ("out_party_id", "STRING", True),
+                ("matching_rule", "STRING", False), *_BUILT,
+            ],
+            [
+                "matched_amount_usd > 0",
+                "delay_hours >= 0 AND delay_hours <= 168",
+            ],
+        ),
+        "flow_path": (
+            [
+                ("path_id", "STRING", False), ("as_of_date", "DATE", False),
+                ("feature_set_version", "STRING", False), ("origin_node_type", "STRING", False),
+                ("origin_node_id", "STRING", True), ("end_node_type", "STRING", False),
+                ("end_node_id", "STRING", True), ("hops", "INT", False),
+                ("start_ts", "TIMESTAMP", False), ("end_ts", "TIMESTAMP", False),
+                ("total_hours", "DOUBLE", False), ("start_amount_usd", "DECIMAL(18,2)", False),
+                ("end_amount_usd", "DECIMAL(18,2)", False), ("retained_share", "DOUBLE", False),
+                ("distinct_customers", "INT", False), ("distinct_accounts", "INT", False),
+                ("crosses_border", "BOOLEAN", False), ("path_type", "STRING", False),
+                ("truncated", "BOOLEAN", False), *_BUILT,
+            ],
+            [
+                "hops >= 2 AND hops <= 4",
+                "total_hours >= 0",
+                "retained_share >= 0 AND retained_share <= 1",
+                "path_type IN ('CHAIN','SPLIT','MERGE','CYCLE')",
+            ],
+        ),
+        "flow_path_hop": (
+            [
+                ("path_id", "STRING", False), ("hop_index", "INT", False),
+                ("feature_set_version", "STRING", False), ("transaction_id", "STRING", False),
+                ("from_node_id", "STRING", True), ("to_node_id", "STRING", True),
+                ("amount_usd", "DECIMAL(18,2)", False),
+                ("delay_hours_from_previous", "DOUBLE", True), ("event_ts", "TIMESTAMP", False),
+                ("recorded_ts", "TIMESTAMP", False), *_BUILT,
+            ],
+            [
+                "hop_index >= 1 AND hop_index <= 4",
+            ],
+        ),
+        "signal_account_daily": (
+            [
+                ("account_id", "STRING", False), ("as_of_date", "DATE", False),
+                ("feature_set_version", "STRING", False), ("tx_count_3d", "INT", False),
+                ("tx_count_14d", "INT", False), ("in_usd_3d", "DECIMAL(18,2)", False),
+                ("in_usd_14d", "DECIMAL(18,2)", False), ("out_usd_3d", "DECIMAL(18,2)", False),
+                ("out_usd_14d", "DECIMAL(18,2)", False), ("near_cash_count_3d", "INT", False),
+                ("near_cash_count_14d", "INT", False),
+                ("max_near_cash_in_any_7d_90d", "INT", False),
+                ("tx_burst_ratio_7d_90d", "DOUBLE", True),
+                ("in_burst_ratio_7d_90d", "DOUBLE", True),
+                ("out_burst_ratio_7d_90d", "DOUBLE", True), ("peak_day_tx_count_30d", "INT", False),
+                ("active_days_30d", "INT", False), ("cash_gap_cv_90d", "DOUBLE", True),
+                ("round_amount_share_30d", "DOUBLE", True), ("forwarded_share_24h", "DOUBLE", True),
+                ("forwarded_share_72h", "DOUBLE", True), ("forwarded_share_7d", "DOUBLE", True),
+                ("retained_share_30d", "DOUBLE", True), ("dwell_p25_hours_30d", "DOUBLE", True),
+                ("dwell_p50_hours_30d", "DOUBLE", True), ("dwell_p75_hours_30d", "DOUBLE", True),
+                ("forwarded_to_top_party_share_30d", "DOUBLE", True),
+                ("net_flow_ratio_30d", "DOUBLE", True),
+                ("new_payee_value_share_30d", "DOUBLE", True),
+                ("new_payer_value_share_30d", "DOUBLE", True),
+                ("distinct_new_payees_7d", "INT", False), ("distinct_new_payers_7d", "INT", False),
+                ("first_time_payee_large_count_30d", "INT", False),
+                ("bank_new_counterparty_share_30d", "DOUBLE", True),
+                ("account_age_days", "INT", True), ("dormant_days_before_activity", "INT", True),
+                ("late_recorded_share_30d", "DOUBLE", True),
+                ("max_record_lag_days_30d", "INT", True), ("complete_30d", "BOOLEAN", False),
+                ("complete_90d", "BOOLEAN", False), *_BUILT,
+            ],
+            [
+                (
+                    "forwarded_share_24h IS NULL OR (forwarded_share_24h >= 0 AND "
+                    "forwarded_share_24h <= 1)"
+                ),
+                (
+                    "forwarded_share_72h IS NULL OR (forwarded_share_72h >= 0 AND "
+                    "forwarded_share_72h <= 1)"
+                ),
+                (
+                    "forwarded_share_7d IS NULL OR (forwarded_share_7d >= 0 AND forwarded_share_7d "
+                    "<= 1)"
+                ),
+                (
+                    "retained_share_30d IS NULL OR (retained_share_30d >= 0 AND retained_share_30d "
+                    "<= 1)"
+                ),
+                (
+                    "forwarded_to_top_party_share_30d IS NULL OR (forwarded_to_top_party_share_30d "
+                    ">= 0 AND forwarded_to_top_party_share_30d <= 1)"
+                ),
+                (
+                    "new_payee_value_share_30d IS NULL OR (new_payee_value_share_30d >= 0 AND "
+                    "new_payee_value_share_30d <= 1)"
+                ),
+                (
+                    "new_payer_value_share_30d IS NULL OR (new_payer_value_share_30d >= 0 AND "
+                    "new_payer_value_share_30d <= 1)"
+                ),
+                (
+                    "bank_new_counterparty_share_30d IS NULL OR (bank_new_counterparty_share_30d "
+                    ">= 0 AND bank_new_counterparty_share_30d <= 1)"
+                ),
+                (
+                    "round_amount_share_30d IS NULL OR (round_amount_share_30d >= 0 AND "
+                    "round_amount_share_30d <= 1)"
+                ),
+                (
+                    "late_recorded_share_30d IS NULL OR (late_recorded_share_30d >= 0 AND "
+                    "late_recorded_share_30d <= 1)"
+                ),
+                (
+                    "net_flow_ratio_30d IS NULL OR (net_flow_ratio_30d >= -1 AND "
+                    "net_flow_ratio_30d <= 1)"
+                ),
+                "forwarded_share_24h IS NULL OR forwarded_share_24h <= forwarded_share_72h",
+                "forwarded_share_72h IS NULL OR forwarded_share_72h <= forwarded_share_7d",
+            ],
+        ),
+        "signal_customer_daily": (
+            [
+                ("customer_id", "STRING", False), ("as_of_date", "DATE", False),
+                ("feature_set_version", "STRING", False), ("own_accounts_active_7d", "INT", False),
+                ("new_accounts_30d", "INT", False),
+                ("cross_account_forward_share_7d", "DOUBLE", True),
+                ("cash_conductors_all_accounts_7d", "INT", True),
+                ("cash_conductors_all_accounts_30d", "INT", True),
+                ("cash_conductors_all_accounts_90d", "INT", True),
+                ("shared_conductor_customers_30d", "INT", False),
+                ("shared_device_customers_7d", "INT", False),
+                ("shared_device_customers_30d", "INT", False),
+                ("shared_device_customers_90d", "INT", False),
+                ("late_recorded_share_30d", "DOUBLE", True), ("complete_30d", "BOOLEAN", False),
+                ("complete_90d", "BOOLEAN", False), *_BUILT,
+            ],
+            [
+                (
+                    "cross_account_forward_share_7d IS NULL OR (cross_account_forward_share_7d >= "
+                    "0 AND cross_account_forward_share_7d <= 1)"
+                ),
+                (
+                    "late_recorded_share_30d IS NULL OR (late_recorded_share_30d >= 0 AND "
+                    "late_recorded_share_30d <= 1)"
+                ),
+            ],
+        ),
+        "baseline_metric_daily": (
+            [
+                ("customer_id", "STRING", False), ("as_of_date", "DATE", False),
+                ("metric_code", "STRING", False), ("feature_set_version", "STRING", False),
+                ("value_30d", "DOUBLE", False), ("base_median", "DOUBLE", True),
+                ("base_mad", "DOUBLE", True), ("baseline_windows", "INT", False),
+                ("robust_z", "DOUBLE", True), ("history_days", "INT", False),
+                ("maturity", "STRING", False), ("peer_group_id", "STRING", True),
+                ("peer_z", "DOUBLE", True), *_BUILT,
+            ],
+            [
+                (
+                    "metric_code IN ('IN_USD', 'OUT_USD', 'TX_COUNT', 'CASH_USD', 'NEW_PARTIES', "
+                    "'NEAR_LIMIT_CASH')"
+                ),
+                "maturity IN ('MATURE','YOUNG','NONE')",
+                "robust_z IS NULL OR (robust_z >= -10 AND robust_z <= 10)",
+                "history_days >= 0",
+            ],
+        ),
+        "baseline_peer_daily": (
+            [
+                ("peer_group_id", "STRING", False), ("as_of_date", "DATE", False),
+                ("metric_code", "STRING", False), ("feature_set_version", "STRING", False),
+                ("members", "INT", False), ("peer_median", "DOUBLE", False),
+                ("peer_mad", "DOUBLE", False), *_BUILT,
+            ],
+            [
+                "members >= 1",
+            ],
+        ),
+        "build_log_f2": (
+            [
+                ("build", "INT", False), ("f1_build", "INT", False),
+                ("fingerprint", "STRING", False), ("feature_set_version", "STRING", False),
+                ("status", "STRING", False), ("at", "TIMESTAMP", False), ("note", "STRING", True),
+            ],
+            [
+                "status IN ('STARTED','SUCCEEDED','ROLLED_BACK')",
+                "build >= 1",
+                "f1_build >= 1",
+            ],
+        ),
+        "feature_catalog_f2": (
+            [
+                ("table_name", "STRING", False), ("column_name", "STRING", False),
+                ("data_type", "STRING", False), ("meaning", "STRING", False),
+                ("window_days", "INT", True), ("timing", "STRING", False),
+                ("feature_set_version", "STRING", False), *_BUILT,
+            ],
+            [],
+        ),
+        "proof_activity_f2": (
+            [
+                ("transaction_id", "STRING", False), ("account_id", "STRING", False),
+                ("direction", "STRING", False), ("event_ts", "TIMESTAMP", False),
+                ("event_date", "DATE", False), ("transaction_type", "STRING", False),
+                ("amount_usd", "DECIMAL(18,2)", False), ("other_account_id", "STRING", True),
+                ("other_counterparty_id", "STRING", True), ("other_country_code", "STRING", True),
+                ("location_id", "STRING", True), ("is_cash", "BOOLEAN", False),
+                ("transaction_status", "STRING", False), ("is_reversal", "BOOLEAN", False),
+                ("own_country_code", "STRING", True), ("recorded_date", "DATE", True),
+                ("reversed_recorded_date", "DATE", True), ("hours_since_inflow", "DOUBLE", True),
+                ("quiet_days_before", "INT", True), ("party_first_date", "DATE", True),
+                ("location_idle_days", "INT", True), ("circle2_known_date", "DATE", True),
+                ("circle3_known_date", "DATE", True), *_BUILT,
+            ],
+            [],
+        ),
+    },
+    append_only=("build_log_f2",),
+)
+
+MIGRATIONS = (M001, M002, M003)

@@ -1122,3 +1122,32 @@ def test_a_roll_back_started_with_another_definition_is_refused(db):
     with pytest.raises(MigrationError, match="since its roll-back was started"):
         migrations.roll_back(spark, run_sql, PLACES, PROBES, "T901", stamp(9))
     assert not [s for s in spark.statements if s.startswith(WRITES)]
+
+
+# ── a table of a migration that has not started refuses everything first (stage 6C-4 step S3) ──
+@pytest.mark.parametrize("way", ["apply_all", "apply_next"])
+def test_a_clash_in_a_later_migration_refuses_before_an_earlier_one_is_applied(db, way):
+    spark, run_sql, _ = db
+    columns, checks = T903.tables["probe_third"]
+    description = (list(columns), list(checks), False)
+    bronze_tables.ensure(run_sql, full("probe_third"), description, present(run_sql))
+    before, tables_before = snapshot(spark, run_sql), present(run_sql)
+    spark.statements.clear()
+    with pytest.raises(MigrationError, match="T903: probe_third already exist") as refused:
+        if way == "apply_all":
+            migrations.apply_all(spark, run_sql, PLACES, PROBES, stamp(1))
+        else:
+            migrations.apply_next(spark, run_sql, PLACES, PROBES, "T901", stamp(1))
+    assert "T901" not in str(refused.value) and "Nothing was changed" in str(refused.value)
+    assert not [s for s in spark.statements if s.startswith(WRITES)]
+    assert present(run_sql) == tables_before and snapshot(spark, run_sql) == before
+    assert full(migrations.REGISTRY) not in spark.columns  # not even the registry was made
+
+
+def test_the_tables_of_an_applied_migration_are_not_taken_for_a_clash(db):
+    spark, run_sql, _ = db
+    assert migrations.apply_next(spark, run_sql, PLACES, PROBES, "T901", stamp(1)) == ["T901"]
+    spark.statements.clear()
+    assert migrations.apply_next(spark, run_sql, PLACES, PROBES, "T902", stamp(2)) == ["T902"]
+    assert migrations.apply_all(spark, run_sql, PLACES, PROBES, stamp(3)) == ["T903"]
+    assert migrations.apply_all(spark, run_sql, PLACES, PROBES, stamp(4)) == []

@@ -17,9 +17,11 @@ from aml_platform.detection import batch, local, record
 from aml_platform.gold import Places, load, practice, schema, tables
 from aml_platform.gold import local as gold_local
 from aml_platform.migrations import MigrationError
-from aml_platform.migrations.versions import M001, M002, MIGRATIONS
+from aml_platform.migrations.versions import M001, M002
 
 CATALOG = DATASETS["normal"]["catalog"]
+# These tests are about the first two migrations. M003 has its own: test_platform_f2_migration.py.
+MIGRATIONS = (M001, M002)
 PLACES = Places.practice(CATALOG)
 NOW = "2026-12-06T10:00:00Z"
 

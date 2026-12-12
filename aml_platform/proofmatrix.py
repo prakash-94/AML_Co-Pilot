@@ -4,6 +4,10 @@ One proof rebuilds a day's Gold rows from Silver as it looked at the end of that
 rows (`gold/checks.cut_off`). The rehearsal runs it on one month end only. This program runs it on all of them. Every
 month end gets a new in-memory session loaded from the saved stand-in, because the proof rows left by earlier days may make
 later proofs slower. The saved run is only read. Local stand-in only; nothing here touches Databricks or an answer key.
+
+An F2 proof is a historical proof (stage 6C-4 step S3): one build is chosen at the start, used for
+every day and written down with its fingerprints. It may be of older code, and is never labelled as
+current for serving.
 """
 
 import argparse
@@ -11,6 +15,7 @@ import json
 import os
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 from aml_platform import rehearsal
@@ -19,11 +24,13 @@ from aml_platform.dryrun import peak_memory_mb
 from aml_platform.generator import writer
 from aml_platform.gold import checks, local
 from aml_platform.gold.f2 import checks as f2_checks
-from aml_platform.gold.f2 import schema as f2_schema
+from aml_platform.gold.f2 import lifecycle
 from aml_platform.gold.local import GoldSpark
 
+LISTED_BUILD = 1  # the F1 build whose month ends are proved, and whose F2 build is chosen
 
-def month_ends(run_sql, build: int = 1) -> list[str]:
+
+def month_ends(run_sql, build: int = LISTED_BUILD) -> list[str]:
     """Input: a SQL runner on a saved Gold and its build. Output: every month end that build holds, oldest first."""
     rows = run_sql(
         f"SELECT DISTINCT `as_of_date` AS d FROM {rehearsal.GOLD.table('account_window')} "
@@ -32,17 +39,22 @@ def month_ends(run_sql, build: int = 1) -> list[str]:
     return [str(r["d"])[:10] for r in rows]
 
 
-def prove_day(source: Path, volumes: Path, day: str, build: int = 1, f2: bool = False) -> dict:
-    """Input: the saved run, a scratch folder, a day and whether to prove the F2 tables instead of F1's. Output: what the
-    proof found, in a fresh session.
+def prove_day(
+    source: Path,
+    volumes: Path,
+    day: str,
+    build: int = LISTED_BUILD,
+    chosen: lifecycle.BuildIdentity | None = None,
+) -> dict:
+    """Input: the saved run, a scratch folder, a day and, to prove the F2 tables instead of F1's,
+    the F2 build chosen for the run. Output: what the proof found, in a fresh session.
     """
     session = GoldSpark(volumes)
     local.restore(session, source / "gold")
     run_sql = cloud_job.sql_runner(session)
     began = time.perf_counter()
-    if f2:
-        log = run_sql(f"SELECT `build`, `f1_build` FROM {rehearsal.GOLD.table(f2_schema.LOG_NAME)} WHERE `status` = 'SUCCEEDED' ORDER BY `build` DESC")[0]
-        results = f2_checks.cut_off(run_sql, rehearsal.GOLD, int(log["build"]), int(log["f1_build"]), day)
+    if chosen:
+        results = f2_checks.cut_off(run_sql, rehearsal.GOLD, chosen.f2_build, chosen.f1_build, day)
     else:
         results = checks.cut_off(run_sql, rehearsal.GOLD, build, day)
     return {
@@ -68,7 +80,8 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
     saved as `proofs.json` in `out` after every day.
 
     Raises RefusedError for a dataset that may not be used or a rehearsal that is not of it, ValueError when `out`
-    exists or a requested day is not a month end of the build.
+    exists, a requested day is not a month end of the build, or no F2 build succeeded and is in
+    force.
     """
     cfg = rehearsal.admit(data)
     earlier = json.loads((source / "measurements.json").read_text(encoding="utf-8"))
@@ -80,7 +93,10 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
     (out / "volumes").mkdir(parents=True)
     probe = GoldSpark(out / "volumes")
     local.restore(probe, source / "gold")
-    every = month_ends(cloud_job.sql_runner(probe))
+    run_sql = cloud_job.sql_runner(probe)
+    every = month_ends(run_sql)
+    # Chosen once, here: a later rollback does not change what a run in progress proves.
+    proved = lifecycle.proof_build(run_sql, rehearsal.GOLD, LISTED_BUILD) if f2 else None
     del probe
     chosen = list(days) if days else shard_of(every, shard)
     unknown = [d for d in chosen if d not in every]
@@ -88,6 +104,8 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
         raise ValueError(f"not month ends of this build: {unknown}")
     done = {"data": data.name, "fingerprint": fingerprint, "code": writer.code_version(), "source": str(source),
             "month_ends_in_gold": every, "chosen": chosen, "status": "RUNNING", "days": {}, "tables": "F2" if f2 else "F1"}
+    if proved:
+        done["f2_build"] = asdict(proved)
     path = out / "proofs.json"
 
     def write() -> None:
@@ -106,7 +124,7 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
     watch.start()
     try:
         for day in chosen:
-            done["days"][day] = prove_day(source, out / "volumes", day, f2=f2)
+            done["days"][day] = prove_day(source, out / "volumes", day, chosen=proved)
             say(f"{day}: {done['days'][day]['rows_checked']} rows, failed {done['days'][day]['failed']}, "
                 f"{done['days'][day]['seconds']} s, peak {done['days'][day]['peak_memory_mb']} MB")
             write()
@@ -122,12 +140,20 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
 
 def merge(folders: list[Path]) -> dict:
     """Input: the output folders of several shards of one dataset. Output: day -> its result, with the days that were
-    never proved listed under "missing".
+    never proved listed under "missing". Raises ValueError when the shards proved different F2
+    builds.
     """
     days: dict[str, dict] = {}
     every: list[str] = []
+    builds: set[tuple] = set()
     for folder in folders:
         found = json.loads((folder / "proofs.json").read_text(encoding="utf-8"))
+        if "f2_build" in found:
+            one = found["f2_build"]
+            said = ("f1_build", "f1_fingerprint", "f2_build", "f2_fingerprint")
+            builds.add(tuple(one[name] for name in said))
+        if len(builds) > 1:
+            raise ValueError("these shards proved different F2 builds and cannot be merged")
         days.update(found["days"])
         every = found["month_ends_in_gold"]
     return {"days": dict(sorted(days.items())), "missing": [d for d in every if d not in days]}

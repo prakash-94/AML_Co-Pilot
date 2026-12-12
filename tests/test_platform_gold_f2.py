@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from aml_platform import migrations
 from aml_platform.dryrun import content_hash
 from aml_platform.gold import FORBIDDEN_COLUMNS, SILVER_READ, f2, local
 from aml_platform.gold import checks as f1_checks
@@ -19,9 +20,16 @@ from aml_platform.gold import schema as f1_schema
 from aml_platform.gold.f2 import baselines, build, checks, flows, schema, signals, source
 from aml_platform.gold.f2.source import Activity
 from aml_platform.gold.local import GoldSpark
+from aml_platform.migrations import MigrationError
+from aml_platform.migrations.versions import MIGRATIONS
 from tests.test_platform_gold import NOW, PRACTICE, practised, runner
 
 SOURCE = Path(f2.__file__).parent
+
+
+def migrate(spark, run_sql) -> None:
+    """Applies the migrations, as the F2 build requires: M003 makes the F2 tables (stage 6C-4 step S3)."""
+    assert migrations.apply_all(spark, run_sql, PRACTICE, MIGRATIONS, NOW) == ["M001", "M002", "M003"]
 
 
 @pytest.fixture(scope="module")
@@ -29,6 +37,7 @@ def world(tmp_path_factory):
     """The practice world with F1 built and then F2 built from it: (session, runner, F1 build, F2 build, F2 summary)."""
     spark, verdict = practised(tmp_path_factory.mktemp("f2"))
     run_sql = runner(spark)
+    migrate(spark, run_sql)
     f1_build = verdict["build"]["build"]
     summary = build.build(spark, run_sql, PRACTICE, f1_build, "F2_TEST", NOW)
     folder = tmp_path_factory.mktemp("f2_saved")
@@ -322,6 +331,7 @@ def test_f2_rows_are_one_for_one_with_the_f1_window_rows_and_carry_the_version(w
 def test_building_f2_leaves_every_f1_table_exactly_as_it_was(tmp_path):
     spark, verdict = practised(tmp_path)
     run_sql = runner(spark)
+    migrate(spark, run_sql)
     f1_tables = f1_schema.tables()
 
     def digest():
@@ -339,8 +349,33 @@ def test_building_f2_leaves_every_f1_table_exactly_as_it_was(tmp_path):
 
 def test_a_build_follows_only_a_finished_f1_build(tmp_path):
     spark, _ = practised(tmp_path)
+    migrate(spark, runner(spark))
     with pytest.raises(ValueError, match="has not succeeded"):
         build.build(spark, runner(spark), PRACTICE, 99, "F2_X", NOW)
+
+
+def test_the_build_makes_no_table_and_refuses_where_m003_is_not_applied(tmp_path):
+    spark, verdict = practised(tmp_path)
+    run_sql = runner(spark)
+    f1_build = verdict["build"]["build"]
+    folder = PRACTICE.table("x").rsplit(".", 1)[0]
+    f2_names = {t.name for t in schema.tables()} | {
+        schema.LOG_NAME,
+        schema.CATALOG_NAME,
+        schema.SCRATCH_NAME,
+    }
+
+    def f2_tables() -> set[str]:
+        """Output: which of the ten F2 tables exist."""
+        return {r["tableName"] for r in run_sql(f"SHOW TABLES IN {folder}")} & f2_names
+
+    with pytest.raises(MigrationError, match="apply the migrations"):
+        build.build(spark, run_sql, PRACTICE, f1_build, "F2_X", NOW)
+    assert f2_tables() == set()
+    migrations.apply_next(spark, run_sql, PRACTICE, MIGRATIONS, "M001", NOW)
+    with pytest.raises(MigrationError, match="apply the migrations"):
+        build.build(spark, run_sql, PRACTICE, f1_build, "F2_X", NOW)  # M003 is still not applied
+    assert f2_tables() == set()
 
 
 # ── checks and the second calculator ──
@@ -420,8 +455,9 @@ class Interrupted(RuntimeError):
 
 @pytest.fixture(scope="module")
 def f1_only(tmp_path_factory):
-    """The practice world with F1 built and nothing of F2, saved: (folder, F1 build)."""
+    """The practice world with F1 built, the migrations applied and no F2 build, saved: (folder, F1 build)."""
     spark, verdict = practised(tmp_path_factory.mktemp("f2_f1_only"))
+    migrate(spark, runner(spark))
     folder = tmp_path_factory.mktemp("f2_f1_saved")
     local.save(spark, folder)
     return folder, verdict["build"]["build"]
@@ -446,7 +482,8 @@ def statuses(run_sql, number: int) -> list[str]:
     found = run_sql(
         f"SELECT `status` FROM {PRACTICE.table(schema.LOG_NAME)} WHERE `build` = {number}"
     )
-    return sorted((r["status"] for r in found), key=["STARTED", "SUCCEEDED"].index)
+    order = ["STARTED", "SUCCEEDED", "ROLLED_BACK"]
+    return sorted((r["status"] for r in found), key=order.index)
 
 
 def stored(run_sql, table: str, number: int) -> list[dict]:
@@ -520,7 +557,7 @@ def test_a_build_stopped_between_batches_is_never_marked_succeeded(
     interrupted(unbuilt, monkeypatch, stop_during, table, 1)
     assert statuses(run_sql, 1) == ["STARTED"] and len(stored(run_sql, table, 1)) == 1
     again = run_build(unbuilt)
-    assert statuses(run_sql, 1) == ["STARTED"]  # the half-written build never succeeds
+    assert statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"]  # abandoned: it never succeeds
     assert (again["build"], again["abandoned_build"]) == (2, 1)
     assert statuses(run_sql, 2) == ["STARTED", "SUCCEEDED"]
     assert len(stored(run_sql, table, 1)) == 1  # nothing was topped up or deleted
@@ -591,7 +628,7 @@ def test_damaged_rows_of_an_unfinished_build_are_not_reused(
     full = f'"{PRACTICE.table(table)}"'
     assert spark.db.execute(damage.format(t=full)).rowcount > 0
     again = run_build(unbuilt)
-    assert statuses(run_sql, 1) == ["STARTED"]
+    assert statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"]
     assert (again["build"], again["abandoned_build"]) == (2, 1)
     assert (
         statuses(run_sql, 2) == ["STARTED", "SUCCEEDED"]
@@ -618,7 +655,7 @@ def test_rows_in_a_table_that_should_be_empty_are_not_reused(unbuilt, monkeypatc
     empty(monkeypatch, "flow_path_hop")
     again = run_build(unbuilt)
     assert (again["build"], again["abandoned_build"], again["rows"]["flow_path_hop"]) == (2, 1, 0)
-    assert statuses(run_sql, 1) == ["STARTED"]
+    assert statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"]
 
 
 def test_rows_that_do_not_read_back_as_written_stop_the_build(unbuilt, monkeypatch):
@@ -635,7 +672,7 @@ def test_rows_that_do_not_read_back_as_written_stop_the_build(unbuilt, monkeypat
     with pytest.raises(build.StoredContentError, match="signal_account_daily"):
         run_build(unbuilt)
     assert (
-        statuses(run_sql, 1) == ["STARTED"] and statuses(run_sql, 2) == []
+        statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"] and statuses(run_sql, 2) == []
     )  # no automatic second attempt
 
 
@@ -827,7 +864,7 @@ def test_stored_times_that_differ_or_cannot_be_read_are_not_reused(
     assert spark.db.execute(f"UPDATE {full} SET event_ts = {change}").rowcount > 0
     again = run_build(unbuilt)
     assert (again["build"], again["abandoned_build"]) == (2, 1)
-    assert statuses(run_sql, 1) == ["STARTED"]
+    assert statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"]
     assert same_as_a_clean_build(run_sql, 2, world) == []
 
 
@@ -844,4 +881,4 @@ def test_a_time_that_reads_back_unreadable_stops_the_build(unbuilt, monkeypatch)
     monkeypatch.setattr(build, "store", store)
     with pytest.raises(build.StoredContentError, match="flow_path_hop"):
         run_build(unbuilt)
-    assert statuses(run_sql, 1) == ["STARTED"] and statuses(run_sql, 2) == []
+    assert statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"] and statuses(run_sql, 2) == []

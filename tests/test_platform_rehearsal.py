@@ -323,7 +323,9 @@ def test_f2_is_built_checked_and_proved_and_every_earlier_table_is_exactly_as_it
     done, out = with_f2
     assert (done["status"], done["problems"]) == ("PASSED", [])
     assert done["earlier_tables_unchanged"] is True and done["lock_still_verifies"] is True
+    assert done["migrations"] == {"applied": ["M001", "M002", "M003"], "applying_again_adds_nothing": True}
     f2 = done["f2"]
+    assert f2["fingerprint"].startswith(f2["f1_fingerprint"] + "-")  # exactly which builds were used
     assert f2["building_again_adds_nothing"] and f2["rows_total"] > 0 and all(f2["rows"].values())
     assert f2["checks"]["failed"] == [] and f2["checks"]["run"] > 50
     assert f2["second_calculator"]["failed"] == [] and f2["second_calculator"]["run"] >= 6
@@ -355,6 +357,7 @@ def test_the_f2_program_refuses_another_datasets_run_an_existing_folder_and_an_u
     "change, found",
     [
         (lambda d: d.update(earlier_tables_unchanged=False), "not exactly as it was"),
+        (lambda d: d["migrations"].update(applying_again_adds_nothing=False), "applying the migrations again"),
         (lambda d: d["f2"].update(building_again_adds_nothing=False), "added rows"),
         (lambda d: d["f2"]["checks"].update(failed=["x"]), "f2 checks"),
         (lambda d: d["f2"]["second_calculator"].update(run=0), "judged nothing"),
@@ -368,3 +371,167 @@ def test_any_mandatory_f2_result_that_is_wrong_fails_the_run(with_f2, change, fo
     done = json.loads(json.dumps(with_f2[0], default=str))
     change(done)
     assert any(found in problem for problem in f2rehearsal.problems(done))
+
+
+def test_the_f2_program_refuses_a_saved_gold_that_holds_old_way_f2_tables_and_changes_nothing(
+    locked, rehearsed, tmp_path, capsys
+):
+    from aml_platform import f2rehearsal
+    from aml_platform.cloud import job as cloud_job
+    from aml_platform.gold import local
+    from aml_platform.gold.local import GoldSpark
+    from tests.test_platform_f2_migration import make_f2_the_old_way
+
+    old = tmp_path / "old_rehearsal"  # as group 4a left a rehearsal: F2 tables made the old way
+    shutil.copytree(rehearsed[1], old, ignore=shutil.ignore_patterns("volumes", "releases", "gold"))
+    session = GoldSpark(tmp_path / "work")
+    local.restore(session, rehearsed[1] / "gold")
+    make_f2_the_old_way(cloud_job.sql_runner(session), rehearsal.GOLD)
+    (old / "gold").mkdir()
+    local.save(session, old / "gold")
+
+    def files() -> dict[str, bytes]:
+        """Output: every file of the saved rehearsal, with its content."""
+        found = (p for p in old.rglob("*") if p.is_file())
+        return {p.relative_to(old).as_posix(): p.read_bytes() for p in found}
+
+    before = files()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rehearsal, "CYCLE", 1)
+        patch.setattr(rehearsal, "DISK_FLOOR_BYTES", 0)
+        patch.setattr(vault, "DEVELOPMENT_SEEDS", {"practice": SMALL.seed})
+        with pytest.raises(rehearsal.RefusedError, match="was not changed.*already exist"):
+            f2rehearsal.run(locked, old, tmp_path / "new", say=lambda line: None)
+        again = ["--data", str(locked), "--from", str(old), "--out", str(tmp_path / "two")]
+        assert f2rehearsal.main(again) == 2
+    assert "refused:" in capsys.readouterr().out
+    assert files() == before  # the saved rehearsal was only read
+    for folder in ("new", "two"):
+        state = json.loads((tmp_path / folder / "measurements.json").read_text(encoding="utf-8"))
+        assert state["status"] == "ERROR" and "already exist" in state["error"]
+        assert "migrations" not in state and "f2" not in state  # nothing was applied or built
+        assert not (tmp_path / folder / "gold").exists()  # and nothing was saved
+
+
+# ---------- Which F2 build a proof uses (stage 6C-4 step S3) ----------
+
+
+def saved_copy(source, folder, change):
+    """A copy of a saved rehearsal whose stand-in database has been changed by `change(session, run_sql)`."""
+    from aml_platform.cloud import job as cloud_job
+    from aml_platform.gold import local
+    from aml_platform.gold.local import GoldSpark
+
+    shutil.copytree(source, folder, ignore=shutil.ignore_patterns("volumes", "releases", "gold"))
+    session = GoldSpark(folder.parent / f"{folder.name}_work")
+    local.restore(session, source / "gold")
+    change(session, cloud_job.sql_runner(session))
+    (folder / "gold").mkdir()
+    local.save(session, folder / "gold")
+    return folder
+
+
+def test_an_f2_proof_chooses_one_build_at_the_start_and_writes_down_exactly_which(
+    locked, with_f2, tmp_path, small_rules, monkeypatch
+):
+    from aml_platform import proofmatrix
+
+    chosen, used = [], []
+    real_choice, real_proof = proofmatrix.lifecycle.proof_build, proofmatrix.f2_checks.cut_off
+
+    def choose(*args):
+        chosen.append(real_choice(*args))
+        return chosen[-1]
+
+    def prove(run_sql, places, number, f1_build, day):
+        used.append((number, f1_build))
+        return real_proof(run_sql, places, number, f1_build, day)
+
+    monkeypatch.setattr(proofmatrix.lifecycle, "proof_build", choose)
+    monkeypatch.setattr(proofmatrix.f2_checks, "cut_off", prove)
+    done = proofmatrix.run(locked, with_f2[1], tmp_path / "p", shard=(1, 9), say=lambda line: None, f2=True)
+    days = done["chosen"]
+    assert len(chosen) == 1 and len(days) > 1 and used == [(chosen[0].f2_build, chosen[0].f1_build)] * len(days)
+    said = json.loads((tmp_path / "p" / "proofs.json").read_text(encoding="utf-8"))["f2_build"]
+    built = with_f2[0]["f2"]
+    assert (said["f1_build"], said["f2_build"]) == (built["f1_build"], built["build"])
+    assert (said["f1_fingerprint"], said["f2_fingerprint"]) == (built["f1_fingerprint"], built["fingerprint"])
+    assert said["purpose"] == "historical proof" and done["status"] == "PASSED"
+
+
+def test_a_withdrawn_build_is_not_proved(locked, with_f2, tmp_path, small_rules, capsys):
+    from aml_platform import proofmatrix
+    from aml_platform.gold.f2 import lifecycle
+
+    def withdraw(session, run_sql):
+        built = with_f2[0]["f2"]["build"]
+        assert lifecycle.roll_back(session, run_sql, rehearsal.GOLD, built, "test", "2026-12-11 00:00:00") == "rolled_back"
+
+    source = saved_copy(with_f2[1], tmp_path / "withdrawn", withdraw)
+    with pytest.raises(lifecycle.NoProofBuild):
+        proofmatrix.run(locked, source, tmp_path / "p", say=lambda line: None, f2=True)
+    args = ["--data", str(locked), "--from", str(source), "--out", str(tmp_path / "q"), "--f2"]
+    assert proofmatrix.main(args) == 2 and "refused:" in capsys.readouterr().out
+
+
+def test_shards_that_proved_different_f2_builds_are_not_merged(tmp_path):
+    from aml_platform import proofmatrix
+
+    for name, number in (("a", 1), ("b", 2)):
+        (tmp_path / name).mkdir()
+        build_said = {"f1_build": 1, "f1_fingerprint": "x", "f2_build": number, "f2_fingerprint": "y"}
+        found = {"days": {}, "month_ends_in_gold": [], "f2_build": build_said}
+        (tmp_path / name / "proofs.json").write_text(json.dumps(found), encoding="utf-8")
+    assert proofmatrix.merge([tmp_path / "a", tmp_path / "a"])["missing"] == []
+    with pytest.raises(ValueError, match="different F2 builds"):
+        proofmatrix.merge([tmp_path / "a", tmp_path / "b"])
+
+
+def test_a_result_saved_before_m003_can_still_be_proved_and_is_not_touched(
+    locked, rehearsed, tmp_path, small_rules, monkeypatch
+):
+    from aml_platform import proofmatrix
+    from aml_platform.bronze import tables as bronze_tables
+    from aml_platform.gold import local
+    from aml_platform.gold.f2 import build, lifecycle, schema
+    from aml_platform.migrations import REGISTRY, MigrationError
+    from tests.test_platform_f2_migration import make_f2_the_old_way
+
+    log = rehearsal.GOLD.table(schema.LOG_NAME)
+
+    def as_group_4a_left_it(session, run_sql):
+        make_f2_the_old_way(run_sql, rehearsal.GOLD)
+        f1 = lifecycle.f1_fingerprint(run_sql, rehearsal.GOLD, 1)
+        line = {"build": 1, "f1_build": 1, "fingerprint": f"{f1}-{'0' * 16}", "feature_set_version": "F2",
+                "at": "2026-12-09 00:00:00"}
+        columns = list(schema.LOG_COLUMNS)  # the six columns of that time: no note
+        bronze_tables.append(session, run_sql, log, columns, [{**line, "status": "STARTED"}])
+        inputs = build.Inputs(run_sql, rehearsal.GOLD, 1)
+        build._fill(session, run_sql, rehearsal.GOLD, inputs, 1, "G4A", line["at"], lambda said: None)
+        bronze_tables.append(session, run_sql, log, columns, [{**line, "status": "SUCCEEDED"}])
+
+    old = saved_copy(rehearsed[1], tmp_path / "legacy", as_group_4a_left_it)
+
+    def files() -> dict[str, bytes]:
+        """Output: every file of the saved result, with its content."""
+        return {p.name: p.read_bytes() for p in (old / "gold").iterdir()}
+
+    before, sessions, real = files(), [], local.restore
+
+    def restore(session, folder):
+        sessions.append(session)
+        real(session, folder)
+
+    monkeypatch.setattr(proofmatrix.local, "restore", restore)
+    done = proofmatrix.run(locked, old, tmp_path / "p", say=lambda line: None, f2=True)
+    assert done["status"] == "PASSED" and all(d["rows_checked"] > 0 for d in done["days"].values())
+    said = done["f2_build"]
+    assert (said["purpose"], said["f2_code_current"], said["f1_code_current"]) == ("historical proof", False, True)
+    assert files() == before and len(sessions) == 1 + len(done["days"])
+    for session in sessions:
+        assert not any(name.endswith(REGISTRY) for name in session.columns)  # no migration table was made
+        assert [n for n, _ in session.columns[log]] == [n for n, _, _ in schema.LOG_COLUMNS]  # no note column
+    from aml_platform.cloud import job as cloud_job
+
+    with pytest.raises(MigrationError, match="apply the migrations"):  # and it is not current for serving
+        lifecycle.serving_build(cloud_job.sql_runner(sessions[-1]), rehearsal.GOLD, 1)

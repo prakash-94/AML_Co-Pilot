@@ -2,7 +2,8 @@
 proves it. Local stand-in only; nothing here touches Databricks, the vault or an answer key.
 
 Steps: restore the saved stand-in (Bronze, Silver and Gold F1 as the earlier rehearsal left them), hash every Silver and
-F1 table, build F2, build it again (adds nothing), run every F2 check and the second calculator, run the past-day proof on
+F1 table, apply the migrations (S3: M001 to M003 make the F2 tables; F2 tables made the old way are refused before
+anything is applied, never adopted), build F2, build it again (adds nothing), run every F2 check and the second calculator, run the past-day proof on
 the chosen month ends, hash again (every Silver and F1 table must be exactly as it was), save the result in a new folder.
 The same stop rules as the rehearsal apply: below 10 GB free disk, or after four hours, the program stops itself.
 """
@@ -14,13 +15,15 @@ import sys
 import time
 from pathlib import Path
 
-from aml_platform import rehearsal
+from aml_platform import migrations, rehearsal
 from aml_platform.cloud import job as cloud_job
+from aml_platform.detection import record
 from aml_platform.dryrun import NOW, Clock, table_hashes
 from aml_platform.generator import manifest, writer
 from aml_platform.gold import local
-from aml_platform.gold.f2 import build, checks, schema
+from aml_platform.gold.f2 import build, checks
 from aml_platform.gold.local import GoldSpark, save
+from aml_platform.migrations.versions import MIGRATIONS
 from aml_platform.rehearsal import GOLD, RefusedError, Watch, summary_of
 
 
@@ -29,6 +32,8 @@ def problems(done: dict) -> list[str]:
     wrong = []
     if not done.get("earlier_tables_unchanged"):
         wrong.append("a Silver or F1 table is not exactly as it was")
+    if not done["migrations"]["applying_again_adds_nothing"]:
+        wrong.append("applying the migrations again changed something")
     if not done["f2"]["building_again_adds_nothing"]:
         wrong.append("building F2 again added rows")
     for name in ("checks", "second_calculator"):
@@ -79,6 +84,14 @@ def run(data: Path, source: Path, out: Path, days: list[str] | None = None, say=
         run_sql = cloud_job.sql_runner(session)
         clock.time("restore_saved", lambda: local.restore(session, source / "gold"))
         before = clock.time("table_hashes_before", lambda: table_hashes(session, run_sql))
+        try:
+            applied = clock.time("migrations", lambda: migrations.apply_all(session, run_sql, GOLD, MIGRATIONS, NOW))
+        except migrations.MigrationError as refusal:
+            raise RefusedError(f"the saved Gold cannot be migrated and was not changed: {refusal}") from refusal
+        done["migrations"] = {
+            "applied": applied,
+            "applying_again_adds_nothing": migrations.apply_all(session, run_sql, GOLD, MIGRATIONS, NOW) == [],
+        }
         f1 = int(run_sql(f"SELECT max(`build`) AS b FROM {GOLD.table('build_log')} WHERE `status` = 'SUCCEEDED'")[0]["b"])
         first = clock.time("f2_build", lambda: build.build(session, run_sql, GOLD, f1, "F2_R1", NOW))
         again = clock.time("f2_build_again", lambda: build.build(session, run_sql, GOLD, f1, "F2_R2", NOW))
@@ -91,11 +104,14 @@ def run(data: Path, source: Path, out: Path, days: list[str] | None = None, say=
             proofs[day] = summary_of_day(clock.time(f"f2_cut_off_{day}", lambda d=day: checks.cut_off(run_sql, GOLD, number, f1, d)))
         done["f2"] = {
             "f1_build": f1, "build": number, "rows": first["rows"], "rows_total": sum(first["rows"].values()),
+            "f1_fingerprint": first["f1_fingerprint"], "fingerprint": first["fingerprint"],
             "building_again_adds_nothing": again["kind"] == "done" and not again["filled"],
             "checks": summary_of(ordinary), "second_calculator": {**summary_of(second), "examples": examples}, "cut_off": proofs,
         }
         after = clock.time("table_hashes", lambda: table_hashes(session, run_sql))
-        mine = {f"gold.{t.name}" for t in schema.tables()} | {f"gold.{n}" for n in (schema.LOG_NAME, schema.CATALOG_NAME, schema.SCRATCH_NAME)}
+        # What the migrations and the F2 build may add: the tables of M001 to M003, the finding tables M001 extends, the registry.
+        made = [name for m in MIGRATIONS for name in m.tables] + [*record.TABLES, *record.RECORDS, migrations.REGISTRY]
+        mine = {f"gold.{name}" for name in made}
         done["earlier_tables_unchanged"] = all(after.get(n) == h for n, h in before.items()) and not (set(after) - set(before) - mine)
         done["hashes"] = after
         write()

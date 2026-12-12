@@ -5,7 +5,9 @@ fingerprinted, resumable build, like F1 (D-107): the same inputs and code build 
 make a new number, and nothing earlier is overwritten. F1 tables are only read.
 
 A build is marked SUCCEEDED only when every table, read back, holds exactly the rows computed for
-it. An unfinished build whose stored rows differ is left as it is and a new number is built instead.
+it, and Silver still has the fingerprint the F1 build read. A build whose stored rows differ, or
+during which Silver changed, is rolled back for good (see `lifecycle`): its rows stay and it is
+never used.
 """
 
 import hashlib
@@ -19,17 +21,18 @@ from pathlib import Path
 
 from aml_platform.bronze import tables as bronze_tables
 from aml_platform.gold import LINEAGE, Places
-from aml_platform.gold import schema as f1_schema
 from aml_platform.gold.f2 import (
     FEATURE_SET_VERSION,
     MATCHING_RULE,
     baselines,
     flows,
+    lifecycle,
     schema,
     signals,
     source,
 )
 from aml_platform.gold.f2.baselines import robust_z
+from aml_platform.gold.f2.lifecycle import require_registry
 
 BATCH = 100_000
 FILES = ("__init__.py", "baselines.py", "build.py", "flows.py", "schema.py", "signals.py", "source.py")
@@ -225,18 +228,6 @@ def code_fingerprint(folder: Path | None = None) -> str:
     for name in FILES:
         digest.update(name.encode() + (folder / name).read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()[:16]
-
-
-def provision(run_sql, places: Places) -> dict:
-    """Makes sure the F2 tables, its build log and its catalog exist; existing ones are never changed. Output: counts."""
-    run_sql(f"CREATE SCHEMA IF NOT EXISTS {places.catalog}.{places.gold}")
-    wanted = [(places.table(t.name), schema.description(t.name)) for t in schema.tables()]
-    wanted.append((places.table(schema.LOG_NAME), (list(schema.LOG_COLUMNS), list(schema.LOG_CHECKS), True)))
-    wanted.append((places.table(schema.SCRATCH_NAME), f1_schema.description(f1_schema.proof_table().name)))
-    wanted.append((places.table(schema.CATALOG_NAME), (_catalog_description(), [], False)))
-    present = {row.get("tableName") for row in run_sql(f"SHOW TABLES IN {places.catalog}.{places.gold}")}
-    created = [full for full, description in wanted if bronze_tables.ensure(run_sql, full, description, present)]
-    return {"tables": len(wanted), "created": len(created)}
 
 
 def store(spark, run_sql, places: Places, table: str, rows: list[dict], build: int, run_id: str, now: str) -> int:
@@ -444,78 +435,140 @@ def _fill(
     return filled, kept
 
 
-def _next_number(run_sql, places: Places) -> int:
-    """Output: the build number after every one the log holds."""
-    rows = run_sql(f"SELECT max(`build`) AS b FROM {places.table(schema.LOG_NAME)}")
-    return int(rows[0]["b"] or 0) + 1
-
-
-def choose_build(run_sql, places: Places, fingerprint: str) -> tuple[int, str]:
-    """Output: (build number, 'done', 'resume' or 'new') for these inputs and this code."""
-    rows = run_sql(f"SELECT `build`, `fingerprint`, `status` FROM {places.table(schema.LOG_NAME)}")
-    mine = [r for r in rows if r["fingerprint"] == fingerprint]
-    done = [int(r["build"]) for r in mine if r["status"] == "SUCCEEDED"]
+def choose_build(run_sql, places: Places, f1_build: int, fingerprint: str) -> tuple[int, str]:
+    """Output: (build number, 'done', 'resume' or 'new') for this F1 build, these inputs and this
+    code. A build that succeeded and was not rolled back is reused. Otherwise only the highest
+    number logged for them is resumed, and only while it is STARTED; anything else gets a number
+    that no build has had.
+    """
+    found = lifecycle.states(run_sql, places)
+    wanted = (int(f1_build), fingerprint)
+    mine = [s for s in found.values() if (s.f1_build, s.fingerprint) == wanted]
+    done = [s.number for s in mine if s.status == lifecycle.SUCCEEDED]
     if done:
         return max(done), "done"
-    if mine:
-        return max(int(r["build"]) for r in mine), "resume"
-    return max((int(r["build"]) for r in rows), default=0) + 1, "new"
+    newest = max(mine, key=lambda s: s.number, default=None)
+    if newest and newest.status == lifecycle.STARTED:
+        return newest.number, "resume"
+    return lifecycle.next_number(found), "new"
 
 
-def _log(spark, run_sql, places: Places, build: int, f1_build: int, fingerprint: str, status: str, now: str) -> None:
-    """Adds one line to the F2 build log."""
-    row = {"build": build, "f1_build": f1_build, "fingerprint": fingerprint, "feature_set_version": FEATURE_SET_VERSION,
-           "status": status, "at": now}
-    bronze_tables.append(spark, run_sql, places.table(schema.LOG_NAME), list(schema.LOG_COLUMNS), [row])
+def _log(
+    spark,
+    run_sql,
+    places: Places,
+    build: int,
+    f1_build: int,
+    fingerprint: str,
+    status: str,
+    now: str,
+    note: str | None = None,
+) -> None:
+    """Adds one line to the F2 build log. Raises lifecycle.LogRefused when the build's earlier lines
+    do not allow it.
+    """
+    line = {
+        "build": build,
+        "f1_build": f1_build,
+        "fingerprint": fingerprint,
+        "feature_set_version": FEATURE_SET_VERSION,
+        "status": status,
+        "at": now,
+        "note": note,
+    }
+    if not lifecycle.add_line(spark, run_sql, places, line):
+        raise lifecycle.LogRefused(f"F2 build {build}: the log does not allow {status} now")
 
 
 def build(
     spark, run_sql, places: Places, f1_build: int, run_id: str, now: str, say=lambda message: None
 ) -> dict:
-    """Input: a session, a SQL runner, the places, the F1 build to follow, a run id and a time.
-    Output: what it did.
+    """Input: a session, a SQL runner of that session, the places, the F1 build to follow, a run id
+    and a time. Output: what it did.
 
-    A new or unfinished build is marked SUCCEEDED only after every table reads back as computed. An
-    unfinished build whose stored rows differ is left untouched and, once, a new number is built.
-    Raises ValueError when the F1 build has not succeeded, StoredContentError when rows written now
-    do not read back as computed. A build already marked SUCCEEDED is returned as it is and not
-    compared again.
+    Holds the one writer's place of the database throughout. A new or unfinished build is marked
+    SUCCEEDED only after every table reads back as computed and Silver still has the fingerprint the
+    F1 build read. An unfinished build whose stored rows differ is rolled back and, once, a new
+    number is built. A build already marked SUCCEEDED is returned as it is and its rows not compared
+    again.
+
+    Raises MigrationError unless M003 is applied (the build makes no table), ValueError when the F1
+    build has not succeeded, lifecycle.InputChanged when Silver differs before or after the build,
+    StoredContentError when rows written now do not read back as computed, lifecycle.WriterBusy,
+    lifecycle.SessionMismatch, lifecycle.UnsupportedStore and lifecycle.LogRefused.
     """
-    provision(run_sql, places)
-    f1 = run_sql(
-        f"SELECT `fingerprint` FROM {places.table('build_log')} "
-        f"WHERE `build` = {int(f1_build)} AND `status` = 'SUCCEEDED'"
-    )
-    if not f1:
-        raise ValueError(f"F1 build {f1_build} has not succeeded; F2 follows only a finished build")
-    fingerprint = f"{f1[0]['fingerprint']}-{code_fingerprint()}"
-    number, kind = choose_build(run_sql, places, fingerprint)
+    with lifecycle.writer(spark):
+        lifecycle.require_same_session(spark, run_sql)  # before anything is read or written
+        return _build(spark, run_sql, places, f1_build, run_id, now, say)
+
+
+def _build(spark, run_sql, places: Places, f1_build: int, run_id: str, now: str, say) -> dict:
+    """The work of `build`, for the caller that holds the writer's place."""
+    require_registry(run_sql, places)
+    f1 = lifecycle.f1_fingerprint(run_sql, places, f1_build)
+    # Silver is read directly here, so it must still be what the F1 build read.
+    if not lifecycle.input_matches(run_sql, places, f1):
+        raise lifecycle.InputChanged(
+            f"Silver changed before the F2 build: it is not what F1 build {f1_build} read"
+        )
+    fingerprint = f"{f1}-{code_fingerprint()}"
+    number, kind = choose_build(run_sql, places, f1_build, fingerprint)
     filled, kept, abandoned = [], [], None
+
+    def log(status: str, note: str | None = None) -> None:
+        """Adds one line for the number being built."""
+        _log(spark, run_sql, places, number, f1_build, fingerprint, status, now, note)
+
+    def abandon(reason: str) -> None:
+        """Rolls the number being built back for good."""
+        log(lifecycle.ROLLED_BACK, f"abandoned: {reason}")
+
+    def fill() -> tuple[list[str], list[str]]:
+        """Completes and verifies the number being built."""
+        return _fill(spark, run_sql, places, inputs, number, run_id, now, say)
+
     if kind == "new":
-        _log(spark, run_sql, places, number, f1_build, fingerprint, "STARTED", now)
+        log(lifecycle.STARTED)
     if kind != "done":
         inputs = Inputs(run_sql, places, f1_build)
         try:
-            filled, kept = _fill(spark, run_sql, places, inputs, number, run_id, now, say)
-        except EarlierRowsDiffer as differs:
-            # Its rows stay where they are (D-107). It is never marked as succeeded, so no
-            # reader takes it.
-            abandoned, number, kind = number, _next_number(run_sql, places), "new"
-            say(f"gold f2: build {abandoned} is left unfinished ({differs}); building {number}")
-            _log(spark, run_sql, places, number, f1_build, fingerprint, "STARTED", now)
-            filled, kept = _fill(spark, run_sql, places, inputs, number, run_id, now, say)
-        _log(spark, run_sql, places, number, f1_build, fingerprint, "SUCCEEDED", now)
+            try:
+                filled, kept = fill()
+            except EarlierRowsDiffer as differs:
+                # Its rows stay where they are (D-107); the line keeps it from ever being used.
+                abandon(str(differs))
+                abandoned, number, kind = number, _next_number(run_sql, places), "new"
+                say(f"gold f2: build {abandoned} is abandoned ({differs}); building {number}")
+                log(lifecycle.STARTED)
+                filled, kept = fill()
+        except UnreadableValue:
+            raise  # a computed value that cannot be read says nothing against the stored rows
+        except StoredContentError as wrong:
+            abandon(str(wrong))
+            raise
+        if not lifecycle.input_matches(run_sql, places, f1):
+            abandon("Silver changed during the build")
+            raise lifecycle.InputChanged(
+                f"Silver changed during the F2 build: build {number} is abandoned"
+            )
+        log(lifecycle.SUCCEEDED)
     rows = {t.name: count(run_sql, places, t.name, number) for t in schema.tables()}
     return {
         "build": number,
         "f1_build": f1_build,
         "kind": kind,
         "fingerprint": fingerprint,
+        "f1_fingerprint": f1,
         "filled": filled,
         "kept_from_earlier_attempt": kept,
         "abandoned_build": abandoned,
         "rows": rows,
     }
+
+
+def _next_number(run_sql, places: Places) -> int:
+    """Output: the build number after every one the log holds."""
+    return lifecycle.next_number(lifecycle.states(run_sql, places))
 
 
 def _catalog_description() -> list[tuple[str, str, bool]]:

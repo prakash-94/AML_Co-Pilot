@@ -557,6 +557,7 @@ F2 build (S1):    gold/f2/build.py build -> choose_build -> _fill, for each tabl
                     compute -> write if it holds nothing -> read back and compare (_stored_as_computed)
                     -> only when all match: SUCCEEDED
 migrations (S2):  apply_all / apply_next -> check definitions -> catalog is ours -> schema -> check registry
+                    -> no table of a not-started migration is already there (added in S3)
                     -> APPLY_STARTED -> create -> verify -> APPLIED
                   roll_back -> check definitions -> catalog is ours -> check registry
                     -> same definition as APPLY_STARTED -> check owned tables
@@ -566,8 +567,8 @@ migrations (S2):  apply_all / apply_next -> check definitions -> catalog is ours
 
 | What can go wrong | What happens |
 |---|---|
-| An F2 build stopped part way | The next run keeps tables that match and fills empty ones; if any holds other rows, even part of the right ones, that build is left unfinished and a new number is built |
-| Rows just written do not read back as computed | The build stops with `StoredContentError`; it is not marked succeeded |
+| An F2 build stopped part way | The next run keeps tables that match and fills empty ones; if any holds other rows, even part of the right ones, that build is rolled back as abandoned and a new number is built (D-166) |
+| Rows just written do not read back as computed | The build stops with `StoredContentError` and is rolled back as abandoned (D-166) |
 | An apply or roll-back stopped part way | Calling it again finishes it; nothing else starts meanwhile |
 | A later migration is asked for before an earlier one | Refused; nothing is created |
 | A migration was applied and then rolled back | It is not applied again |
@@ -575,7 +576,38 @@ migrations (S2):  apply_all / apply_next -> check definitions -> catalog is ours
 | The registry is in the earlier format, or its protections changed | All six operations refuse; nothing in it is changed |
 | Two runs at once | Not supported: there is no lock |
 
-Not done: `gold/f2/build.py` still creates the F2 tables itself, not through the registry; no program outside the tests runs the migrations.
+Changed by step S3 (below): the F2 tables are now made by migration M003, and `f2rehearsal` applies the migrations.
+
+**Stage 6C-4 step S3 (2026-12-11, D-166, C-095; accepted by the owner; local stand-in only; not committed when written).** The F2 tables are in the migration registry, and an F2 build has a life: `STARTED`, `SUCCEEDED`, and `ROLLED_BACK`, which is final. It does not accept stage 6C-4 or gate G4a.
+
+```
+F2 build:       f2/build.py build -> lifecycle.writer (one writer) -> require_same_session
+                  -> require_registry (M003 applied) -> input check against F1's fingerprint
+                  -> choose_build -> STARTED (new number) -> _fill (as above)
+                  -> input check again -> SUCCEEDED
+                  rows differ / do not read back / Silver changed -> ROLLED_BACK "abandoned: ..."
+rollback:       lifecycle.roll_back -> writer -> same session -> registry -> one ROLLED_BACK line
+to use values:  lifecycle.serving_build  (succeeded, not rolled back, input fingerprint and code current)
+to prove them:  lifecycle.proof_build    (succeeded, not rolled back, any code) <- proofmatrix --f2
+rehearsal:      f2rehearsal -> restore saved Gold -> apply_all (M001 to M003) -> build -> checks
+```
+
+| What can go wrong | What happens |
+|---|---|
+| F2 tables made the earlier way are there before M003 | Apply refuses before applying any migration; nothing changes |
+| M003 is not applied | The F2 build and rollback refuse; the build makes no table |
+| A second writer in the same process, or a session that is not the stand-in | Refused |
+| The SQL runner belongs to another session | Refused before anything is read or written |
+| A log line's status or build number is not the one asked for | Not written |
+| Silver's row count or load time changed before the build | Refused; nothing is written |
+| It changes during the build | The build is rolled back as abandoned |
+| The abandoning line cannot be written | The build stays `STARTED`; it can succeed later only after every table is compared again |
+| A build is rolled back | In that database it is never resumed or chosen again; its rows stay. A copy saved earlier is not changed and can still serve it. A rollback withdraws that build number, not the calculation: neither the number nor the log takes part in it. Rebuilding from the same F1 and Silver data, with the same code (including shared constants outside the F2 fingerprint) and the same Python version, gives the same feature values under a new build number, which can then be served. Matching fingerprints alone do not guarantee this. |
+| M003 is rolled back | The ten F2 tables are dropped; no other table or row changes apart from the two migration-history entries; M003 is never applied again; building, serving and rolling back an F2 build are refused; historical proof fails with a raw "no such table" error. Tested on practice data only (`tests/test_platform_f2_rollback.py`). |
+| No build qualifies for serving | Refused; no falling back to older code |
+| A reader has chosen a build that is then rolled back | It may finish; the next choice does not get it |
+
+Limits (D-166): the writer guard covers one process; Databricks is not covered; the input fingerprint sees only row counts and load times; a succeeded build is not compared again.
 
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 

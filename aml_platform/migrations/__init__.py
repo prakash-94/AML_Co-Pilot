@@ -14,9 +14,10 @@ roll-back is finished by calling it again. A migration that was applied and then
 never applied again; one that never reached APPLIED may be. Retrying and rolling back both need the
 definition the attempt was started with.
 
-Ownership. A migration refuses tables that already exist, then records in APPLY_STARTED the tables
-it is about to create. Retry and roll-back check each table against that record, and only tables
-named there are ever dropped. Added columns stay after a roll-back.
+Ownership. Before anything is applied, every migration not yet started is checked: none of its
+tables may already exist, and nothing is changed when one does. Then a migration records in
+APPLY_STARTED the tables it is about to create. Retry and roll-back check each table against that
+record, and only tables named there are ever dropped. Added columns stay after a roll-back.
 
 Known limitations:
 - A registry made by the earlier version of this module is not supported. It is recognised by its
@@ -411,6 +412,26 @@ def _refuse_unfinished_roll_back(state: dict[str, str]) -> None:
             raise MigrationError(f"the roll-back of {mid} is unfinished: finish it with roll_back")
 
 
+def _refuse_clashes(run_sql, places: Places, migrations: tuple, state: dict[str, str]) -> None:
+    """Raises MigrationError when a migration of the list that has not started would find a table
+    of its own already there. It only reads, and it runs before anything is applied, so a refusal
+    leaves the database and the registry as they were.
+
+    The history tells which tables are expected, not their shape: the tables of an applied or
+    part-way migration are recorded as theirs, and every other table of a not-started migration,
+    such as an F2 table made before M003 existed, is refused and never adopted.
+    """
+    present = _present(run_sql, places)
+    clashes = [
+        f"{m.migration_id}: {', '.join(sorted(set(m.tables) & present))} already exist, "
+        "so are not its own"
+        for m in migrations
+        if state[m.migration_id] == NEW and set(m.tables) & present
+    ]
+    if clashes:
+        raise MigrationError("; ".join(clashes) + ". Nothing was changed")
+
+
 def _apply_one(spark, run_sql, places: Places, migration: Migration, state: str, now: str) -> None:
     """Applies one migration that is NEW, or finishes one that is APPLYING.
     Raises MigrationError.
@@ -478,6 +499,7 @@ def apply_all(spark, run_sql, places: Places, migrations: tuple, now: str) -> li
     _prepare(run_sql, places, migrations)
     state = _replay(events(run_sql, places), migrations)
     _refuse_unfinished_roll_back(state)
+    _refuse_clashes(run_sql, places, migrations, state)
     done = []
     for migration in migrations:
         mid = migration.migration_id
@@ -512,6 +534,7 @@ def apply_next(
     missing = [i for i in order[:place] if state[i] != DONE]
     if missing:
         raise MigrationError(f"{migration_id} cannot be applied: apply {', '.join(missing)} first")
+    _refuse_clashes(run_sql, places, migrations, state)
     _apply_one(spark, run_sql, places, migrations[place], state[migration_id], now)
     return [migration_id]
 
