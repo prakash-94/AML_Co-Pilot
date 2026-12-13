@@ -353,3 +353,10 @@ Measured on the old A and B builds (code `ffc6345`, before the reversal rule; re
 | 5. Count every stretch of up to 4, from any payment | Every linked payment is on a path; loops through up to three others are found wherever they lie; longer loops still missed; changes what a path is (D-161) and what the limit of 50 counts | No |
 
 - **Decision (D-170):** option 2. Options 4 and 5 stay open for the reassessment.
+
+### 11.9 Full run and secret scan for commit `5970def` (added 2026-12-13; the sections above are left as written)
+
+- **Content:** commit `5970defa373691c17fad24c389977d9f660e1daf`, holding the work of sections 11.6 to 11.8; snapshot `bd9a261e3c8be9a44ea603334ad2c174cc021bd0fb2ffd7306f2c2ce50676cc5`.
+- **Full run before the commit, on identical content:** 2,797 passed, 0 failed, 0 errors, 0 skipped, 1 third-party warning; both Ruff commands passed. This replaces the statement above that no full suite was run on these changes.
+- **Secret scan:** no findings; coverage and exclusions are in `TEST_BASELINE.md`.
+- **Gate G4a:** not accepted. The acceptance run on the corrected code (rebuilding A and B and proving them) has not started; the results in sections 4 and 5 were made by earlier code.
