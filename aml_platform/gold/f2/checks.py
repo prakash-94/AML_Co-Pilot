@@ -5,10 +5,11 @@ calculator and the past-day proof (D-161). All results are blocking.
 import hashlib
 import time
 from collections import defaultdict
+from statistics import median
 
 from aml_platform.gold import Places
 from aml_platform.gold import checks as f1
-from aml_platform.gold.f2 import baselines, build, reference, schema
+from aml_platform.gold.f2 import PEER_MIN_MEMBERS, build, reference, schema
 from aml_platform.gold.reference import as_day, listed
 from aml_platform.quality.checks import Result
 
@@ -16,6 +17,9 @@ SAMPLE, EXTRA = 100, 3
 RARE_ACCOUNT = ("max_near_cash_in_any_7d_90d", "cash_gap_cv_90d", "first_time_payee_large_count_30d", "forwarded_share_7d")
 CHECKED_MONTH_ENDS = 2  # month ends whose peer groups the second calculator rebuilds
 BASELINE_DAYS = 12  # days of each sampled customer whose baselines are recalculated (a fixed scramble, plus month ends)
+PEER_COLUMNS = ("peer_group_id", "peer_z", "peer_count", "peer_median", "peer_mad")
+# The rule of a result that could not be compared, as opposed to one that differs (D-167).
+NOT_COMPARABLE = "not_comparable_made_before_M004"
 
 
 def of(places: Places, table: str, b: int) -> str:
@@ -26,6 +30,61 @@ def of(places: Places, table: str, b: int) -> str:
 def count(run_sql, query: str) -> int:
     """Output: the number a one-column count query gives."""
     return int(run_sql(query)[0]["n"])
+
+
+def has_peer_figures(run_sql, places: Places, b: int) -> bool:
+    """Output: False for a build made before M004: the table has no peer columns, or the build's rows name a peer group
+    and hold no count anywhere. Every row made since that names a group also holds its count.
+
+    Known limitation (D-167): a newer build whose counts were all lost looks the same, so it is reported as made before
+    M004 although it is damaged. It is still never a pass: the peer figures are reported as not comparable.
+    """
+    table = places.table("baseline_metric_daily")
+    one = run_sql(f"SELECT * FROM {table} WHERE `_gold_build` = {int(b)} LIMIT 1")
+    if not one:
+        return True
+    if "peer_count" not in one[0]:
+        return False
+    found = run_sql(f"SELECT count(`peer_group_id`) AS g, count(`peer_count`) AS n FROM {table} WHERE `_gold_build` = {int(b)}")[0]
+    return not (int(found["g"]) and not int(found["n"]))
+
+
+def not_comparable(table: str, rule: str, rows: int) -> Result:
+    """Output: a result that says these rows could not be judged. It never counts as passed."""
+    return Result(f"gold.{table}", rule, max(rows, 1), max(rows, 1))
+
+
+def peer_rules(run_sql, places: Places, b: int) -> list[Result]:
+    """Output: the peer figures' own rules: a customer's count is their category without them, and the figures are there
+    only when there are enough others.
+    """
+    metric, group = of(places, "baseline_metric_daily", b), of(places, "baseline_peer_daily", b)
+    if not has_peer_figures(run_sql, places, b):
+        return [not_comparable("baseline_metric_daily", NOT_COMPARABLE, count(run_sql, f"SELECT count(*) AS n FROM ({group}) g"))]
+    # One grouping of both tables instead of a join: the stand-in has no index to join on.
+    uneven = (
+        "SELECT count(*) AS n FROM (SELECT `as_of_date`, `metric_code`, `peer_group_id`, sum(`own`) AS o, min(`size`) AS a, "
+        "max(`size`) AS z FROM ("
+        f"SELECT `as_of_date`, `metric_code`, `peer_group_id`, 1 AS `own`, `members` AS `size` FROM ({group}) g "
+        "UNION ALL SELECT `as_of_date`, `metric_code`, `peer_group_id`, 0, coalesce(`peer_count`, -1) + 1 "
+        f"FROM ({metric}) m WHERE `peer_group_id` IS NOT NULL) u GROUP BY `as_of_date`, `metric_code`, `peer_group_id`) x "
+        "WHERE x.o <> 1 OR x.a <> x.z"
+    )
+    filled = "(`peer_median` IS NOT NULL OR `peer_mad` IS NOT NULL OR `peer_z` IS NOT NULL)"
+    impossible = (
+        f"SELECT count(*) AS n FROM ({metric}) m WHERE "
+        f"(`peer_group_id` IS NULL AND (`peer_count` IS NOT NULL OR {filled})) "
+        "OR (`peer_group_id` IS NOT NULL AND `peer_count` IS NULL) "
+        f"OR (`peer_count` < {PEER_MIN_MEMBERS} AND {filled}) "
+        f"OR (`peer_count` >= {PEER_MIN_MEMBERS} AND (`peer_median` IS NULL OR `peer_mad` IS NULL))"
+    )
+    groups = count(run_sql, f"SELECT count(*) AS n FROM ({group}) g")
+    wrong = count(run_sql, uneven)
+    rows = count(run_sql, f"SELECT count(*) AS n FROM ({metric}) m")
+    return [
+        Result("gold.baseline_peer_daily", "peer_count_is_the_category_without_the_customer", max(groups, wrong), wrong),
+        Result("gold.baseline_metric_daily", "peer_figures_only_with_enough_others", rows, count(run_sql, impossible)),
+    ]
 
 
 def ordinary(run_sql, places: Places, b: int, f1_build: int) -> list[Result]:
@@ -83,14 +142,7 @@ def ordinary(run_sql, places: Places, b: int, f1_build: int) -> list[Result]:
         "GROUP BY `path_id`) g WHERE g.s <> g.c"
     )
     results.append(Result("gold.flow_path", "hops_equal_the_hop_rows", count(run_sql, f"SELECT count(*) AS n FROM ({paths}) p"), count(run_sql, size)))
-    members = (
-        f"SELECT count(*) AS n FROM (SELECT `as_of_date`, `metric_code`, sum(`members`) AS m FROM ({of(places, 'baseline_peer_daily', b)}) x "
-        "GROUP BY `as_of_date`, `metric_code`) p JOIN (SELECT `as_of_date`, `metric_code`, count(*) AS c FROM "
-        f"({of(places, 'baseline_metric_daily', b)}) y WHERE `peer_group_id` IS NOT NULL GROUP BY `as_of_date`, `metric_code`) q "
-        "ON q.`as_of_date` = p.`as_of_date` AND q.`metric_code` = p.`metric_code` WHERE p.m <> q.c"
-    )
-    results.append(Result("gold.baseline_peer_daily", "members_equal_the_customers_scored", count(run_sql, f"SELECT count(*) AS n FROM ({of(places, 'baseline_peer_daily', b)}) x"), count(run_sql, members)))
-    return results
+    return results + peer_rules(run_sql, places, b)
 
 
 def sample_ids(stored: list[dict], key: str, size: int, rare: tuple[str, ...]) -> list[str]:
@@ -165,26 +217,35 @@ def baseline_results(run_sql, places: Places, b: int, world, customers: list[str
         for metric, values in world.baseline_values(customer, as_day(day)).items():
             wanted[(customer, day, metric)] = {k: v for k, v in values.items()}
     out = [_compare("baseline_metric_daily", "second_calculator", held, wanted, examples)]
+    if not has_peer_figures(run_sql, places, b):
+        return [*out, not_comparable("baseline_peer_daily", NOT_COMPARABLE, 1)]
     ends = sorted({r["as_of_date"] for r in run_sql(f"SELECT DISTINCT `as_of_date` FROM {places.table('baseline_peer_daily')} WHERE `_gold_build` = {int(b)}")})
     pick = [ends[len(ends) // 2], ends[-1]][:CHECKED_MONTH_ENDS] if ends else []
     peers_held, peers_wanted, scored_held, scored_wanted = {}, {}, {}, {}
     for end in pick:
         every = run_sql(f"SELECT * FROM {places.table('baseline_metric_daily')} WHERE `_gold_build` = {int(b)} AND `as_of_date` = '{end}'")
         day = as_day(end)
-        group = world.peer_groups(day, sorted({r["customer_id"] for r in every}))
-        values = defaultdict(lambda: defaultdict(list))
-        for customer, metrics in ((c, world.baseline_values(c, day)) for c in group):
-            for metric, v in metrics.items():
-                values[(group[customer], metric)]["v"].append(v["value_30d"])
-        stats = {}
-        for (g, metric), found in values.items():
-            stats[(g, metric)] = baselines.spread(found["v"])
-            peers_wanted[(g, end, metric)] = {"members": len(found["v"]), "peer_median": stats[(g, metric)][0], "peer_mad": stats[(g, metric)][1]}
+        group, category = world.peer_groups(day, sorted({r["customer_id"] for r in every}))
+        values = {c: {m: v["value_30d"] for m, v in world.baseline_values(c, day).items()} for c in group}
+        by_metric = {m: {c: values[c][m] for c in values} for m in schema.METRICS}
+        for g, inside in category.items():
+            for metric in schema.METRICS:
+                found = [by_metric[metric][c] for c in inside]
+                middle = median(found)
+                peers_wanted[(g, end, metric)] = {"members": len(found), "peer_median": middle, "peer_mad": median(abs(v - middle) for v in found)}
+        # Every customer's group and count; the figures, which cost a pass through the category each, for the sampled
+        # customers and a few of every group, so that widened groups are always among them.
+        figured = set(customers) | {c for g in category for c in sorted(o for o in group if group[o] == g)[:EXTRA]}
         for r in every:
-            g = group[r["customer_id"]]
-            mid, mad = stats[(g, r["metric_code"])]
-            scored_held[(r["customer_id"], end, r["metric_code"])] = r
-            scored_wanted[(r["customer_id"], end, r["metric_code"])] = {"peer_group_id": g, "peer_z": world.z(r["value_30d"], mid, mad)}
+            customer, metric = r["customer_id"], r["metric_code"]
+            g = group[customer]
+            want = {"peer_group_id": g, "peer_count": len(category[g]) - 1}  # the customer is in it once
+            if customer in figured:
+                others, middle, mad = reference.compared_with_others(customer, category[g], by_metric[metric])
+                value = by_metric[metric][customer]
+                want.update(peer_count=others, peer_median=middle, peer_mad=mad, peer_z=world.z(value, middle, mad))
+            scored_held[(customer, end, metric)] = r
+            scored_wanted[(customer, end, metric)] = want
         for r in run_sql(f"SELECT * FROM {places.table('baseline_peer_daily')} WHERE `_gold_build` = {int(b)} AND `as_of_date` = '{end}'"):
             peers_held[(r["peer_group_id"], end, r["metric_code"])] = r
     out.append(_compare("baseline_peer_daily", "second_calculator", peers_held, peers_wanted, examples))
@@ -219,6 +280,9 @@ def cut_off(run_sql, places: Places, b: int, f1_build: int, day: str) -> list[Re
     cut = f1.cut_places(run_sql, places, f1_build, day, schema.SCRATCH_NAME)
     ends = {as_day(r["d"]).toordinal() for r in run_sql(f"SELECT DISTINCT `as_of_date` AS d FROM {places.table('baseline_peer_daily')} WHERE `_gold_build` = {int(b)}")}
     rebuilt = build.compute(build.Inputs(run_sql, cut, f1_build), as_day(day).toordinal(), ends)
+    # A build made before M004 compared customers by the earlier rule, so its peer figures cannot be set against
+    # today's: everything else is, and the peer figures are reported as not comparable (D-167).
+    current = has_peer_figures(run_sql, places, b)
     results = []
     for name, rows in rebuilt.items():
         table = schema.table(name)
@@ -228,9 +292,18 @@ def cut_off(run_sql, places: Places, b: int, f1_build: int, day: str) -> list[Re
             stored = [r for r in run_sql(of(places, name, b)) if r["path_id"] in ids]
         else:
             stored = run_sql(f"SELECT * FROM {places.table(name)} WHERE `_gold_build` = {int(b)} AND `as_of_date` = '{day}'")
+        if not current and name == "baseline_peer_daily":
+            if stored:
+                results.append(not_comparable(name, f"{NOT_COMPARABLE}:{day}", len(stored)))
+            continue
+        skipped = set(key) | {"feature_set_version"} | (set() if current else set(PEER_COLUMNS))
         held = {tuple(r[k] for k in key): r for r in stored}
-        wanted = {tuple(r[k] for k in key): {c.name: r[c.name] for c in table.columns if c.name not in key and c.name != "feature_set_version"} for r in rows}
+        wanted = {tuple(r[k] for k in key): {c.name: r[c.name] for c in table.columns if c.name not in skipped} for r in rows}
         results.append(_compare(name, f"same_without_the_future:{day}", held, wanted, []))
+        if not current and name == "baseline_metric_daily":
+            peers = sum(1 for r in stored if r["peer_group_id"] is not None)
+            if peers:
+                results.append(not_comparable(name, f"{NOT_COMPARABLE}:{day}", peers))
     return results
 
 

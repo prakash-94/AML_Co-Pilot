@@ -323,7 +323,7 @@ def test_f2_is_built_checked_and_proved_and_every_earlier_table_is_exactly_as_it
     done, out = with_f2
     assert (done["status"], done["problems"]) == ("PASSED", [])
     assert done["earlier_tables_unchanged"] is True and done["lock_still_verifies"] is True
-    assert done["migrations"] == {"applied": ["M001", "M002", "M003"], "applying_again_adds_nothing": True}
+    assert done["migrations"] == {"applied": ["M001", "M002", "M003", "M004"], "applying_again_adds_nothing": True}
     f2 = done["f2"]
     assert f2["fingerprint"].startswith(f2["f1_fingerprint"] + "-")  # exactly which builds were used
     assert f2["building_again_adds_nothing"] and f2["rows_total"] > 0 and all(f2["rows"].values())

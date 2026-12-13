@@ -1,7 +1,9 @@
 """Rolling back migration M003, the ten Gold F2 tables (stage 6C-4, after step S3).
 
 The claim under test: the roll-back removes exactly those ten tables and changes nothing else in
-the database, the frozen rules find the same before and after, and F2 is then refused.
+the database, the frozen rules find the same before and after, and F2 is then refused. M004 (D-167)
+stands above M003, and only the last migration may be rolled back, so these tests roll M004 back
+first and judge M003's roll-back from there. M004's own roll-back is in test_platform_f2_m004.py.
 
 Everything runs on made-up practice data with planted cases, in temporary folders. Nothing here
 uses a network, Databricks or any saved dataset. The database is read straight from SQLite, not
@@ -183,7 +185,7 @@ def stages(tmp_path_factory):
     spark, run_sql, f1_build = practice_world(folder)
     a = frozen(run_sql, f1_build)
     applied = migrations.apply_all(spark, run_sql, PLACES, MIGRATIONS, stamp(1))
-    assert applied == ["M001", "M002", "M003"]
+    assert applied == ["M001", "M002", "M003", "M004"]
     b = frozen(run_sql, f1_build)
     f2_build = build.build(spark, run_sql, PLACES, f1_build, "F2_RB", NOW)["build"]
     proof = checks.cut_off(run_sql, PLACES, f2_build, f1_build, PROOF_DAY)
@@ -209,6 +211,11 @@ def copy(stages, tmp_path):
     return restored(stages, tmp_path / "copy")
 
 
+def without_m004(spark, run_sql) -> None:
+    """Rolls back the migration above M003, so that M003 is the last one."""
+    migrations.roll_back(spark, run_sql, PLACES, MIGRATIONS, "M004", stamp(20))
+
+
 def roll_back(spark, run_sql, minute: int = 30) -> list[str]:
     """Rolls M003 back. Output: the tables it says it dropped."""
     return migrations.roll_back(spark, run_sql, PLACES, MIGRATIONS, "M003", stamp(minute))
@@ -218,6 +225,7 @@ def roll_back(spark, run_sql, minute: int = 30) -> list[str]:
 def rolled(stages, copy):
     """Output: one roll-back with what was there before and after it."""
     spark, run_sql = copy
+    without_m004(spark, run_sql)
     before = snapshot(spark)
     findings_before = frozen(run_sql, stages.f1)
     dropped = roll_back(spark, run_sql)
@@ -286,6 +294,7 @@ def test_the_history_gains_only_the_two_lines_of_the_rollback(rolled):
         "M001": "APPLIED",
         "M002": "APPLIED",
         "M003": "ROLLED_BACK",
+        "M004": "ROLLED_BACK",
     }
 
 
@@ -358,6 +367,7 @@ def test_a_copy_saved_before_the_rollback_still_serves_and_proves(stages, rolled
 
 def test_an_interrupted_rollback_finishes_on_retry_and_touches_nothing_else(stages, copy):
     spark, run_sql = copy
+    without_m004(spark, run_sql)
     before = snapshot(spark)
     with pytest.raises(Interrupted):
         roll_back(spark, breaking(run_sql, r"DROP TABLE", nth=4), 30)
@@ -422,6 +432,7 @@ def test_the_comparison_reports_a_change_outside_the_ten_tables(rolled, kind):
 
 def test_a_rollback_that_also_changed_another_table_is_caught(copy):
     spark, run_sql = copy
+    without_m004(spark, run_sql)
     before = snapshot(spark)
 
     def meddling(statement):

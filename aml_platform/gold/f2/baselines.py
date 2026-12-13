@@ -5,8 +5,11 @@ For a day D and a measure, the customer's 30-day value is compared with the same
 middle and the typical spread (median absolute deviation) of those windows give a robust z-score. A customer with
 too little history is marked YOUNG or NONE and gets no score from windows that do not exist; nothing is guessed (D-006).
 Peer groups are worked out at month ends only: members are every customer with a row on that month end (D-161).
+A category holds everyone it describes, those with a narrower group of their own included, and a customer is compared
+with the others in it, never with themselves (D-167).
 """
 
+from bisect import bisect_left
 from collections import defaultdict
 from statistics import median
 
@@ -110,16 +113,55 @@ def peer_chain(customer: str, day: int, silver: Silver) -> list[str]:
 
 
 def assign_peers(members: dict[str, list[str]]) -> dict[str, str]:
-    """Input: customer -> peer group ids, narrowest first. Output: customer -> the narrowest group holding at least
-    PEER_MIN_MEMBERS customers; the widest group when none does.
+    """Input: customer -> peer group ids, narrowest first. Output: customer -> the narrowest group whose category holds
+    at least PEER_MIN_MEMBERS customers besides this one; the widest group when none does.
     """
     size: dict[str, int] = defaultdict(int)
     for chain in members.values():
         for g in chain:
             size[g] += 1
-    return {c: next((g for g in chain if size[g] >= PEER_MIN_MEMBERS), chain[-1]) for c, chain in members.items()}
+    return {c: next((g for g in chain if size[g] > PEER_MIN_MEMBERS), chain[-1]) for c, chain in members.items()}
 
 
-def peer_stats(values: list[float]) -> tuple[float, float]:
-    """Output: (middle, median absolute deviation) of a group's 30-day values."""
-    return spread(values)
+def median_without(ordered: list[float], value: float) -> float:
+    """Input: values in order, at least two, and one of them. Output: the median of the others: exactly one occurrence of
+    the value is left out, so others that equal it stay.
+    """
+    gone, left = bisect_left(ordered, value), len(ordered) - 1
+    at = lambda i: ordered[i + (i >= gone)]
+    return (at((left - 1) // 2) + at(left // 2)) / 2
+
+
+def compare_peers(chains: dict[str, list[str]], values: dict[str, float]) -> tuple[dict, dict]:
+    """Input: customer -> peer group ids (narrowest first) and customer -> value, for one measure on one month end.
+
+    Output: (group -> (members, middle, spread) of its whole category, for each group a customer was given;
+    customer -> the peer columns of its baseline row). With fewer than PEER_MIN_MEMBERS others the middle, spread and
+    score are empty: not judged, which is never the same as normal (D-006).
+
+    Each category is put in order once, so that leaving one customer out costs a lookup and not a new sort: removing
+    one value can only give three different medians, and the distances are put in order once for each.
+    """
+    group = assign_peers(chains)
+    category: dict[str, list[float]] = {g: [] for g in group.values()}
+    for customer, chain in chains.items():
+        for g in chain:
+            if g in category:
+                category[g].append(values[customer])
+    ordered = {g: sorted(found) for g, found in category.items()}
+    described = {g: (len(found), *spread(found)) for g, found in ordered.items()}
+    distances: dict[tuple[str, float], list[float]] = {}
+    compared = {}
+    for customer, g in group.items():
+        value, others = values[customer], len(ordered[g]) - 1
+        middle = mad = None
+        if others >= PEER_MIN_MEMBERS:
+            middle = median_without(ordered[g], value)
+            if (g, middle) not in distances:
+                distances[g, middle] = sorted(abs(v - middle) for v in ordered[g])
+            mad = median_without(distances[g, middle], abs(value - middle))
+        compared[customer] = {
+            "peer_group_id": g, "peer_count": others, "peer_median": middle, "peer_mad": mad,
+            "peer_z": robust_z(value, middle, mad),
+        }
+    return described, compared

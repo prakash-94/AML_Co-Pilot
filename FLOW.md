@@ -582,20 +582,20 @@ Changed by step S3 (below): the F2 tables are now made by migration M003, and `f
 
 ```
 F2 build:       f2/build.py build -> lifecycle.writer (one writer) -> require_same_session
-                  -> require_registry (M003 applied) -> input check against F1's fingerprint
+                  -> require_registry (M004 applied since D-167) -> input check against F1's fingerprint
                   -> choose_build -> STARTED (new number) -> _fill (as above)
                   -> input check again -> SUCCEEDED
                   rows differ / do not read back / Silver changed -> ROLLED_BACK "abandoned: ..."
 rollback:       lifecycle.roll_back -> writer -> same session -> registry -> one ROLLED_BACK line
 to use values:  lifecycle.serving_build  (succeeded, not rolled back, input fingerprint and code current)
 to prove them:  lifecycle.proof_build    (succeeded, not rolled back, any code) <- proofmatrix --f2
-rehearsal:      f2rehearsal -> restore saved Gold -> apply_all (M001 to M003) -> build -> checks
+rehearsal:      f2rehearsal -> restore saved Gold -> apply_all (M001 to M004) -> build -> checks
 ```
 
 | What can go wrong | What happens |
 |---|---|
 | F2 tables made the earlier way are there before M003 | Apply refuses before applying any migration; nothing changes |
-| M003 is not applied | The F2 build and rollback refuse; the build makes no table |
+| M003 is not applied | The F2 build and rollback refuse; the build makes no table (since D-167 the build and serving need M004; withdrawing a build needs M003) |
 | A second writer in the same process, or a session that is not the stand-in | Refused |
 | The SQL runner belongs to another session | Refused before anything is read or written |
 | A log line's status or build number is not the one asked for | Not written |
@@ -608,6 +608,30 @@ rehearsal:      f2rehearsal -> restore saved Gold -> apply_all (M001 to M003) ->
 | A reader has chosen a build that is then rolled back | It may finish; the next choice does not get it |
 
 Limits (D-166): the writer guard covers one process; Databricks is not covered; the input fingerprint sees only row counts and load times; a succeeded build is not compared again.
+
+**Peer comparisons (2026-12-12, D-167, C-096; approved by the owner; invented practice data only; not committed when written).**
+
+```
+month end:   build.baseline_rows -> baselines.peer_chain (narrowest to widest group)
+               -> baselines.compare_peers -> assign_peers (narrowest with 20 others, else widest)
+               -> whole category -> baseline_peer_daily (description, customer included)
+               -> median_without -> peer_count, peer_median, peer_mad, peer_z (customer left out)
+checking:    checks.peer_rules (count = category - 1; figures only at 20 or more)
+             reference.peer_groups + compared_with_others (brute force, own code)
+migrations:  M004 adds the three peer columns; its roll-back removes exactly those
+               (no other migration may remove columns: migrations._check_definitions)
+old builds:  checks.cut_off -> has_peer_figures -> no: compare the rest,
+               report not_comparable_made_before_M004 -> proofmatrix status NOT_COMPARABLE
+```
+
+| What can go wrong | What happens |
+|---|---|
+| Fewer than 20 others even in the widest group | The count is stored; median, spread and score stay empty. Not judged, not "normal" |
+| A proof of a build made before M004 | Everything else is compared; the peer figures are reported as not comparable and the proof does not pass |
+| M004 is rolled back | Exactly the three columns are removed; M004 is not applied again; building and serving F2 are refused |
+| Another migration asks to remove columns | Refused before anything is read or written |
+| A newer build has lost all its peer counts | Reported as made before M004 (a known limitation); it never passes |
+| M003 is asked to roll back while M004 is applied | Refused: only the last migration may be rolled back |
 
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 

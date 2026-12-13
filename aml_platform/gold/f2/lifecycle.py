@@ -158,15 +158,16 @@ def require_same_session(spark, run_sql) -> None:
         ) from cause
 
 
-def require_registry(run_sql, places: Places) -> None:
-    """Raises MigrationError unless the migration registry shows M003 applied. F2 makes no table of
-    its own (stage 6C-4 step S3): its ten tables come from the registry, so that nothing made before
-    it, and no table of another origin, is ever taken over.
+def require_registry(run_sql, places: Places, upto: str = "M004") -> None:
+    """Raises MigrationError unless the migration registry shows `upto` applied. F2 makes no table of
+    its own (stage 6C-4 step S3): its tables and columns come from the registry, so that nothing made
+    before it, and no table of another origin, is ever taken over. Building and serving need M004
+    (the peer columns); the build log alone needs only M003.
     """
-    found = migrations.status(run_sql, places).get("M003")
+    found = migrations.status(run_sql, places).get(upto)
     if not found or found["event"] != "APPLIED":
         raise MigrationError(
-            "the F2 tables are not in place: apply the migrations, up to M003, before building F2"
+            f"the F2 tables are not in place: apply the migrations, up to {upto}, before building F2"
         )
 
 
@@ -252,7 +253,7 @@ def roll_back(spark, run_sql, places: Places, number: int, reason: str, now: str
         raise ValueError("a rollback needs a reason")
     with writer(spark):
         require_same_session(spark, run_sql)
-        require_registry(run_sql, places)
+        require_registry(run_sql, places, "M003")
         state = states(run_sql, places).get(int(number))
         if state is None:
             raise UnknownBuild(f"there is no F2 build {number}")
@@ -328,7 +329,7 @@ def serving_build(run_sql, places: Places, f1_build: int) -> BuildIdentity:
     """Output: the highest build of one F1 build whose values may be used now: succeeded, not
     withdrawn, and made from today's input fingerprint by today's F1 and F2 code. The choice holds
     at the moment it is made: a later rollback stops the next choice, not a reader that has already
-    chosen. Raises MigrationError unless M003 is applied, ValueError when the F1 build has not
+    chosen. Raises MigrationError unless M004 is applied, ValueError when the F1 build has not
     succeeded, NoServingBuild.
     """
     require_registry(run_sql, places)

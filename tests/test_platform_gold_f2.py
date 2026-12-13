@@ -6,18 +6,21 @@ fail when a stored value is damaged.
 """
 
 import hashlib
+import random
 import re
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from aml_platform import migrations
+from aml_platform import migrations, proofmatrix
 from aml_platform.dryrun import content_hash
-from aml_platform.gold import FORBIDDEN_COLUMNS, SILVER_READ, f2, local
+from aml_platform.gold import FORBIDDEN_COLUMNS, SILVER_READ, f2, load, local, practice
 from aml_platform.gold import checks as f1_checks
 from aml_platform.gold import schema as f1_schema
-from aml_platform.gold.f2 import baselines, build, checks, flows, schema, signals, source
+from aml_platform.gold import tables as f1_tables
+from aml_platform.gold.f2 import baselines, build, checks, flows, reference, schema, signals, source
 from aml_platform.gold.f2.source import Activity
 from aml_platform.gold.local import GoldSpark
 from aml_platform.migrations import MigrationError
@@ -28,8 +31,8 @@ SOURCE = Path(f2.__file__).parent
 
 
 def migrate(spark, run_sql) -> None:
-    """Applies the migrations, as the F2 build requires: M003 makes the F2 tables (stage 6C-4 step S3)."""
-    assert migrations.apply_all(spark, run_sql, PRACTICE, MIGRATIONS, NOW) == ["M001", "M002", "M003"]
+    """Applies the migrations, as the F2 build requires: M003 makes the F2 tables and M004 adds the peer columns."""
+    assert migrations.apply_all(spark, run_sql, PRACTICE, MIGRATIONS, NOW) == ["M001", "M002", "M003", "M004"]
 
 
 @pytest.fixture(scope="module")
@@ -882,3 +885,404 @@ def test_a_time_that_reads_back_unreadable_stops_the_build(unbuilt, monkeypatch)
     with pytest.raises(build.StoredContentError, match="flow_path_hop"):
         run_build(unbuilt)
     assert statuses(run_sql, 1) == ["STARTED", "ROLLED_BACK"] and statuses(run_sql, 2) == []
+
+
+# ── the customer signals, worked by hand on invented payments ──
+# The day is 31 May 2026. So "the last 7 days" is 25 to 31 May, "the last 30" is 2 to 31 May and "the last 90" is
+# 3 March to 31 May.
+def signal_world():
+    """Output: an invented customer C (and the people around C), as the inputs build.customer_rows reads."""
+
+    def cash(txn, account, day, rec=None):
+        return activity_row(txn, account, False, f"{day} 08:00:00", day, "CASH_DEPOSIT", 500.0, rec or day, is_cash=1)
+
+    def move(txn, payer, payee, day, dollars):
+        ts = f"{day} 10:00:00"
+        return [
+            activity_row(txn, payer, True, ts, day, "INTERNAL_TRANSFER", dollars, day, other_account_id=payee),
+            activity_row(txn, payee, False, ts, day, "INTERNAL_TRANSFER", dollars, day, other_account_id=payer),
+        ]
+
+    def paid_out(txn, account, day, rec, dollars):
+        return activity_row(txn, account, True, f"{day} 12:00:00", day, "WIRE", dollars, rec, other_counterparty_id="CP")
+
+    mine = [
+        *move("T0", "X1", "X2", "2026-05-10", 400.0),  # before the last 7 days
+        paid_out("O0", "X2", "2026-05-11", "2026-05-14", 400.0),  # recorded 3 days late
+        *move("T1", "X1", "X2", "2026-05-26", 1000.0),
+        paid_out("O1", "X2", "2026-05-27", "2026-05-29", 600.0),  # recorded 2 days late; leaves the customer
+        *move("T2", "X1", "X3", "2026-05-28", 500.0),
+        *move("R1", "X3", "X1", "2026-05-29", 500.0),  # T2's money comes back to an own account: it has not left
+        cash("K1", "X1", "2026-05-29"),  # person P1
+        cash("K2", "X1", "2026-05-11", "2026-05-13"),  # P2, recorded 2 days late
+        cash("K3", "X3", "2026-04-01"),  # P3, only within 90 days
+        cash("K4", "X1", "2026-03-02"),  # P9, one day older than 90 days
+        cash("K5", "X1", "2026-05-24", "2026-05-27"),  # P4, one day older than 7 days; 3 days late
+        cash("K6", "X1", "2026-05-28"),  # P1 again: one person
+        cash("K7", "X1", "2026-05-30", "2026-05-31"),  # nobody named; recorded 1 day after, which is not late
+        cash("K8", "X1", "2026-05-30"),  # P5
+        cash("K10", "X1", "2026-05-30", "2026-06-02"),  # P8, not yet recorded on 31 May
+    ]
+    others = [
+        cash("K9", "X4", "2026-05-30"),  # P6, on an account C only signs for
+        cash("Q1", "Y1", "2026-05-15"),  # D1, person P1
+        cash("Q2", "Y1", "2026-05-16"),  # D1 again: one customer
+        cash("Q3", "Z1", "2026-05-05"),  # D2, person P2
+        cash("Q4", "W1", "2026-05-20"),  # D3, person P3, whom C's accounts did not see in 30 days
+        cash("Q5", "W2", "2026-05-01"),  # D4, person P1, one day older than 30 days
+        cash("Q6", "W3", "2026-05-20"),  # D5, person P9, whom C's accounts did not see in 30 days
+    ]
+    token = {
+        "K1": "P1", "K2": "P2", "K3": "P3", "K4": "P9", "K5": "P4", "K6": "P1", "K8": "P5", "K9": "P6", "K10": "P8",
+        "Q1": "P1", "Q2": "P1", "Q3": "P2", "Q4": "P3", "Q5": "P1", "Q6": "P9",
+    }
+
+    def holder(account, customer, role="PRIMARY", since="2024-01-01"):
+        return {"account_id": account, "customer_id": customer, "holder_role": role, "valid_from": since, "valid_to": None}
+
+    holders = [
+        holder("X1", "C"), holder("X2", "C", "JOINT", "2026-05-10"), holder("X3", "C"),
+        holder("X4", "C", "AUTHORIZED_SIGNER", "2026-05-20"), holder("X5", "C", since="2026-05-01"),
+        holder("Y1", "D1"), holder("Z1", "D2"), holder("W1", "D3"), holder("W2", "D4"), holder("W3", "D5"),
+    ]
+    # X2 was opened within 30 days. X5 was opened exactly 30 days before (too long ago); X4 is not C's own.
+    opened = {
+        a: source.day_number(d)
+        for a, d in {
+            "X1": "2024-01-01", "X2": "2026-05-10", "X3": "2024-01-01", "X4": "2026-05-20", "X5": "2026-05-01",
+        }.items()
+    }
+    seen = {
+        "V1": [("2026-05-28", "C"), ("2026-05-26", "E1"), ("2026-02-20", "E4")],  # E1 in 7 days; E4 older than 90
+        "V2": [("2026-05-16", "C"), ("2026-05-11", "E2"), ("2026-04-21", "E7")],  # E2 in 30 days; E7 only in 90
+        "V3": [("2026-04-11", "C"), ("2026-03-12", "E3")],  # both only within 90 days
+        "V4": [("2026-05-30", "E5")],  # a device C never used
+        "V5": [("2026-04-01", "C"), ("2026-05-29", "E8")],  # C used it more than 30 days ago
+    }
+    sessions = {d: [(source.day_number(day), who) for day, who in found] for d, found in seen.items()}
+    silver = source.Silver(opened, {}, {}, {}, {}, token, sessions, {"C": {"V1", "V2", "V3", "V5"}})
+    activity = Activity([*mine, *others])
+    return SimpleNamespace(
+        activity=activity, silver=silver, ownership=source.Ownership(holders), links=flows.build_links(activity)
+    )
+
+
+def signals_of_c(day: str) -> dict:
+    """Output: the signal_customer_daily row of customer C for one day of the invented world."""
+    inputs = signal_world()
+    inputs.customer_days = [("C", source.day_number(day))]
+    found = build.customer_rows(inputs, None)
+    assert len(found) == 1
+    return found[0]
+
+
+def test_the_thirteen_customer_signals_are_the_hand_worked_ones():
+    assert signals_of_c("2026-05-31") == {
+        "customer_id": "C", "as_of_date": "2026-05-31", "feature_set_version": "F2",
+        "own_accounts_active_7d": 3,  # X1, X2, X3; X4 is not C's own
+        "new_accounts_30d": 1,  # X2
+        # moved between own accounts in 7 days: T1 1,000 + T2 500 + R1 500 = 2,000; of it only O1's 600 left
+        "cross_account_forward_share_7d": 0.3,
+        "cash_conductors_all_accounts_7d": 2,  # P1, P5
+        "cash_conductors_all_accounts_30d": 4,  # P1, P2, P4, P5
+        "cash_conductors_all_accounts_90d": 5,  # P1, P2, P3, P4, P5
+        "shared_conductor_customers_30d": 2,  # D1 (P1) and D2 (P2)
+        "shared_device_customers_7d": 1,  # E1
+        "shared_device_customers_30d": 2,  # E1, E2
+        "shared_device_customers_90d": 5,  # E1, E2, E3, E7, E8
+        # payment sides of the last 30 days: X1 has 10, X2 has 4, X3 has 2; late: K2, K5, O0, O1
+        "late_recorded_share_30d": 4 / 16,
+        "complete_30d": True, "complete_90d": True,  # the first payment in the data is on 2 March
+    }
+
+
+def test_an_early_day_has_empty_customer_signals_and_windows_that_say_they_are_incomplete():
+    # On 10 March only K4 (2 March) exists for C: no transfers, nothing shared, nobody in the last 7 days.
+    assert signals_of_c("2026-03-10") == {
+        "customer_id": "C", "as_of_date": "2026-03-10", "feature_set_version": "F2",
+        "own_accounts_active_7d": 0, "new_accounts_30d": 0, "cross_account_forward_share_7d": None,
+        "cash_conductors_all_accounts_7d": None, "cash_conductors_all_accounts_30d": 1,
+        "cash_conductors_all_accounts_90d": 1, "shared_conductor_customers_30d": 0,  # D5's deposit comes later
+        "shared_device_customers_7d": 0, "shared_device_customers_30d": 0, "shared_device_customers_90d": 0,
+        "late_recorded_share_30d": 0.0, "complete_30d": False, "complete_90d": False,
+    }
+    middle = signals_of_c("2026-04-15")  # 45 days after the first payment
+    assert (middle["complete_30d"], middle["complete_90d"]) == (True, False)
+
+
+# ── peer values, worked by hand on invented payments (D-167) ──
+# A customer is compared with everyone else in the category, never with themselves, and only when there are 20 or more.
+LONG_AND_NEW = {**{f"P{n}": n for n in range(1, 22)}, "N1": 3, "N2": 5}
+
+
+def peers_on_31_may(counts: dict[str, int] = LONG_AND_NEW):
+    """Output: (baseline rows by (customer, metric), peer rows by (group, metric)) of an invented month end. `counts`:
+    person -> payments of 100 dollars in the last 30 days. Names starting with N became customers this month; the others
+    over a year ago. By default: P1 to P21 with 1 to 21 payments, and two new people N1 (3) and N2 (5).
+    """
+    day, on = source.day_number("2026-05-31"), "2026-05-20"
+    rows_ = [
+        activity_row(f"{c}_{k}", f"A_{c}", True, f"{on} 09:{k:02d}:00", on, "WIRE", 100.0, on, other_counterparty_id="CP")
+        for c, count in counts.items()
+        for k in range(count)
+    ]
+    holders = [
+        {"account_id": f"A_{c}", "customer_id": c, "holder_role": "PRIMARY", "valid_from": "2024-01-01", "valid_to": None}
+        for c in counts
+    ]
+    onboarded = {c: source.day_number("2026-05-01" if c.startswith("N") else "2024-01-01") for c in counts}
+    silver = source.Silver({}, dict.fromkeys(counts, "INDIVIDUAL"), onboarded, {}, {}, {}, {}, {})
+    inputs = SimpleNamespace(
+        activity=Activity(rows_), silver=silver, ownership=source.Ownership(holders),
+        customer_days=[(c, day) for c in counts],
+    )
+    metrics, peers = build.baseline_rows(inputs, None, {day})
+    return (
+        {(r["customer_id"], r["metric_code"]): r for r in metrics},
+        {(r["peer_group_id"], r["metric_code"]): r for r in peers},
+    )
+
+
+def figures(row: dict) -> tuple:
+    """Output: the peer figures a baseline row carries: (group, how many others, their middle, their spread)."""
+    return row["peer_group_id"], row["peer_count"], row["peer_median"], row["peer_mad"]
+
+
+def test_the_middle_spread_and_score_of_a_peer_group_are_the_hand_worked_ones():
+    metrics, peers = peers_on_31_may()
+    group = "INDIVIDUAL|TENURE_OVER_365"
+    # The group's own row describes all 21: payment counts 1 to 21, middle 11, distances 0, 1, 1, ... 10, 10, middle 5.
+    # Money out is 100 times the count; there is no money in.
+    for metric, middle, mad in (("TX_COUNT", 11.0, 5.0), ("OUT_USD", 1100.0, 500.0), ("IN_USD", 0.0, 0.0)):
+        row = peers[(group, metric)]
+        assert (row["members"], row["peer_median"], row["peer_mad"]) == (21, middle, mad), metric
+    # Each person is compared with the other 20. P21 against 1..20: middle 10.5; distances 0.5 to 9.5 twice each, middle 5.
+    # P1 against 2..21: middle 11.5, spread 5. P11 against 1..10 and 12..21: middle 11; distances 1 to 10 twice, middle 5.5.
+    top, bottom, middle = (metrics[(who, "TX_COUNT")] for who in ("P21", "P1", "P11"))
+    assert figures(top) == (group, 20, 10.5, 5.0) and figures(bottom) == (group, 20, 11.5, 5.0)
+    assert figures(middle) == (group, 20, 11.0, 5.5)
+    assert top["peer_z"] == pytest.approx(10.5 / (1.4826 * 5))
+    assert bottom["peer_z"] == pytest.approx(-10.5 / (1.4826 * 5))
+    assert middle["peer_z"] == 0.0
+    money = metrics[("P21", "OUT_USD")]
+    assert figures(money) == (group, 20, 1050.0, 500.0) and money["peer_z"] == pytest.approx(1050 / (1.4826 * 500))
+    none_in = metrics[("P21", "IN_USD")]  # no spread and the value is the middle: nothing to say
+    assert figures(none_in) == (group, 20, 0.0, 0.0) and none_in["peer_z"] is None
+
+
+def test_a_widened_peer_group_holds_at_least_twenty_members():
+    # N1 and N2 are two new people, too few on their own, so each is widened to all individuals: all 23, including the 21
+    # who have a narrower group of their own. Each is compared with the other 22.
+    metrics, peers = peers_on_31_may()
+    group = metrics[("N1", "TX_COUNT")]["peer_group_id"]
+    assert group == "INDIVIDUAL"
+    found = peers[(group, "TX_COUNT")]
+    assert found["members"] >= 20, (found["members"], found["peer_median"], found["peer_mad"])
+    # 1..21 plus 3 and 5: the middle of the 23 is 10, the spread 5.
+    assert (found["members"], found["peer_median"], found["peer_mad"]) == (23, 10.0, 5.0)
+    # without N1's 3 (1..21 and 5), or without N2's 5 (1..21 and 3): middle 10.5, spread 5.5
+    for who, value in (("N1", 3), ("N2", 5)):
+        row = metrics[(who, "TX_COUNT")]
+        assert figures(row) == (group, 22, 10.5, 5.5), who
+        assert row["peer_z"] == pytest.approx((value - 10.5) / (1.4826 * 5.5)), who
+    # each person is in one group only
+    assert metrics[("P21", "TX_COUNT")]["peer_group_id"] == "INDIVIDUAL|TENURE_OVER_365"
+    assert len(metrics) == 6 * 23
+
+
+def test_nineteen_others_are_too_few_even_in_the_widest_category():
+    # Twenty people: each has only 19 others, narrow or wide. No comparison is made, and none reads as "normal".
+    metrics, peers = peers_on_31_may({f"P{n}": n for n in range(1, 21)})
+    row = metrics[("P20", "TX_COUNT")]
+    assert figures(row) == ("INDIVIDUAL", 19, None, None) and row["peer_z"] is None
+    described = peers[("INDIVIDUAL", "TX_COUNT")]  # the category is still described: 1..20, middle 10.5, spread 5
+    assert (described["members"], described["peer_median"], described["peer_mad"]) == (20, 10.5, 5.0)
+    metrics, _ = peers_on_31_may({"P1": 4})
+    assert figures(metrics[("P1", "TX_COUNT")]) == ("INDIVIDUAL", 0, None, None)
+
+
+def test_twenty_others_are_enough_and_nineteen_are_not():
+    groups = baselines.assign_peers({f"C{n}": ["narrow", "wide"] for n in range(20)} | {"D": ["wide"]})
+    assert groups["C0"] == "wide"  # 20 in the narrow category: 19 others
+    groups = baselines.assign_peers({f"C{n}": ["narrow", "wide"] for n in range(21)} | {"D": ["wide"]})
+    assert groups["C0"] == "narrow" and groups["D"] == "wide"  # 21: 20 others
+
+
+def test_only_one_of_several_equal_values_is_left_out():
+    assert baselines.median_without([1.0, 5.0, 5.0, 9.0], 5.0) == 5.0  # 1, 5, 9
+    assert baselines.median_without([1.0, 2.0, 3.0, 4.0], 1.0) == 3.0
+    assert baselines.median_without([1.0, 2.0, 3.0, 4.0], 4.0) == 2.0
+    assert baselines.median_without([1.0, 2.0, 3.0, 4.0, 5.0], 3.0) == 3.0  # 1, 2, 4, 5
+
+
+def test_the_fast_peer_figures_equal_the_simple_independent_ones_on_many_invented_groups():
+    draw = random.Random(20261212)  # fixed, so that a failure can be run again
+    for size in range(21, 90):
+        names = [f"c{n}" for n in range(size)]
+        for spread_of in ((0.0, 0.0, 0.0, 1.0, 2.0), tuple(float(n) for n in range(6)), None):
+            values = {
+                c: draw.choice(spread_of) if spread_of else draw.randrange(-5000, 500000) / 100 for c in names
+            }
+            described, found = baselines.compare_peers({c: ["G"] for c in names}, values)
+            assert described["G"][0] == size
+            for c in names:
+                count, middle, mad = reference.compared_with_others(c, names, values)
+                got = found[c]
+                assert (got["peer_count"], got["peer_median"], got["peer_mad"]) == (count, middle, mad), (size, c)
+                assert got["peer_z"] == reference.Second.z(values[c], middle, mad), (size, c)
+
+
+def test_the_peer_figures_are_left_out_with_the_volume_signals():
+    assert set(schema.VOLUME_COLUMNS["baseline_metric_daily"]) >= {"peer_count", "peer_median", "peer_mad", "peer_z"}
+    assert set(schema.VOLUME_COLUMNS["baseline_peer_daily"]) == {"peer_median", "peer_mad"}
+
+
+# ── filled-in peer figures through storage, the second calculator and the past-day proof ──
+def with_many_people(real):
+    """Output: the practice rows with 22 more people, P01 to P22, who made 1 to 22 payments of 100 dollars on 20 May.
+    The practice world alone has three customers, too few for any peer comparison.
+    """
+    found = real()
+    for n in range(1, 23):
+        customer, account = f"P{n:02d}", f"PA{n:02d}"
+        found["customer"].append(practice._customer(customer))
+        found["account"].append(practice._account(account))
+        found["account_holder"].append(practice._holder(account, customer))
+        found["payment_transaction"] += [
+            practice._pay(f"W{n:02d}_{k:02d}", "2026-05-20", f"09:{k:02d}:00", "WIRE", "100.00",
+                          originator_account_id=account, beneficiary_counterparty_id="CP1", beneficiary_country_code="XX")
+            for k in range(n)
+        ]
+    return found
+
+
+@pytest.fixture(scope="module")
+def many(tmp_path_factory):
+    """The larger invented world with F1 and F2 built, saved: (folder, F1 build, F2 build)."""
+    real = practice.rows
+    practice.rows = lambda: with_many_people(real)
+    try:
+        spark = GoldSpark(tmp_path_factory.mktemp("f2_many"))
+        run_sql = runner(spark)
+        f1_tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        f1_build = load.build(spark, run_sql, PRACTICE, "GLD_MANY", NOW)["build"]
+    finally:
+        practice.rows = real
+    migrate(spark, run_sql)
+    f2_build = build.build(spark, run_sql, PRACTICE, f1_build, "F2_MANY", NOW)["build"]
+    folder = tmp_path_factory.mktemp("f2_many_saved")
+    local.save(spark, folder)
+    return folder, f1_build, f2_build
+
+
+@pytest.fixture
+def peopled(many, tmp_path):
+    """Output: (session, runner, F1 build, F2 build) on a private copy of the larger invented world."""
+    spark = GoldSpark(tmp_path)
+    local.restore(spark, many[0])
+    return spark, runner(spark), many[1], many[2]
+
+
+MONTH_END = "2026-05-31"
+ONE_ROW = f"customer_id = 'P01' AND metric_code = 'TX_COUNT' AND as_of_date = '{MONTH_END}'"
+
+
+def change(spark, table: str, assignment: str, where: str) -> None:
+    """Damages stored values of one F2 table behind the checks' back."""
+    spark.db.execute(f'UPDATE "{PRACTICE.table(table)}" SET {assignment} WHERE {where}')
+
+
+def test_filled_peer_figures_pass_every_check_and_the_past_day_proof(peopled):
+    _, run_sql, f1_build, number = peopled
+    held = run_sql(
+        f"SELECT * FROM {PRACTICE.table('baseline_metric_daily')} WHERE `_gold_build` = {number} "
+        f"AND `as_of_date` = '{MONTH_END}'"
+    )
+    compared = {r["customer_id"] for r in held if r["peer_median"] is not None}
+    assert {f"P{n:02d}" for n in range(1, 23)} <= compared  # 22 people and C1, C2: 23 others each
+    company = [r for r in held if r["customer_id"] == "CB1"]  # one company: nobody to compare with
+    assert [figures(r)[1:] for r in company] == [(0, None, None)] * 6 and {r["peer_z"] for r in company} == {None}
+    results, examples = checks.run(run_sql, PRACTICE, number, f1_build)
+    assert examples == [] and [r.table + " " + r.rule_id for r in results if not r.passed] == []
+    proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, MONTH_END)
+    assert proof and all(r.passed and r.rows_checked for r in proof if "baseline" in r.table)
+    assert [r.rule_id for r in proof if not r.passed] == []
+
+
+@pytest.mark.parametrize(
+    "table, assignment, where",
+    [
+        ("baseline_metric_daily", "peer_count = peer_count + 1", ONE_ROW),
+        ("baseline_metric_daily", "peer_median = peer_median + 1", ONE_ROW),
+        ("baseline_metric_daily", "peer_mad = peer_mad + 1", ONE_ROW),
+        ("baseline_metric_daily", "peer_z = peer_z + 1", ONE_ROW),
+        ("baseline_peer_daily", "members = members + 1", "metric_code = 'TX_COUNT' AND peer_group_id LIKE 'INDIVIDUAL%'"),
+    ],
+)
+def test_the_second_calculator_catches_a_damaged_peer_figure(peopled, table, assignment, where):
+    spark, run_sql, _, number = peopled
+    change(spark, table, assignment, where)
+    results, _ = checks.second_calculator(run_sql, PRACTICE, number)
+    assert any(r.table == f"gold.{table}" and not r.passed for r in results)
+
+
+@pytest.mark.parametrize(
+    "assignment, rule",
+    [
+        ("peer_count = 5", "peer_count_is_the_category_without_the_customer"),
+        ("peer_median = NULL", "peer_figures_only_with_enough_others"),
+        ("peer_group_id = NULL", "peer_figures_only_with_enough_others"),
+    ],
+)
+def test_the_ordinary_checks_catch_impossible_peer_figures(peopled, assignment, rule):
+    spark, run_sql, f1_build, number = peopled
+    change(spark, "baseline_metric_daily", assignment, ONE_ROW)
+    failed = {r.rule_id for r in checks.ordinary(run_sql, PRACTICE, number, f1_build) if not r.passed}
+    assert rule in failed
+
+
+# ── results made before M004 ──
+def emptied(spark, run_sql, number: int) -> None:
+    """An older build in a database migrated afterwards: the columns are there and hold nothing."""
+    change(spark, "baseline_metric_daily", "peer_count = NULL, peer_median = NULL, peer_mad = NULL", f"_gold_build = {number}")
+
+
+def removed(spark, run_sql, number: int) -> None:
+    """An older database: M004 is not applied, so the columns are not there at all."""
+    migrations.roll_back(spark, run_sql, PRACTICE, MIGRATIONS, "M004", NOW)
+
+
+@pytest.mark.parametrize("older", [emptied, removed], ids=["columns-empty", "columns-absent"])
+def test_a_proof_of_a_build_made_before_m004_says_it_cannot_compare_and_does_not_pass(peopled, older):
+    spark, run_sql, f1_build, number = peopled
+    older(spark, run_sql, number)
+    proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, MONTH_END)
+    refused = {r.table: r for r in proof if not r.passed}
+    assert set(refused) == {"gold.baseline_metric_daily", "gold.baseline_peer_daily"}
+    assert all(r.rule_id == f"{checks.NOT_COMPARABLE}:{MONTH_END}" and r.rows_failed for r in refused.values())
+    # everything that can still be compared is compared, and passes
+    assert any(r.table == "gold.baseline_metric_daily" and r.passed and r.rows_checked for r in proof)
+    assert any(r.table == "gold.signal_account_daily" and r.passed and r.rows_checked for r in proof)
+    assert proofmatrix.status_of({MONTH_END: {"failed": f1_checks.failed(proof)}}) == "NOT_COMPARABLE"
+    # the build's own checks also answer, instead of failing on a column that is not there
+    results, _ = checks.run(run_sql, PRACTICE, number, f1_build)
+    assert checks.NOT_COMPARABLE in {r.rule_id for r in results if not r.passed}
+
+
+@pytest.mark.parametrize("older", [emptied, removed], ids=["columns-empty", "columns-absent"])
+def test_a_wrong_value_in_an_older_build_is_still_caught(peopled, older):
+    spark, run_sql, f1_build, number = peopled
+    older(spark, run_sql, number)
+    change(spark, "baseline_metric_daily", "value_30d = value_30d + 1", ONE_ROW)
+    proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, MONTH_END)
+    lines = f1_checks.failed(proof)
+    assert any(f"same_without_the_future:{MONTH_END}" in line and "baseline_metric_daily" in line for line in lines)
+    assert proofmatrix.status_of({MONTH_END: {"failed": lines}}) == "FAILED"
+
+
+def test_a_run_of_proofs_passes_only_with_nothing_failed():
+    assert proofmatrix.status_of({"a": {"failed": []}, "b": {"failed": []}}) == "PASSED"
+    old = f"BLOCK gold.baseline_peer_daily {checks.NOT_COMPARABLE}:a: 1 of 1"
+    assert proofmatrix.status_of({"a": {"failed": [old]}, "b": {"failed": []}}) == "NOT_COMPARABLE"
+    assert proofmatrix.status_of({"a": {"failed": [old, "BLOCK gold.flow_link same: 1 of 2"]}}) == "FAILED"

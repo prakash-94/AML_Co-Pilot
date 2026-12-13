@@ -343,4 +343,19 @@ M003 = Migration(
     append_only=("build_log_f2",),
 )
 
-MIGRATIONS = (M001, M002, M003)
+# The figures a customer is compared with differ from one customer to the next, because each is left
+# out of their own (D-167), so they sit on the customer's row. M003 is history and is not edited.
+M004 = Migration(
+    "M004",
+    "Gold F2: the peer figures each customer is compared with, on baseline_metric_daily",
+    added_columns={
+        "baseline_metric_daily": (
+            ("peer_count", "INT", True),
+            ("peer_median", "DOUBLE", True),
+            ("peer_mad", "DOUBLE", True),
+        ),
+    },
+    drop_added_on_rollback=True,
+)
+
+MIGRATIONS = (M001, M002, M003, M004)

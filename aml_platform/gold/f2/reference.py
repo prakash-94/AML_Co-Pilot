@@ -322,8 +322,10 @@ class Second(World):
             return None if value == mid else (ROBUST_CAP if value > mid else -ROBUST_CAP)
         return max(-ROBUST_CAP, min(ROBUST_CAP, (value - mid) / (MAD_SCALE * mad)))
 
-    def peer_groups(self, day: date, customers: list[str]) -> dict[str, str]:
-        """Output: customer -> peer group on a month end, widening each group until it has enough members."""
+    def peer_groups(self, day: date, customers: list[str]) -> tuple[dict[str, str], dict[str, list[str]]]:
+        """Output: (customer -> peer group on a month end; group -> everyone its category holds). A group is widened until
+        it holds enough customers besides the one in question.
+        """
         chains = {}
         for c in customers:
             row = self.customers[c]
@@ -332,11 +334,27 @@ class Second(World):
             band = "TENURE_UNDER_90" if age < 90 else "TENURE_90_TO_365" if age <= 365 else "TENURE_OVER_365"
             industry = self.industry_of.get(row["business_id"]) if row["business_id"] else None
             chains[c] = [f"{kind}|{band}", kind] if industry is None else [f"{kind}|{industry}|{band}", f"{kind}|{industry}", kind]
-        size = defaultdict(int)
-        for chain in chains.values():
+        category = defaultdict(list)
+        for c, chain in chains.items():
             for g in chain:
-                size[g] += 1
-        return {c: next((g for g in chain if size[g] >= PEER_MIN_MEMBERS), chain[-1]) for c, chain in chains.items()}
+                category[g].append(c)
+        given = {
+            c: next((g for g in chain if len(category[g]) - 1 >= PEER_MIN_MEMBERS), chain[-1])  # c is in it once
+            for c, chain in chains.items()
+        }
+        return given, {g: category[g] for g in set(given.values())}
+
+
+def compared_with_others(subject: str, members: list[str], values: dict[str, float]) -> tuple[int, float | None, float | None]:
+    """Input: a customer, everyone in their category and each one's value. Output: (how many others there are, their
+    middle, their typical spread), by listing the others and sorting them every time; both figures empty under 20 others.
+    Deliberately the simple way: it is what the builder's faster one is set against.
+    """
+    others = [values[c] for c in members if c != subject]
+    if len(others) < PEER_MIN_MEMBERS:
+        return len(others), None, None
+    middle = median(others)
+    return len(others), middle, median(abs(v - middle) for v in others)
 
 
 def lower_quantile(pairs: list[tuple[float, int]], q: float) -> float | None:

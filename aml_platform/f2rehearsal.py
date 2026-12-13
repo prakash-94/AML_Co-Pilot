@@ -2,7 +2,7 @@
 proves it. Local stand-in only; nothing here touches Databricks, the vault or an answer key.
 
 Steps: restore the saved stand-in (Bronze, Silver and Gold F1 as the earlier rehearsal left them), hash every Silver and
-F1 table, apply the migrations (S3: M001 to M003 make the F2 tables; F2 tables made the old way are refused before
+F1 table, apply the migrations (M001 to M004 make the F2 tables and columns; F2 tables made the old way are refused before
 anything is applied, never adopted), build F2, build it again (adds nothing), run every F2 check and the second calculator, run the past-day proof on
 the chosen month ends, hash again (every Silver and F1 table must be exactly as it was), save the result in a new folder.
 The same stop rules as the rehearsal apply: below 10 GB free disk, or after four hours, the program stops itself.
@@ -109,7 +109,7 @@ def run(data: Path, source: Path, out: Path, days: list[str] | None = None, say=
             "checks": summary_of(ordinary), "second_calculator": {**summary_of(second), "examples": examples}, "cut_off": proofs,
         }
         after = clock.time("table_hashes", lambda: table_hashes(session, run_sql))
-        # What the migrations and the F2 build may add: the tables of M001 to M003, the finding tables M001 extends, the registry.
+        # What the migrations and the F2 build may add: the tables of M001 to M004, the finding tables M001 extends, the registry.
         made = [name for m in MIGRATIONS for name in m.tables] + [*record.TABLES, *record.RECORDS, migrations.REGISTRY]
         mine = {f"gold.{name}" for name in made}
         done["earlier_tables_unchanged"] = all(after.get(n) == h for n, h in before.items()) and not (set(after) - set(before) - mine)

@@ -487,7 +487,8 @@ def test_wrong_rows_of_another_build_do_not_reach_the_readers_of_this_one(unbuil
     before = checks.run(run_sql, PRACTICE, 1, f1_build)
     for table in EVERY_F2:
         full = f'"{PRACTICE.table(table)}"'
-        names = ", ".join(f"`{n}`" for n, _ in spark.columns[PRACTICE.table(table)][:-3])
+        lineage = ("_gold_build", "_run_id", "_built_at")  # by name: M004's columns come after them
+        names = ", ".join(f"`{n}`" for n, _ in spark.columns[PRACTICE.table(table)] if n not in lineage)
         spark.db.execute(
             f"INSERT INTO {full} ({names}, _gold_build, _run_id, _built_at) "
             f"SELECT {names}, 2, _run_id, _built_at FROM {full} WHERE _gold_build = 1"

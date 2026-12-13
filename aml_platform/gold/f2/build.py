@@ -31,7 +31,6 @@ from aml_platform.gold.f2 import (
     signals,
     source,
 )
-from aml_platform.gold.f2.baselines import robust_z
 from aml_platform.gold.f2.lifecycle import require_registry
 
 BATCH = 100_000
@@ -156,19 +155,14 @@ def baseline_rows(i: Inputs, only_day: int | None, ends: set[int] | None = None)
     peer_rows = []
     for day, customers in sorted(by_end.items()):
         chains = {c: baselines.peer_chain(c, day, i.silver) for c in customers}
-        group = baselines.assign_peers(chains)
         for metric in schema.METRICS:
-            values: dict[str, list[float]] = defaultdict(list)
-            for c, rows in customers.items():
-                values[group[c]].append(next(r for r in rows if r["metric_code"] == metric)["value_30d"])
-            stats = {g: baselines.peer_stats(v) for g, v in values.items()}
-            for g, (middle, mad) in sorted(stats.items()):
+            mine = {c: next(r for r in rows if r["metric_code"] == metric) for c, rows in customers.items()}
+            described, compared = baselines.compare_peers(chains, {c: r["value_30d"] for c, r in mine.items()})
+            for g, (members, middle, mad) in sorted(described.items()):
                 peer_rows.append(_row("baseline_peer_daily", peer_group_id=g, as_of_date=iso(day), metric_code=metric,
-                                      members=len(values[g]), peer_median=middle, peer_mad=mad))
-            for c, rows in customers.items():
-                row = next(r for r in rows if r["metric_code"] == metric)
-                middle, mad = stats[group[c]]
-                row["peer_group_id"], row["peer_z"] = group[c], robust_z(row["value_30d"], middle, mad)
+                                      members=members, peer_median=middle, peer_mad=mad))
+            for c, row in mine.items():
+                row.update(compared[c])
     return metric_rows, peer_rows
 
 
@@ -492,7 +486,7 @@ def build(
     number is built. A build already marked SUCCEEDED is returned as it is and its rows not compared
     again.
 
-    Raises MigrationError unless M003 is applied (the build makes no table), ValueError when the F1
+    Raises MigrationError unless M004 is applied (the build makes no table), ValueError when the F1
     build has not succeeded, lifecycle.InputChanged when Silver differs before or after the build,
     StoredContentError when rows written now do not read back as computed, lifecycle.WriterBusy,
     lifecycle.SessionMismatch, lifecycle.UnsupportedStore and lifecycle.LogRefused.

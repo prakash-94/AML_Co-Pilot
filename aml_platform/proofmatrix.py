@@ -64,6 +64,16 @@ def prove_day(
     }
 
 
+def status_of(days: dict[str, dict]) -> str:
+    """Input: day -> its proof's result. Output: PASSED with nothing failed; NOT_COMPARABLE when the only failures say
+    that a build made before M004 could not be compared (D-167); FAILED when anything differs.
+    """
+    failed = [line for found in days.values() for line in found["failed"]]
+    if not failed:
+        return "PASSED"
+    return "NOT_COMPARABLE" if all(f2_checks.NOT_COMPARABLE in line for line in failed) else "FAILED"
+
+
 def shard_of(days: list[str], shard: tuple[int, int]) -> list[str]:
     """Input: all days and (this shard's number from 1, how many shards). Output: this shard's days, interleaved so that
     every shard gets early and late months.
@@ -128,7 +138,7 @@ def run(data: Path, source: Path, out: Path, shard: tuple[int, int] = (1, 1), da
             say(f"{day}: {done['days'][day]['rows_checked']} rows, failed {done['days'][day]['failed']}, "
                 f"{done['days'][day]['seconds']} s, peak {done['days'][day]['peak_memory_mb']} MB")
             write()
-        done["status"] = "PASSED" if not any(d["failed"] for d in done["days"].values()) else "FAILED"
+        done["status"] = status_of(done["days"])
     except BaseException as error:
         done.update(status="ERROR", error=f"{type(error).__name__}: {str(error)[:500]}")
         raise

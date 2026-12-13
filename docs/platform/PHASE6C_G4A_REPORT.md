@@ -6,7 +6,7 @@ Branch `production-hardening`. Local stand-in only: nothing ran in Databricks, n
 
 **Group 4a is built. The past-day proof passes on the 18 calendar month ends of both datasets: F1 36 of 36 (section 2) and F2 36 of 36 (section 5), with 0 failed rows. These are month-end results. They are not validation of every date (section 3).** Some roadmap requirements for group 4a are **not met or have no evidence** (section 11), so this report does not claim that group 4a is complete. Acceptance of gate G4a is the owner's decision. The F1 proofs were run on two code versions (`32abb18` for 17, `7e931af` for 19). Commits: six local commits `32abb18` to `507f543`, with the full suite and Ruff run on `507f543`; this report in a seventh, documentation-only commit (`55159f5`); then `7e931af` (D-163, the session index that made the late F1 proofs feasible, section 7); the results of 10 December are added by a further documentation-only commit.
 
-**Limitation (added 2026-12-12):** the F2 results for datasets A and B in this report (sections 4 and 5) were produced before D-164 and D-166. Today's code would refuse to serve them (this follows from the code; it has not been tried on the saved results), and A and B have not been rebuilt with the current code.
+**Limitation (added 2026-12-12):** the F2 results for datasets A and B in this report (sections 4 and 5) were produced before D-164 and D-166. Today's code would refuse to serve them (this follows from the code; it has not been tried on the saved results), and A and B have not been rebuilt with the current code. Also (added 2026-12-12): the peer figures in those results (`baseline_peer_daily`, `peer_z`) were worked out by a rule that has since been replaced (section 11.5).
 
 ## 1. Pre-work (owner's list, D-160)
 
@@ -210,12 +210,23 @@ After this report was first written, `7e931af` (D-163) was committed. On its con
 
 - `shared_destination_customers_30d` is not built: it needs the hub marking of group 4b.
 - A path is every stretch of two to four payments from a start that no link produced, not only the longest chain: the first design failed the past-day proof (C-091).
-- Peer groups exist at month ends only; added columns are listed in D-161.
+- Peer groups exist at month ends only; added columns are listed in D-161 and, for the peer figures, in D-167.
 - F2 is computed in Python on the machine running the job, not as Spark SQL. At 6,000 customers it needs about 5 to 8 GB of memory (peak 8.2 GB measured). A much larger dataset or Databricks would need a different execution.
 
 ## 9. Volume-based columns (for the ablation, D-160)
 
-`schema.VOLUME_COLUMNS` lists the F2 columns that rest on how many payments there are or how much money moves (payment counts and dollars over 3 and 14 days, burst ratios, peak day, active days, net flow ratio, and the value and baseline of the baseline metrics). A detection evaluation that uses F2 must also be run without them and both results shown. Datasets A and B carry the recorded exceptions; nothing here tunes them away.
+`schema.VOLUME_COLUMNS` lists the F2 columns that rest on how many payments there are or how much money moves (updated 2026-12-12, D-167, to match the code):
+
+| Table | Columns left out in the ablation |
+|---|---|
+| `signal_account_daily` | `tx_count_3d`, `tx_count_14d`, `in_usd_3d`, `in_usd_14d`, `out_usd_3d`, `out_usd_14d`, `tx_burst_ratio_7d_90d`, `in_burst_ratio_7d_90d`, `out_burst_ratio_7d_90d`, `peak_day_tx_count_30d`, `active_days_30d`, `net_flow_ratio_30d` |
+| `signal_customer_daily` | `own_accounts_active_7d` |
+| `baseline_metric_daily` | `value_30d`, `base_median`, `base_mad`, `robust_z`, `peer_z`, `peer_count`, `peer_median`, `peer_mad` |
+| `baseline_peer_daily` | `peer_median`, `peer_mad` |
+
+`peer_count` is a number of customers, not of payments; it is listed so that the peer comparison leaves as a whole. `peer_group_id` and `members` are not listed. The code notes that the `baseline_metric_daily` entry concerns the `IN_USD`, `OUT_USD`, `TX_COUNT` and `CASH_USD` rows. No program applies the list yet: only tests read it.
+
+A detection evaluation that uses F2 must also be run without them and both results shown. Datasets A and B carry the recorded exceptions; nothing here tunes them away.
 
 ## 10. Remaining limitations and blockers for group 4b
 
@@ -259,3 +270,12 @@ Found on 10 December while checking group 4a against its written requirements. T
 - **Incremental against full build** (dictionary section 6, Reconciliation): F2 has no day-by-day processing. The roadmap puts the incremental runner in 6C-5, so it is read here as not due in 4a.
 
 A full-population run of the second calculator would reach more rows than the sample does. No written acceptance criterion asks for it; it has not been run and is not counted here.
+
+### 11.5 Peer groups: a fault, fixed in code and tested on practice data only (added 2026-12-12)
+
+- **Fault (C-096):** a widened peer group was worked out from only the customers left over, so it could be far smaller than the 20 members the column description promised, and every customer was part of their own comparison. The second calculation in section 4 agreed with the builder because it read the rule the same way. **The peer figures of sections 4 and 5 for datasets A and B are therefore not correct under the approved rule.** How many rows differ is not known.
+- **Change (D-167):** the whole category, the customer left out, at least 20 others; three columns added by migration M004, the only migration whose roll-back removes columns (an exception to D-141); a second calculation by brute force.
+- **Tested, on invented practice data in the local stand-in only:** hand-worked values for the groups, the widening and the too-few case; the faster method against the simple one on many invented groups; a larger invented world through storage, every check, the second calculation and the past-day proof; M004 applied, rolled back, interrupted and refused; the column removal refused for every other migration; proofs of older builds reported as not comparable.
+- **Known limitation:** a newer build whose peer counts were all lost is reported as `not_comparable_made_before_M004`, not as differing. It never passes, and it is not a successful or valid comparison.
+- **Full run after the review fixes (2026-12-12, an uncommitted change on a new clone of `192b98e`):** 2,710 passed, 0 failed, 0 skipped, 1 third-party warning; both Ruff commands passed. An earlier run, before those fixes, gave 2,697. It is practice-data evidence only.
+- **Not done:** datasets A and B have not been rebuilt, so no A or B figure has been checked under the new rule. Nothing ran in Databricks. Speed and memory at full size are not measured. Whether this meets the requirements of section 11 is the owner's decision.

@@ -18,7 +18,7 @@ from aml_platform.detection import local, record
 from aml_platform.gold import schema as f1_schema
 from aml_platform.gold.f2 import build, schema
 from aml_platform.migrations import MigrationError
-from aml_platform.migrations.versions import M001, M002, M003, MIGRATIONS
+from aml_platform.migrations.versions import M001, M002, M003, M004, MIGRATIONS
 from tests.test_platform_migration_registry import Interrupted, breaking, snapshot
 from tests.test_platform_migrations import NOW, PLACES, stamp
 
@@ -50,11 +50,19 @@ def schema_today() -> dict[str, tuple[list, list, bool]]:
     return found
 
 
+def later(name: str) -> list:
+    """Output: the columns a later migration (M004, D-167) adds to a table of M003."""
+    return list(M004.added_columns.get(name, ()))
+
+
 def planned(name: str) -> tuple[list, list, bool]:
-    """Output: what M003 must hold for a table: today's definition, except that the build log has
-    the `note` column and the ROLLED_BACK status, written when a build is abandoned or rolled back.
+    """Output: what M003 must hold for a table: today's definition without the columns added later,
+    except that the build log has the `note` column and the ROLLED_BACK status, written when a build
+    is abandoned or rolled back.
     """
     columns, checks, append_only = schema_today()[name]
+    added = {column for column, _, _ in later(name)}
+    columns = [column for column in columns if column[0] not in added]
     if name == LOG:
         columns = [*columns, ("note", "STRING", True)]
         checks = [STATUS_IN_M003 if rule == STATUS_TODAY else rule for rule in checks]
@@ -126,7 +134,7 @@ def test_the_checksum_of_m003_is_fixed_and_the_earlier_ones_are_unchanged():
 
 
 def test_m003_is_the_third_migration_of_the_active_list():
-    assert [m.migration_id for m in MIGRATIONS] == ["M001", "M002", "M003"]
+    assert [m.migration_id for m in MIGRATIONS] == ["M001", "M002", "M003", "M004"]
     assert MIGRATIONS[:2] == FIRST_TWO and MIGRATIONS[2] is M003
 
 
@@ -146,9 +154,10 @@ def test_m003_cannot_be_applied_before_m001_and_m002(stand):
 def test_a_fresh_apply_makes_the_ten_tables_as_defined_and_a_second_does_nothing(stand):
     spark, run_sql = stand
     applied = migrations.apply_all(spark, run_sql, PLACES, MIGRATIONS, stamp(1))
-    assert applied == ["M001", "M002", "M003"]
+    assert applied == ["M001", "M002", "M003", "M004"]
     for name in TEN:
         columns, checks, append_only = planned(name)
+        columns = [*columns, *later(name)]  # a later migration's columns follow M003's
         full = PLACES.table(name)
         held = run_sql(f"DESCRIBE TABLE {full}")
         types = [(r["col_name"], r["data_type"].upper()) for r in held]  # reported in lower case
@@ -161,7 +170,7 @@ def test_a_fresh_apply_makes_the_ten_tables_as_defined_and_a_second_does_nothing
     before, history = snapshot(spark, run_sql), migrations.events(run_sql, PLACES)
     spark.statements.clear()
     assert migrations.apply_all(spark, run_sql, PLACES, MIGRATIONS, stamp(2)) == []
-    for target in ("M001", "M002", "M003"):
+    for target in ("M001", "M002", "M003", "M004"):
         assert migrations.apply_next(spark, run_sql, PLACES, MIGRATIONS, target, stamp(3)) == []
     assert not [s for s in spark.statements if s.startswith(WRITES)]
     assert snapshot(spark, run_sql) == before and migrations.events(run_sql, PLACES) == history

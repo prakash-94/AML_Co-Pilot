@@ -19,6 +19,12 @@ tables may already exist, and nothing is changed when one does. Then a migration
 APPLY_STARTED the tables it is about to create. Retry and roll-back check each table against that
 record, and only tables named there are ever dropped. Added columns stay after a roll-back.
 
+One exception, approved for M004 and no other migration (D-167): rolling M004 back also removes
+exactly the columns its APPLY_STARTED recorded adding, with what they hold. Any other migration that
+asks for this is refused, and so is M004 asking it of a table no earlier migration of the list made.
+It was tried on the local stand-in only; on Databricks, removing a column needs column mapping to be
+on for the table.
+
 Known limitations:
 - A registry made by the earlier version of this module is not supported. It is recognised by its
   structure and protections (columns, append-only, rules), also when a `sequence` column was added
@@ -60,6 +66,9 @@ REGISTRY_COLUMNS = [
     ("note", "STRING", True),
     ("sequence", "INT", False),
 ]
+# The only migrations whose added columns go when they are rolled back. Adding a name here changes
+# the general rule that added columns stay (D-141), so it needs the owner's decision (D-167).
+MAY_REMOVE_COLUMNS = frozenset({"M004"})
 APPLY_STARTED, APPLIED = "APPLY_STARTED", "APPLIED"
 ROLLBACK_STARTED, ROLLED_BACK = "ROLLBACK_STARTED", "ROLLED_BACK"
 REGISTRY_CHECKS = [
@@ -83,7 +92,8 @@ class MigrationError(RuntimeError):
 class Migration:
     """One additive change. tables: new table name -> (columns, CHECK rules). added_columns: an
     existing table's name -> the nullable columns to add to it. append_only: those of `tables`
-    that refuse updates and deletes.
+    that refuse updates and deletes. drop_added_on_rollback: rolling back removes the added
+    columns too; only M004 may set it (D-167).
     """
 
     migration_id: str
@@ -91,12 +101,15 @@ class Migration:
     tables: dict = field(default_factory=dict)
     added_columns: dict = field(default_factory=dict)
     append_only: tuple = ()
+    drop_added_on_rollback: bool = False
 
     def checksum(self) -> str:
         """Output: a fingerprint of the definition: change it and the history no longer matches."""
         parts = [self.migration_id, self.description, self.tables, self.added_columns]
         if self.append_only:  # left out when unused, so that earlier migrations keep their checksum
             parts.append({"append_only": sorted(self.append_only)})
+        if self.drop_added_on_rollback:  # left out when unused, for the same reason
+            parts.append({"drop_added_on_rollback": True})
         text = json.dumps(parts, sort_keys=True, default=list)
         return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -131,6 +144,12 @@ def _check_definitions(migrations: tuple) -> None:
     owned: set[str] = set()
     for migration in migrations:
         mid = migration.migration_id
+        if migration.drop_added_on_rollback and mid not in MAY_REMOVE_COLUMNS:
+            raise MigrationError(f"{mid}: only M004 may remove columns on roll-back (D-167)")
+        if migration.drop_added_on_rollback and set(migration.added_columns) - owned:
+            raise MigrationError(
+                f"{mid}: columns may only be dropped from a table an earlier migration made"
+            )
         for name, (columns, _) in migration.tables.items():
             if not NAME.fullmatch(name) or name in _protected() or name in owned:
                 raise MigrationError(f"{mid} may not create a table named {name!r}")
@@ -395,6 +414,37 @@ def _check_added_columns(run_sql, places: Places, migration: Migration, log: lis
                 raise MigrationError(f"{table}.{name} is already there and was not added here")
 
 
+def _removable(run_sql, places: Places, recorded: dict) -> dict[str, list[str]]:
+    """Input: table -> the (column, type) pairs APPLY_STARTED recorded adding. Output: table -> those
+    of them that are there now. Raises MigrationError for one whose type is not the recorded one, so
+    that nothing is removed which is not as it was added.
+    """
+    present, found = _present(run_sql, places), {}
+    for table, columns in recorded.items():
+        _check_name(table)
+        if table not in present:
+            continue
+        held = dict(_columns(run_sql, f"{_folder(places)}.{table}"))
+        for name, kind in columns:
+            if name in held and held[name] != kind:
+                raise MigrationError(f"{table}.{name} has type {held[name]}, not {kind}")
+        there = [name for name, _ in columns if name in held]
+        if there:
+            found[table] = there
+    return found
+
+
+def _remove_columns(run_sql, places: Places, found: dict[str, list[str]]) -> None:
+    """Removes the columns, one statement for each table. Raises MigrationError when one is left."""
+    for table, names in found.items():
+        full = f"{_folder(places)}.{table}"
+        listed = ", ".join(f"`{name}`" for name in names)
+        run_sql(f"ALTER TABLE {full} DROP COLUMNS ({listed})")
+        left = sorted(set(names) & {name for name, _ in _columns(run_sql, full)})
+        if left:
+            raise MigrationError(f"{table}: still there after removing: {', '.join(left)}")
+
+
 # ── apply and roll back ─────────────────────────────────────────────────────────────────────
 def _prepare(run_sql, places: Places, migrations: tuple) -> None:
     """The checks every apply starts with: the definitions, then that the catalog is this project's
@@ -546,8 +596,8 @@ def roll_back(
     finishes its roll-back. Output: the names of the tables it owned, now dropped.
 
     The definition must be the one this attempt was started with. Only tables recorded when it
-    started are dropped, and all are checked before the first goes. Added columns stay. Raises
-    MigrationError.
+    started are dropped, and all are checked before the first goes. Added columns stay, unless the
+    migration drops them, and then only those recorded when it started. Raises MigrationError.
     """
     _check_definitions(migrations)
     objects.ensure_catalog(run_sql, places.catalog, create=False)
@@ -571,7 +621,12 @@ def roll_back(
     again = state[migration_id] == ROLLING_BACK
     if again and attempt[-1]["checksum"] != migration.checksum():
         raise MigrationError(f"{migration_id} was changed since its roll-back was started")
-    owned = json.loads(attempt[0]["note"])["tables"]
+    recorded = json.loads(attempt[0]["note"])
+    owned = recorded["tables"]
+    # Checked here, with the tables, so that nothing has gone when one of the columns is not right.
+    columns = (
+        _removable(run_sql, places, recorded["added"]) if migration.drop_added_on_rollback else {}
+    )
     present = _present(run_sql, places)
     for name in owned:
         _check_name(name)  # every recorded name, there or not, before any goes into a command
@@ -580,13 +635,20 @@ def roll_back(
             _check_owned(run_sql, places, name, noted, log, was_applied, empty=not was_applied)
     if not again:
         _log(spark, run_sql, places, migration, ROLLBACK_STARTED, now, "dropping its own tables")
+    _remove_columns(run_sql, places, columns)
     for name in owned:
         run_sql(f"DROP TABLE IF EXISTS {_folder(places)}.{name}")
     left = sorted(set(owned) & _present(run_sql, places))
     if left:
         raise MigrationError(f"{migration_id}: still there after dropping: {', '.join(left)}")
     note = "dropped " + ", ".join(owned) if owned else "no table to drop"
-    if migration.added_columns:
+    if migration.added_columns and not migration.drop_added_on_rollback:
         note += "; added columns left in place"
+    elif migration.drop_added_on_rollback:
+        removed = (
+            f"{table}: {', '.join(name for name, _ in pairs)}"
+            for table, pairs in recorded["added"].items()
+        )
+        note = "removed " + "; ".join(removed)
     _log(spark, run_sql, places, migration, ROLLED_BACK, now, note)
     return list(owned)

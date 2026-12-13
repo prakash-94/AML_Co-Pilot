@@ -17,7 +17,7 @@ BASELINE_SPAN = BASELINE_LAST_END + BASELINE_WINDOW  # the baseline looks back t
 MATURE_DAYS, YOUNG_DAYS = 90, 30  # history days before the 30-day window: MATURE >= 90, YOUNG >= 30, else NONE
 MAD_SCALE = 1.4826  # makes the median absolute deviation comparable to a standard deviation
 ROBUST_CAP = 10.0  # robust_z is cut at plus and minus this
-PEER_MIN_MEMBERS = 20  # a peer group smaller than this is merged into the next wider one
+PEER_MIN_MEMBERS = 20  # other customers a peer comparison needs; with fewer the group is widened, or nothing is judged
 LARGE_PAYEE_FLOOR_USD = 1000  # a first payment to a payee is large from this amount, or 3 times the account's median
 LARGE_PAYEE_MULTIPLE = 3
 LATE_AFTER_DAYS = 1  # recorded more than this many days after it happened counts as late

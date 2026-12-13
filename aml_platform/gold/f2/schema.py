@@ -138,7 +138,10 @@ def baseline_metric_daily() -> Table:
         c("history_days", "INT", "Days of history before the 30-day window"),
         c("maturity", "STRING", "MATURE (90 or more history days), YOUNG (30 to 89) or NONE; YOUNG and NONE are never silently used"),
         c("peer_group_id", "STRING", "The peer group, at month ends", True),
-        c("peer_z", "DOUBLE", "Deviation from the peer group's middle, in its spread; at month ends", True),
+        c("peer_z", "DOUBLE", "Deviation from the other members' middle, in their spread, cut at plus and minus 10; empty when there are under 20 of them or nothing can be said", True),
+        c("peer_count", "INT", "Other customers in the peer group's category, never counting this one; at month ends", True),
+        c("peer_median", "DOUBLE", "Middle of the other members' 30-day values; empty under 20 of them", True),
+        c("peer_mad", "DOUBLE", "Typical spread of the other members' 30-day values; empty under 20 of them", True),
     )
     checks = (
         f"metric_code IN ({', '.join(repr(m) for m in METRICS)})",
@@ -152,13 +155,13 @@ def baseline_metric_daily() -> Table:
 def baseline_peer_daily() -> Table:
     """Output: one row for each peer group, month end and metric."""
     cols = (
-        c("peer_group_id", "STRING", "Peer group: customer type, with kind of business and how long a customer, widened until 20 members"),
+        c("peer_group_id", "STRING", "Peer group: customer type, with kind of business and how long a customer; widened for a customer with under 20 others"),
         c("as_of_date", "DATE", "Month end"),
         c("metric_code", "STRING", "Which measure"),
         version(),
-        c("members", "INT", "Customers in the group at that month end"),
-        c("peer_median", "DOUBLE", "Middle of the group's 30-day values"),
-        c("peer_mad", "DOUBLE", "Typical spread of the group's 30-day values"),
+        c("members", "INT", "Everyone in the group's category at that month end, narrower groups included"),
+        c("peer_median", "DOUBLE", "Middle of the whole category's 30-day values: a description, not what a customer is compared with"),
+        c("peer_mad", "DOUBLE", "Typical spread of the whole category's 30-day values: a description only"),
     )
     return Table("baseline_peer_daily", cols, ("peer_group_id", "as_of_date", "metric_code", "feature_set_version"), ("members >= 1",))
 
@@ -239,7 +242,11 @@ VOLUME_COLUMNS = {
         "in_burst_ratio_7d_90d", "out_burst_ratio_7d_90d", "peak_day_tx_count_30d", "active_days_30d", "net_flow_ratio_30d",
     ),
     "signal_customer_daily": ("own_accounts_active_7d",),
-    "baseline_metric_daily": ("value_30d", "base_median", "base_mad", "robust_z"),  # IN_USD, OUT_USD, TX_COUNT, CASH_USD rows
+    "baseline_metric_daily": (  # the IN_USD, OUT_USD, TX_COUNT and CASH_USD rows
+        "value_30d", "base_median", "base_mad", "robust_z",
+        "peer_z", "peer_count", "peer_median", "peer_mad",  # the peer comparison leaves as a whole (D-167)
+    ),
+    "baseline_peer_daily": ("peer_median", "peer_mad"),
 }
 
 

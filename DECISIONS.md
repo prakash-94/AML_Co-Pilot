@@ -1898,6 +1898,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Not done: nothing is applied in Databricks.
 - Scope of the evidence (clarified 2026-12-06): the nine tests run on the local SQLite stand-in with the small practice Gold only. They were not run on Databricks (Delta) or on a full-size Gold, and no detection run uses the migrations yet.
 - Who decided: Claude within the owner's approval of versioned migrations.
+- Update (2026-12-12, D-167; the lines above are left as written): the owner approved one exception to "added columns stay": rolling back migration M004, and no other, removes exactly the columns M004 added. The framework refuses the same for every other migration. The general rule above is unchanged.
 
 ## D-142 - The finding contract, processing state, and the stage 6C practice world
 - Date: 2026-12-06
@@ -2087,6 +2088,28 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Trade-off: the acceptance rules read the development answer key. They refuse every seed that is not a development seed.
 - Who decided: the owner (the three additions and the stop limits); Claude (the method).
 
+## D-167 - A customer is compared with everyone else in the peer category, at least 20 of them; M004 holds the figures (stage 6C-4)
+- Date: 2026-12-12
+- Status: Approved by the owner (2026-12-12). Local only: built and tested in the SQLite stand-in on invented practice data; datasets A and B were not opened or rebuilt; not committed when written. Changes D-161 (peer groups); makes an exception, for M004 only, to D-141 and D-165 (added columns stay on roll-back); and changes what D-166 says F2 needs (building and serving now need M004). It does not accept stage 6C-4 or gate G4a.
+- Decision:
+  1. A category holds everyone it describes, those with a narrower group of their own included. Each customer is given one group: the narrowest whose category holds at least 20 other customers, otherwise the widest.
+  2. A customer is compared with the others only, never with themselves: `peer_median`, the median absolute deviation `peer_mad`, and `peer_z` = (value - median) / (1.4826 x spread), cut at plus and minus 10; with no spread, empty when the value equals the median and the cap otherwise (the formula is D-161's).
+  3. With fewer than 20 others even in the widest category, the group and `peer_count` are stored and the median, spread and score are empty. That means "not judged", never "normal" (D-006).
+  4. Migration M004 adds `peer_count`, `peer_median` and `peer_mad` to `baseline_metric_daily`. `baseline_peer_daily` describes the whole category, the customer included, for information only; its row is written however small the category, because the past-day proof finds its month ends there.
+  5. Rolling M004 back removes exactly those three columns. This is an exception to D-141 and D-165 for M004 alone, not a change of the general rule: the framework refuses the option (`drop_added_on_rollback`) for every other migration, and for a table no earlier migration of the list created; M001, M002 and any later migration leave their added columns. D-141's reason was that an old table cannot safely lose a column. What limits that here: only the three columns M004 recorded adding are removed, their types are checked first, the table was made by M003 and not by F1, and no detection code reads it. What those columns held is lost. Once M004 has been applied and rolled back it is not applied again (D-165, tested); an attempt that never reached `APPLIED` can be rolled back and applied again (tested).
+  6. Building and serving F2 need M004; withdrawing a build needs only M003; a historical proof needs neither.
+  7. A historical proof of a build made before M004 compares everything that can still be compared and reports the peer figures as `not_comparable_made_before_M004`. That result is not a pass, and `proofmatrix` ends `NOT_COMPARABLE` when it is the only thing wrong. A build is taken to be older when the columns are missing, or its rows name a peer group and hold no count anywhere.
+  8. The second calculator works the peer figures out by brute force with its own code. It shares the constants; it still takes the naming of a path (`path_id`) from the builder, which is not a peer calculation and is unchanged.
+  9. `peer_z`, `peer_count`, `peer_median`, `peer_mad` and the group table's median and spread are on the list of columns a volume-signal ablation leaves out (D-160).
+  10. The income band, which the dictionary names for groups of people "if approved", is deferred to group 4c.
+- Why: C-096.
+- Options considered: comparing a widened customer with only the leftovers (the fault); storing only the score (rejected: it could not be explained from the data); editing M003 (rejected: history is never edited, roadmap Amendment 1 row 8); leaving M004's columns on roll-back (rejected: the owner required precise removal); a setting any migration could switch on (the first version of this change: rejected at review, because the approval is for M004 only); recalculating every customer's comparison from scratch in the builder (rejected: it grows with the square of the category size; each category is sorted once and the customer is left out by position, and a test sets this against the simple method).
+- Trade-offs: the F2 code fingerprint changed (648c8add4b1b2fbd to 0cfb2243ca3bf5fd), so no earlier F2 build can be served and its peer figures cannot be re-proved. Removing columns loses what they held, and builds made with M004 then count as older ones. On Databricks, removing a column needs column mapping on the table; this was not tried. The stand-in discards its temporary working views before removing a column, because SQLite refuses the change while a leftover view no longer reads.
+- Limitations: not run on A or B, so how many customers there are widened or left unjudged is not known, and speed and memory at that size are not measured. "Everyone with a month-end row" is who can be a peer; no document says more. The second calculator checks group and count for every customer on two month ends, but the figures only for sampled customers and a few of each group. The ordinary checks cannot work out a category's size again; only the second calculator does.
+- Known limitation of historical proofs: a build is judged older from its missing peer counts. A newer build whose counts were all lost looks the same, so it is reported as `not_comparable_made_before_M004` when it should be reported as differing. This never lets the proof pass, and such a result is not a successful or valid comparison. The case with the columns present and empty is tested.
+- Evidence: hand-worked tests written first, then the change. `tests/test_platform_gold_f2.py` and the new `tests/test_platform_f2_m004.py`: 40 tests more than at `192b98e`, none removed. Full run on 2026-12-12 on a new clone at `192b98e` with the changed code and test files copied in (an uncommitted change, not a committed tree), using the existing `E:\AML\.venv`: 2,697 passed, 0 failed, 0 skipped, 1 third-party Starlette deprecation warning, 53 min 43 s; `ruff check .` and `ruff check aml_copilot tests seed_high_risk_accounts.py` passed; none of the 1,688 baseline ids missing. Not covered: datasets A and B, Databricks, a fresh environment, GitHub's automated checks, a secret scan. After the review fixes (the M004-only restriction and its tests), the same day: the ten targeted F2 and migration files gave 494 passed; a full run on a second new clone gave 2,710 passed, 0 failed, 0 skipped, the same 1 warning, 37 min 41 s, with both Ruff commands passing in the working copy and in the clone; 53 tests more than at `192b98e`, none removed, none of the 1,688 baseline ids missing. The 2,697 run above did not include the fixes. The same exclusions apply.
+- Who decided: the owner (the rule, the 20 others, the empty result, M004 and its removal of columns, the compatibility result, the ablation list, deferring the income band, and limiting the column removal to M004); Claude (the method, and keeping the group table as a description).
+
 ## D-166 - The F2 tables come from the migration registry, and an F2 build can be rolled back (stage 6C-4 step S3)
 - Date: 2026-12-11
 - Status: Accepted by the owner (2026-12-11). Local only: built and tested in the SQLite stand-in; not committed when written. Adds to D-161, D-164 and D-165. It does not accept stage 6C-4 or gate G4a.
@@ -2129,6 +2152,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
   - This does not declare G4a report items 11.1 or 11.2 met, and accepts neither group 4a nor 6C-4.
   - Who decided: the owner (the scope and conditions); Claude (the method).
 - Correction (2026-12-12): a limitation above says that after M003 has been rolled back the build and serving refuse with a clear message. The message (`lifecycle.require_registry`) says to apply the migrations, up to M003. That advice cannot be followed: a migration that was applied and then rolled back is never applied again (D-165). The code is not changed.
+- Update (2026-12-12, D-167; the lines above are left as written): what F2 needs from the registry changed. Building and serving now need M004, not only M003; withdrawing a build still needs only M003, and a historical proof needs neither. M004 stands above M003, so M003 can be rolled back only after M004. A historical proof of a build made before M004 reports the peer figures as not comparable and does not pass.
 
 ## D-165 - Migration safeguards: strict order, safe retry and roll-back, no applying again, old registries refused (stage 6C-4 step S2)
 - Date: 2026-12-10
@@ -2150,6 +2174,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Who decided: the owner (the scope, refusing old registries, never applying again, acceptance); Claude (the method).
 - Correction (2026-12-11): the Evidence line above says that one assertion changed in `tests/test_platform_migrations.py`. Commit `4159606` changed two assertion lines in that file: applying again is now expected to be refused, and the expected history no longer holds a second `APPLIED` for M002. Both follow from point 3 of this decision, and no test was removed. The original line is left as written.
 - Update (2026-12-11, D-166): step S3 added migration M003, which owns the ten F2 tables, so the limitation above that the F2 tables are not in the registry no longer holds. `apply_all` and `apply_next` now also refuse, before applying anything, when the tables of a not-started migration already exist. The rest stands, including that the registry has no lock. The lines above are left as written.
+- Update (2026-12-12, D-167; the lines above are left as written): point 4 says added columns stay. M004 is the one approved exception: its roll-back removes exactly the three columns it added, and the framework refuses the same for any other migration. Point 3 applies to M004 as to the others: applied and then rolled back, it is not applied again. The checksums of M001 to M003 are unchanged.
 
 ## D-164 - A Gold F2 build succeeds only when every table reads back as computed (stage 6C-4 step S1)
 - Date: 2026-12-10
@@ -2187,6 +2212,7 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Results (2026-12-09, measured; details in PHASE6C_G4A_REPORT.md): A 3,910,161 rows and B 3,915,576 rows; 130 ordinary checks, the independent second calculation and the F2 past-day proof on all 18 month ends of each dataset agree; every Silver and F1 table is exactly as before; the frozen rules reproduce on the old A and B; 2,331 tests passed on `507f543`. Open: the F1 month-end proof (A 11 of 18, B 6 of 18, no failures so far).
 - Update (2026-12-11): the open F1 item above is closed: 36 of 36 month ends passed across two code versions, 17 on `32abb18` and 19 on `7e931af`; month ends only. The F2 result above (36 of 36) is separate. The results above were measured before the F2 build change of D-164 (`e8308a9`), and D-164 records that datasets A and B have not been rebuilt. Gate G4a has not been accepted: open requirements include those in PHASE6C_G4A_REPORT.md section 11.
 - Who decided: the owner; Claude (the method).
+- Update (2026-12-12, D-167, C-096; the lines above are left as written): the peer groups described above changed. A category now holds everyone it describes, a customer is compared with the others only, and at least 20 others are needed; `peer_count`, `peer_median` and `peer_mad` were added by migration M004. The check that peer members add up was replaced, because a customer is now counted in more than one category. The peer figures of the A and B results above were made by the earlier rule, and A and B have not been rebuilt.
 
 ## D-160 - Datasets 6C-A and 6C-B accepted for development use with recorded exceptions; 6C-4 pre-work and group 4a approved
 - Date: 2026-12-09
@@ -2369,6 +2395,15 @@ The owner approved executing Phase 1 ("I approve Phase 1"). That approval starts
 - Fix: all three fixed, with tests. Found by looking at the real page in a browser with made-up records, and by comparing the report SQL (run in local Spark) record by record with the web list.
 - Lesson: "never shown as clear" is a claim about every screen and report; open each one.
 - Related: D-038, C-021
+
+### C-096 - A widened peer group held only the leftover customers, and the second calculator agreed
+- Date: 2026-12-12
+- Symptom: none in use (no detection code reads F2). Found when hand-worked tests were written for values that had none: of 23 people, 2 new ones were widened to "all individuals" and compared with a group of 2, although the column said the group was widened until it had 20 members.
+- Faults: a category's size was counted over everyone it described, but its figures were worked out only from the customers given to it; and every customer was part of their own comparison.
+- Cause: the rule was written as "merge a small group into a wider one" without saying who the wider group holds. The builder and the second calculator read it the same way, and a check required each customer to be counted in exactly one group, so all three agreed.
+- Fix: D-167.
+- Lesson: a second calculator written from the same reading of a sentence checks the arithmetic, not the reading. A value worked out by hand from what the column promises found it in one test.
+- Related: D-161, D-167
 
 ### C-095 - An F2 build given another session's SQL runner could add rows to a different build, and three smaller faults
 - Date: 2026-12-11

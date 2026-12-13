@@ -113,14 +113,17 @@ A baseline is what is normal for that customer, worked out only from the past. T
 | `robust_z` | DOUBLE | `(value_30d - base_median) / (1.4826 * base_mad)`, capped at +/-10; empty when base_mad is 0 and the value equals the median | |
 | `history_days` | INT | Days of history before the 30-day window | |
 | `maturity` | STRING | `MATURE` (at least 90 history days), `YOUNG` (30 to 89), `NONE` (under 30) | A `YOUNG` or `NONE` baseline is flagged, never silently used |
-| `peer_group_id`, `peer_z` | STRING, DOUBLE | The peer group and the deviation from it | From `baseline_peer_daily` |
+| `peer_group_id` | STRING | The peer group, at month ends | See `baseline_peer_daily` |
+| `peer_count` | INT | Other customers in the group's category, never counting this one | Added by migration M004 (Amendment 2) |
+| `peer_median`, `peer_mad` | DOUBLE | The middle and typical spread of the **other** members' 30-day values | Empty with fewer than 20 others (Amendment 2) |
+| `peer_z` | DOUBLE | `(value_30d - peer_median) / (1.4826 * peer_mad)`, capped at +/-10; empty when peer_mad is 0 and the value equals the median, or with fewer than 20 others | Empty means not judged, never normal |
 
 **`baseline_peer_daily`** (one row per peer group, day and metric). Key: `peer_group_id`, `metric_code`.
 
 | Column | Type | Meaning | Rule |
 |---|---|---|---|
-| `peer_group_id` | STRING | For a person: customer type, tenure band (under 90, 90 to 365, over 365 days), and income band if approved; for a company: customer type, industry code, tenure band | Groups with fewer than 20 members are merged into the next wider group |
-| `members`, `peer_median`, `peer_mad` | INT, DOUBLE | Size and the spread of the group's 30-day values | |
+| `peer_group_id` | STRING | For a person: customer type, tenure band (under 90, 90 to 365, over 365 days), and income band if approved; for a company: customer type, industry code, tenure band | A customer with fewer than 20 others is given the next wider group, which holds everyone it describes (Amendment 2) |
+| `members`, `peer_median`, `peer_mad` | INT, DOUBLE | Size and the spread of the whole category's 30-day values, the customer included | A description only; not what a customer is compared with (Amendment 2) |
 
 ### C. Flow matching and sequences
 
@@ -413,3 +416,15 @@ The owner approved the four documents as the baseline with these decisions. Wher
 | 8 | **Versioned migrations.** All additive changes go through the migration registry (D-141): ordered, checksummed, applied once, rolled back only for the last one, history never edited. |
 | 9 | **Restricted data** as approved: income bands as context; PEP for enhanced due diligence and never as evidence by itself; no age bands in the first version; no raw date of birth as a detection feature. |
 | 10 | **A finding about the Gold invoice features (C-070).** In dataset A the overpaid and below-range invoice counts were 0 for every customer because the generated data has none (every invoice is paid exactly in full; none is priced below its range), not because Gold is wrong; Gold counts them correctly on made-up rows. A latent weakness was found: Gold leaves an invoice out silently when the exchange-rate table has no row for its issue date, even for dollars. The invoice reconciliation of 6C must treat dollars as rate 1 and flag a missing rate as incomplete (D-006). The generator must produce overpaid, underpaid and below-range invoices (acceptance check in the dataset specification). |
+
+## Amendment 2 (2026-12-12, owner decision; D-167)
+
+Where this section and the text above differ, this section governs.
+
+| No. | Change |
+|---|---|
+| 1 | **Who is compared with whom.** A category holds everyone it describes, narrower groups included. A customer is given the narrowest one holding at least **20 other** customers, otherwise the widest, and is compared with the others only. |
+| 2 | **Too few.** With fewer than 20 others even in the widest category, `peer_count` is stored and `peer_median`, `peer_mad` and `peer_z` are empty. |
+| 3 | **Columns.** `peer_count`, `peer_median` and `peer_mad` are added to `baseline_metric_daily` by migration M004, whose roll-back removes exactly these three. |
+| 4 | **Income band.** The band named "if approved" for groups of people is deferred to group 4c. |
+| 5 | **Ablation.** `peer_z` and the figures behind it are left out with the volume signals (D-160). |

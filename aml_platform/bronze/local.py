@@ -247,6 +247,16 @@ class LocalSpark:
                 self.db.execute(f'ALTER TABLE "{found[1]}" ADD COLUMN "{name}" {self.KINDS.get(kind.split("(")[0], "TEXT")}')
                 self.columns[found[1]].append((name, kind))
             return []
+        if found := re.fullmatch(r"ALTER TABLE (\S+) DROP COLUMNS \((.*)\)", statement):
+            gone = re.findall(r"`(\w+)`", found[2])
+            # SQLite checks every view before it removes a column, and a working view left over from a
+            # build may no longer read. They are temporary and made again at each use.
+            for (view,) in self.db.execute("SELECT name FROM sqlite_temp_master WHERE type = 'view'").fetchall():
+                self.db.execute(f'DROP VIEW temp."{view}"')
+            for name in gone:
+                self.db.execute(f'ALTER TABLE "{found[1]}" DROP COLUMN "{name}"')
+            self.columns[found[1]] = [c for c in self.columns[found[1]] if c[0] not in gone]
+            return []
         if found := re.fullmatch(r"DROP TABLE IF EXISTS (\S+)", statement):
             if found[1] in self.columns:
                 self.db.execute(f'DROP TABLE "{found[1]}"')
