@@ -8,8 +8,8 @@ F1 build never depends on it. Every value for a day uses only what was recorded 
 FEATURE_SET_VERSION = "F2"
 DWELL_HOURS = 168  # a payment out is matched to money in at most this many hours older (matching rule FIFO_168H)
 MATCHING_RULE = "FIFO_168H"
-MIN_PATH_HOPS, MAX_PATH_HOPS = 2, 4  # a path is two to four payments; longer chains are cut at four and say so
-PATHS_PER_START = 50  # work limit: more paths from one starting payment are not written and the start is flagged
+MIN_PATH_HOPS, MAX_PATH_HOPS = 2, 4  # a path is two to four payments; longer chains are cut at four, and nothing marks the cut
+PATHS_PER_START = 50  # work limit: places for one starting payment's paths, by path day and then ids (D-169)
 BURST_SHORT, BURST_LONG = 7, 90  # days of the burst ratios
 BASELINE_FIRST_END, BASELINE_LAST_END = 31, 150  # baseline windows end 31 to 150 days before the day, 30 days long
 BASELINE_WINDOW, BASELINE_STEP = 30, 7  # a 30-day window ends every 7 days

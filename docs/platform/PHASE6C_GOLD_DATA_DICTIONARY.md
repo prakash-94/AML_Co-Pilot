@@ -135,7 +135,7 @@ A "flow link" ties money out of an account to the money that came in earlier, so
 |---|---|---|---|
 | `account_id`, `as_of_date` | | The account and the recorded day of the outflow | |
 | `in_transaction_id`, `out_transaction_id` | STRING | The inflow and the outflow | |
-| `matched_amount_usd` | DECIMAL | How much of the outflow is attributed to this inflow | First in, first out within a dwell limit of 168 hours (the existing dwell limit); an inflow's matched total never exceeds its amount, an outflow's never exceeds its amount |
+| `matched_amount_usd` | DECIMAL | How much of the outflow is attributed to this inflow | First in, first out within a dwell limit of 168 hours (the existing dwell limit); an inflow's matched total never exceeds its amount, an outflow's never exceeds its amount; never a payment reversed by the day the outflow was recorded (Amendment 3) |
 | `delay_hours` | DOUBLE | Hours from inflow to outflow | |
 | `out_party_type`, `out_party_id` | STRING | Where the outflow went | |
 | `matching_rule` | STRING | `FIFO_168H` | Versioned so the rule can change later |
@@ -152,7 +152,7 @@ A "flow link" ties money out of an account to the money that came in earlier, so
 | `start_amount_usd`, `end_amount_usd`, `retained_share` | DECIMAL, DOUBLE | Money at start and end; share left behind on the way | |
 | `distinct_customers`, `distinct_accounts` | INT | How many people and accounts it crosses | |
 | `crosses_border` | BOOLEAN | Any hop changes country | |
-| `path_type` | STRING | `CHAIN`, `SPLIT`, `MERGE`, `CYCLE` | |
+| `path_type` | STRING | `CHAIN`, `SPLIT`, `MERGE`, `CYCLE` | `SPLIT` and `MERGE` count eligible links only (Amendment 3) |
 
 **`flow_path_hop`**: Key: `path_id`, `hop_index`. Columns: `transaction_id`, `from_node_id`, `to_node_id`, `amount_usd`, `delay_hours_from_previous`, `event_ts`, `recorded_ts`.
 
@@ -428,3 +428,31 @@ Where this section and the text above differ, this section governs.
 | 3 | **Columns.** `peer_count`, `peer_median` and `peer_mad` are added to `baseline_metric_daily` by migration M004, whose roll-back removes exactly these three. |
 | 4 | **Income band.** The band named "if approved" for groups of people is deferred to group 4c. |
 | 5 | **Ablation.** `peer_z` and the figures behind it are left out with the volume signals (D-160). |
+
+## Amendment 3 (2026-12-13, owner decision; D-168)
+
+Where this section and the text above differ, this section governs.
+
+| No. | Change |
+|---|---|
+| 1 | **Reversed.** A payment counts as reversed from the day its reversal was recorded; clock times are not compared; a rejected or never-recorded reversal does not count. |
+| 2 | **Links.** A link is judged on its own two payments, the money in and the money out, on the day the money out was recorded (the link day). If either has a reversal recorded by then, no link is made. A reversal recorded after the link day leaves the link stored. |
+| 3 | **Not carried forward.** A reversal of a payment further up the chain does not disqualify a later link. |
+| 4 | **Paths.** A path is judged on the day its last payment was recorded (the path day). It is not written, nor made longer, when any payment on it has a reversal recorded by then. |
+| 5 | **Split and merge.** Only eligible links count: those known on the path day whose own two payments have no reversal recorded by then. A link can stay stored and still not count. |
+| 6 | **Signals.** A day's forwarded shares leave out payments reversed by that day. Earlier days are not changed. |
+| 7 | **Rule name.** `FIFO_168H` is kept. |
+
+## Amendment 4 (2026-12-13, owner decision; D-169)
+
+Where this section and the text above differ, this section governs.
+
+| No. | Change |
+|---|---|
+| 1 | **Limit.** At most 50 paths are kept for one starting payment. |
+| 2 | **Order.** Places go to the earliest path day first; within a day, by the path's payments after the first, in order (payment id, then the paying account); a path stands before any longer path that begins with it. |
+| 3 | **Mark.** `truncated` is true on the paths dated the day the 50th place is filled. Rows of earlier days stay false. |
+| 4 | **Meaning.** The limit was reached and the list may be incomplete, even if no further path ever arrives. |
+| 5 | **Past results.** A day's paths rest on what was recorded by the end of it. While the newest day's data is arriving, its results can change. An earlier day's results can also change in a new build if records dated to it are loaded late. A payment that happened earlier but is recorded now changes only days from its recorded day on. The system neither checks that a day is complete nor keeps past results fixed. |
+| 6 | **Four payments.** A chain longer than four payments may have its continuation omitted; no path row is marked; loops and longer chains may not appear in the path output. A read-only report lists stored links one payment beyond paths of four; it is an indicator, not proof that the output is complete. This is an accepted exception, for this limit only, to the requirement that a capped search is flagged; the depth is to be reassessed with group 4b before the detection framework is frozen (D-170; G4a report, section 11.8). |
+| 7 | **What a path is.** A path starts at a payment that no link produced; the first two, three and four payments of a chain from it are paths. Later stretches of the chain are not. |

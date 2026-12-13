@@ -5,9 +5,11 @@ aml_platform/gold/practice.py. The second calculator and the past-day proof are 
 fail when a stored value is damaged.
 """
 
+import ast
 import hashlib
 import random
 import re
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1286,3 +1288,846 @@ def test_a_run_of_proofs_passes_only_with_nothing_failed():
     old = f"BLOCK gold.baseline_peer_daily {checks.NOT_COMPARABLE}:a: 1 of 1"
     assert proofmatrix.status_of({"a": {"failed": [old]}, "b": {"failed": []}}) == "NOT_COMPARABLE"
     assert proofmatrix.status_of({"a": {"failed": [old, "BLOCK gold.flow_link same: 1 of 2"]}}) == "FAILED"
+
+
+# ── the flow columns, worked by hand and worked out again (G4a) ──
+# The paths of the practice world, by their payments. P01 is a cash deposit, so nobody "paid" it: its end of a path is
+# NONE. A1 and A4 belong to C1, A2 to C2, A3 to CB1.
+PATH_COLUMNS = ("origin_node_type", "end_node_type", "start_ts", "end_ts", "retained_share", "distinct_customers",
+                "distinct_accounts")
+HOP_COLUMNS = ("transaction_id", "from_node_id", "to_node_id", "amount_usd", "delay_hours_from_previous", "event_ts",
+               "recorded_ts")
+HAND_PATHS = {
+    # 3,000 of the 8,000 went on: 5/8 stayed
+    ("P01", "P02"): ("NONE", "COUNTERPARTY", "2026-05-01 10:00:00", "2026-05-01 20:00:00", 0.625, 1, 1),
+    ("P01", "P03"): ("NONE", "ACCOUNT", "2026-05-01 10:00:00", "2026-05-02 09:00:00", 0.875, 2, 2),
+    # two accounts, one person
+    ("P01", "P09"): ("NONE", "ACCOUNT", "2026-05-01 10:00:00", "2026-05-07 09:00:00", 0.975, 1, 2),
+    ("P01", "P03", "P04"): ("NONE", "ACCOUNT", "2026-05-01 10:00:00", "2026-05-04 09:00:00", 0.8875, 2, 2),
+    ("R01", "R03"): ("COUNTERPARTY", "COUNTERPARTY", "2026-05-16 09:00:00", "2026-05-20 09:00:00", 0.5, 1, 1),
+    ("R01", "R04"): ("COUNTERPARTY", "COUNTERPARTY", "2026-05-16 09:00:00", "2026-05-21 13:00:00", 0.8, 1, 1),
+    ("R02", "R05"): ("COUNTERPARTY", "COUNTERPARTY", "2026-05-18 09:00:00", "2026-05-24 09:00:00", round(8 / 15, 9), 1, 1),
+}
+HAND_HOPS = {  # payment -> the values of HOP_COLUMNS; the delay is counted from the payment before it on the path
+    "P01": ("P01", None, "A1", 8000.0, None, "2026-05-01 10:00:00", "2026-05-01 14:00:00"),
+    "P02": ("P02", "A1", "CP1", 3000.0, 10.0, "2026-05-01 20:00:00", "2026-05-01 23:00:00"),
+    "P03": ("P03", "A1", "A2", 1000.0, 23.0, "2026-05-02 09:00:00", "2026-05-03 02:00:00"),  # recorded a day later
+    "P04": ("P04", "A2", "A1", 900.0, 48.0, "2026-05-04 09:00:00", "2026-05-04 23:00:00"),
+    "P09": ("P09", "A1", "A4", 200.0, 143.0, "2026-05-07 09:00:00", "2026-05-07 23:00:00"),
+    "R01": ("R01", "CP2", "A3", 2000.0, None, "2026-05-16 09:00:00", "2026-05-16 23:00:00"),
+    "R02": ("R02", "CP2", "A3", 1500.0, None, "2026-05-18 09:00:00", "2026-05-18 23:00:00"),
+    "R03": ("R03", "A3", "CP3", 1000.0, 96.0, "2026-05-20 09:00:00", "2026-05-20 23:00:00"),
+    "R04": ("R04", "A3", "CP4", 400.0, 124.0, "2026-05-21 13:00:00", "2026-05-21 23:00:00"),
+    "R05": ("R05", "A3", "CP3", 700.0, 144.0, "2026-05-24 09:00:00", "2026-05-24 23:00:00"),
+}
+HAND_LINKS = {  # (account, payment out) -> (out_party_type, matching_rule)
+    ("A1", "P02"): ("COUNTERPARTY", "FIFO_168H"), ("A1", "P03"): ("ACCOUNT", "FIFO_168H"),
+    ("A1", "P09"): ("ACCOUNT", "FIFO_168H"), ("A2", "P04"): ("ACCOUNT", "FIFO_168H"),
+    ("A3", "R03"): ("COUNTERPARTY", "FIFO_168H"), ("A3", "R04"): ("COUNTERPARTY", "FIFO_168H"),
+    ("A3", "R05"): ("COUNTERPARTY", "FIFO_168H"),
+}
+
+
+def plain(column: str, value):
+    """Output: a stored or worked-out value in one form, so that a decimal, a number and its text compare as one."""
+    if value is None or column not in ("amount_usd", "retained_share", "delay_hours_from_previous"):
+        return value
+    return round(float(value), 9)
+
+
+def by_payments(paths: dict, hops: dict) -> tuple[dict, dict]:
+    """Input: path id -> flow_path values and (path id, position) -> flow_path_hop values. Output: the same, known by the
+    payments on the path instead of its id, holding the columns under test.
+    """
+    on = defaultdict(dict)
+    for (path, place), row in hops.items():
+        on[path][place] = row
+    payments = {path: tuple(found[i]["transaction_id"] for i in sorted(found)) for path, found in on.items()}
+    assert set(payments) == set(paths)
+    return (
+        {payments[p]: tuple(plain(c, row[c]) for c in PATH_COLUMNS) for p, row in paths.items()},
+        {(payments[p], i): tuple(plain(c, row[c]) for c in HOP_COLUMNS) for (p, i), row in hops.items()},
+    )
+
+
+def stored_flow(run_sql, number: int) -> tuple[dict, dict, dict]:
+    """Output: the builder's stored (paths, hops, (account, out) -> the two link columns under test)."""
+    found = {
+        name: run_sql(f"SELECT * FROM {PRACTICE.table(name)} WHERE `_gold_build` = {number}")
+        for name in ("flow_path", "flow_path_hop", "flow_link")
+    }
+    paths, hops = by_payments(
+        {r["path_id"]: r for r in found["flow_path"]},
+        {(r["path_id"], r["hop_index"]): r for r in found["flow_path_hop"]},
+    )
+    links = {(r["account_id"], r["out_transaction_id"]): (r["out_party_type"], r["matching_rule"]) for r in found["flow_link"]}
+    return paths, hops, links
+
+
+def second_flow(run_sql) -> tuple[dict, dict, dict]:
+    """Output: the same three, worked out by the second calculator from Silver."""
+    second = reference.Second(run_sql, PRACTICE)
+    paths, hops = by_payments(*second.paths())
+    links = {
+        (account, out): (row["out_party_type"], row["matching_rule"])
+        for account in sorted(second.sides)
+        for (_, out, _), row in second.link_values(account).items()
+    }
+    return paths, hops, links
+
+
+@pytest.mark.parametrize("who", ["builder", "second calculator"])
+def test_the_flow_columns_are_the_hand_worked_ones(world, who):
+    paths, hops, links = stored_flow(world[1], world[3]) if who == "builder" else second_flow(world[1])
+    assert paths == HAND_PATHS
+    assert hops == {(path, i): HAND_HOPS[payment] for path in HAND_PATHS for i, payment in enumerate(path, 1)}
+    assert links == HAND_LINKS
+
+
+def with_cash_taken_out(real):
+    """Output: the practice rows with 50 dollars of the 200 that reached A4 taken out as cash the next day."""
+    found = real()
+    found["payment_transaction"] += [
+        practice._pay("X1", "2026-05-08", "09:00:00", "CASH_WITHDRAWAL", "50.00", originator_account_id="A4",
+                      location_id="L1", beneficiary_country_code=None)
+    ]
+    return found
+
+
+def test_a_path_that_ends_in_cash_names_nobody(tmp_path):
+    real = practice.rows
+    practice.rows = lambda: with_cash_taken_out(real)
+    try:
+        spark = GoldSpark(tmp_path)
+        run_sql = runner(spark)
+        f1_tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        f1_build = load.build(spark, run_sql, PRACTICE, "GLD_CASH", NOW)["build"]
+    finally:
+        practice.rows = real
+    migrate(spark, run_sql)
+    number = build.build(spark, run_sql, PRACTICE, f1_build, "F2_CASH", NOW)["build"]
+    for paths, hops, links in (stored_flow(run_sql, number), second_flow(run_sql)):
+        # 8,000 in, 50 out as cash: nobody was paid
+        assert paths[("P01", "P09", "X1")] == (
+            "NONE", "NONE", "2026-05-01 10:00:00", "2026-05-08 09:00:00", 0.99375, 1, 2)
+        assert hops[(("P01", "P09", "X1"), 3)] == (
+            "X1", "A4", None, 50.0, 24.0, "2026-05-08 09:00:00", "2026-05-08 23:00:00")
+        assert links[("A4", "X1")] == ("NONE", "FIFO_168H")
+    results, examples = checks.second_calculator(run_sql, PRACTICE, number)
+    assert examples == [] and all(r.passed and r.rows_checked for r in results)
+
+
+CYCLE, P02_LINK, P04_HOP = "path_type = 'CYCLE'", "out_transaction_id = 'P02'", "transaction_id = 'P04'"
+
+
+@pytest.mark.parametrize(
+    "table, column, wrong, where",
+    [
+        ("flow_link", "out_party_type", "'NONE'", P02_LINK),
+        ("flow_link", "matching_rule", "'ANOTHER_RULE'", P02_LINK),
+        ("flow_path", "origin_node_type", "'ACCOUNT'", CYCLE),
+        ("flow_path", "end_node_type", "'COUNTERPARTY'", CYCLE),
+        ("flow_path", "start_ts", "'2026-05-01 10:00:01'", CYCLE),
+        ("flow_path", "end_ts", "'2026-05-04 09:00:01'", CYCLE),
+        ("flow_path", "retained_share", "0.5", CYCLE),
+        ("flow_path", "distinct_customers", "3", CYCLE),
+        ("flow_path", "distinct_accounts", "3", CYCLE),
+        ("flow_path_hop", "transaction_id", "'P09'", P04_HOP),
+        ("flow_path_hop", "from_node_id", "'A9'", P04_HOP),
+        ("flow_path_hop", "to_node_id", "'A9'", P04_HOP),
+        ("flow_path_hop", "amount_usd", "900.01", P04_HOP),
+        ("flow_path_hop", "delay_hours_from_previous", "49.0", P04_HOP),
+        ("flow_path_hop", "event_ts", "'2026-05-04 09:00:01'", P04_HOP),
+        ("flow_path_hop", "recorded_ts", "'2026-05-04 23:00:01'", P04_HOP),
+        ("flow_path", "truncated", "1", CYCLE),
+    ],
+)
+def test_the_second_calculator_catches_each_damaged_flow_column(fresh, table, column, wrong, where):
+    spark, run_sql = fresh[0], fresh[1]
+    spark.db.execute(f'UPDATE "{PRACTICE.table(table)}" SET {column} = {wrong} WHERE {where}')
+    results, examples = checks.second_calculator(run_sql, PRACTICE, fresh[3])
+    assert any(r.table == f"gold.{table}" and not r.passed for r in results)
+    # this column, not merely the row, is what differed
+    assert any(e.startswith(f"{table} ") and f" {column}: stored" in e for e in examples), examples
+
+
+def test_the_second_calculator_takes_no_calculation_from_the_builder():
+    tree = ast.parse((SOURCE / "reference.py").read_text(encoding="utf-8"))
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    assert not [a for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names if "aml_platform" in a.name]
+    assert not [node.module for node in imports if node.module.startswith("aml_platform.gold.f2.")]
+    # from the F2 package only the written-down limits, and the table descriptions
+    for node in imports:
+        if node.module == "aml_platform.gold.f2":
+            assert [a.name for a in node.names if not a.name.isupper() and a.name != "schema"] == []
+
+
+# ── reversed money (D-168): a payment counts as reversed from the day its reversal was recorded ──
+def inn(txn, day, amount=100.0, reversed_on=None):
+    """Output: money into account X, as F1's activity holds it."""
+    return activity_row(txn, "X", False, f"{day} 09:00:00", day, "WIRE", amount, day, reversed_recorded_date=reversed_on)
+
+
+def outg(txn, day, amount=100.0, reversed_on=None):
+    """Output: money out of account X to an outside party."""
+    return activity_row(txn, "X", True, f"{day} 09:00:00", day, "WIRE", amount, day, other_counterparty_id="C",
+                        reversed_recorded_date=reversed_on)
+
+
+D1, D2, D3, D4 = "2026-05-01", "2026-05-02", "2026-05-03", "2026-05-04"
+
+
+@pytest.mark.parametrize(
+    "payments, links",
+    [
+        # I1 is reversed before the money goes out on 3 May: the next money in pays instead
+        ([inn("I1", D1, reversed_on=D2), inn("I2", D2), outg("O1", D3)], [("I2", "O1", 100.0)]),
+        ([inn("I1", D1, reversed_on=D3), inn("I2", D2), outg("O1", D3)], [("I2", "O1", 100.0)]),  # the same day
+        ([inn("I1", D1, reversed_on=D4), inn("I2", D2), outg("O1", D3)], [("I1", "O1", 100.0)]),  # later: stays
+        ([inn("I1", D1), inn("I2", D2), outg("O1", D3)], [("I1", "O1", 100.0)]),
+        ([inn("I1", D1, reversed_on=D2), outg("O1", D3)], []),  # nothing else to take
+        # the money out is itself reversed: on its own day it forwards nothing, and I1 is free for O2
+        ([inn("I1", D1), outg("O1", D3, reversed_on=D3), outg("O2", D4)], [("I1", "O2", 100.0)]),
+        ([inn("I1", D1), outg("O1", D3, reversed_on=D4)], [("I1", "O1", 100.0)]),  # later: stays
+        # 40 of I1 went on before its reversal; the 60 left of it is not used afterwards
+        ([inn("I1", D1, reversed_on=D3), outg("O1", D2, 40.0), inn("I2", D3), outg("O2", D4, 60.0)],
+         [("I1", "O1", 40.0), ("I2", "O2", 60.0)]),
+    ],
+    ids=["before", "same-day", "after", "never", "nothing-else", "out-same-day", "out-later", "partly-used"],
+)
+def test_money_reversed_by_the_day_it_would_go_on_is_not_linked(payments, links):
+    found = flows.links_of_account(Activity(payments).by_account["X"])
+    assert [(k.into, k.out, k.cents / 100) for k in found] == links
+
+
+def test_a_path_holding_money_reversed_by_its_day_is_not_written_nor_extended():
+    def link(a, i, o, day):
+        return flows.Link(a, day, i, o, 100, 1.0, "ACCOUNT", "Z")
+
+    chain = [link("A", "T1", "T2", 1), link("B", "T2", "T3", 3), link("C", "T3", "T4", 3)]
+    written = lambda reversed_on: [[k.out for k in c] for c, _ in flows.enumerate_paths(chain, reversed_on)]
+    assert written({"T1": 2}) == [["T2"]]  # known by day 3: only the path written on day 1 stands
+    assert written({"T1": 3}) == [["T2"]]  # recorded on the day itself
+    assert written({"T1": 4}) == [["T2"], ["T2", "T3"], ["T2", "T3", "T4"]]
+
+
+def _in(txn, account, day, amount="100.00", time="09:00:00", **more):
+    return practice._pay(txn, day, time, "WIRE", amount, originator_counterparty_id="CP1", beneficiary_account_id=account, **more)
+
+
+def _out(txn, account, day, amount="100.00", **more):
+    return practice._pay(txn, day, "09:00:00", "WIRE", amount, originator_account_id=account, beneficiary_counterparty_id="CP3", **more)
+
+
+def _move(txn, payer, payee, day, amount="100.00"):
+    return practice._pay(txn, day, "09:00:00", "INTERNAL_TRANSFER", amount, originator_account_id=payer, beneficiary_account_id=payee)
+
+
+def _undo(txn, of, account, day, recorded="12:00:00", time="08:00:00", money_back_in=False, **more):
+    """Output: the reversal of a payment of an account, recorded on a day at a time."""
+    ends = ({"originator_counterparty_id": "CP1", "beneficiary_account_id": account} if money_back_in
+            else {"originator_account_id": account, "beneficiary_counterparty_id": "CP1"})
+    return practice._pay(txn, day, time, "WIRE", "100.00", posted=f"{day} {recorded}", reversal_of_transaction_id=of, **ends, **more)
+
+
+def _day(n):
+    return f"2026-05-{n:02d}"
+
+
+# one account for each case of matching (V), and chains of two accounts for the paths (P, S, M)
+REVERSAL_ACCOUNTS = ("V1", "V2", "V3", "V4", "V5", "V6", "V7", "P1A", "P1B", "P2A", "P2B", "P3A", "P3B", "P4A", "P4B",
+                     "SA", "SB", "MA", "MB")
+
+
+def with_reversals(real):
+    """Output: the practice rows with invented accounts whose money is reversed at chosen moments."""
+    found = real()
+    found["customer"].append(practice._customer("RV"))
+    found["account"] += [practice._account(a) for a in REVERSAL_ACCOUNTS]
+    found["account_holder"] += [practice._holder(a, "RV") for a in REVERSAL_ACCOUNTS]
+    pays = []
+    for v in ("V1", "V2", "V3", "V4", "V5"):  # 100 in, 100 in, then 100 out on the 13th
+        pays += [_in(f"{v}I1", v, _day(10), transaction_status="COMPLETED" if v == "V5" else "REVERSED"),
+                 _in(f"{v}I2", v, _day(11))]
+    pays += [_out("V1O", "V1", _day(13)), _undo("V1R", "V1I1", "V1", _day(12))]
+    # the same day, the reversal recorded after the money went out, and before it: the clock does not matter
+    pays += [_out("V2O", "V2", _day(13), posted=f"{_day(13)} 10:00:00"), _undo("V2R", "V2I1", "V2", _day(13), "23:30:00")]
+    pays += [_out("V3O", "V3", _day(13)), _undo("V3R", "V3I1", "V3", _day(13), "01:00:00", "00:30:00")]
+    pays += [_out("V4O", "V4", _day(13)), _undo("V4R", "V4I1", "V4", _day(14))]
+    pays += [_out("V5O", "V5", _day(13)), _undo("V5R", "V5I1", "V5", _day(12), transaction_status="REJECTED")]
+    pays += [_in("V6I", "V6", _day(10)), _out("V6O1", "V6", _day(12), transaction_status="REVERSED"),
+             _undo("V6R", "V6O1", "V6", _day(12), "23:30:00", money_back_in=True), _out("V6O2", "V6", _day(13))]
+    pays += [_in("V7I1", "V7", _day(10), transaction_status="REVERSED"), _out("V7O1", "V7", _day(11), "40.00"),
+             _undo("V7R", "V7I1", "V7", _day(12)), _in("V7I2", "V7", _day(12)), _out("V7O2", "V7", _day(13), "60.00")]
+    # money in, on to a second account on the 11th, out again on the 13th; the first money reversed at different times
+    for name, undone in (("P1", 12), ("P2", None), ("P3", 13), ("P4", 14)):
+        pays += [_in(f"{name}I", f"{name}A", _day(10), transaction_status="REVERSED" if undone else "COMPLETED"),
+                 _move(f"{name}O1", f"{name}A", f"{name}B", _day(11)), _out(f"{name}O2", f"{name}B", _day(13))]
+        if undone:
+            pays.append(_undo(f"{name}R", f"{name}I", f"{name}A", _day(undone)))
+    # a split: 60 goes to a second account, 40 elsewhere; the 40 is reversed before the 60 moves on
+    pays += [_in("SI", "SA", _day(10)), _move("Sa", "SA", "SB", _day(11), "60.00"),
+             _out("Sb", "SA", _day(12), "40.00", transaction_status="REVERSED"),
+             _undo("SR", "Sb", "SA", _day(13), money_back_in=True), _out("Sa2", "SB", _day(14), "60.00")]
+    # a merge: 40 and 60 in, 100 on; the 40 is reversed before the 100 moves again
+    pays += [_in("MI1", "MA", _day(10), "40.00", "08:00:00", transaction_status="REVERSED"),
+             _in("MI2", "MA", _day(10), "60.00"), _move("Mo", "MA", "MB", _day(11)),
+             _undo("MR", "MI1", "MA", _day(12)), _out("Mo2", "MB", _day(13))]
+    found["payment_transaction"] += pays
+    return found
+
+
+@pytest.fixture(scope="module")
+def reversed_world(tmp_path_factory):
+    """The invented reversals with F1 and F2 built, saved: (folder, F1 build, F2 build)."""
+    real = practice.rows
+    practice.rows = lambda: with_reversals(real)
+    try:
+        spark = GoldSpark(tmp_path_factory.mktemp("f2_rev"))
+        run_sql = runner(spark)
+        f1_tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        f1_build = load.build(spark, run_sql, PRACTICE, "GLD_REV", NOW)["build"]
+    finally:
+        practice.rows = real
+    migrate(spark, run_sql)
+    f2_build = build.build(spark, run_sql, PRACTICE, f1_build, "F2_REV", NOW)["build"]
+    folder = tmp_path_factory.mktemp("f2_rev_saved")
+    local.save(spark, folder)
+    return folder, f1_build, f2_build
+
+
+@pytest.fixture
+def undone(reversed_world, tmp_path):
+    """Output: (session, runner, F1 build, F2 build) on a private copy of the invented reversals."""
+    spark = GoldSpark(tmp_path)
+    local.restore(spark, reversed_world[0])
+    return spark, runner(spark), reversed_world[1], reversed_world[2]
+
+
+HAND_REVERSAL_LINKS = {  # account -> (money in, money out, dollars, day of the link)
+    "V1": [("V1I2", "V1O", 100.0, _day(13))], "V2": [("V2I2", "V2O", 100.0, _day(13))],
+    "V3": [("V3I2", "V3O", 100.0, _day(13))], "V4": [("V4I1", "V4O", 100.0, _day(13))],
+    "V5": [("V5I1", "V5O", 100.0, _day(13))], "V6": [("V6I", "V6O2", 100.0, _day(13))],
+    "V7": [("V7I1", "V7O1", 40.0, _day(11)), ("V7I2", "V7O2", 60.0, _day(13))],
+    # the link that carried money later reversed is history, and stays
+    "P1A": [("P1I", "P1O1", 100.0, _day(11))], "P1B": [("P1O1", "P1O2", 100.0, _day(13))],
+}
+HAND_SHARES = {  # (account, day) -> forwarded_share_7d: of the money in that still stands, what went on
+    ("V1", 13): 1.0, ("V2", 13): 1.0, ("V3", 13): 1.0,
+    ("V4", 13): 0.5, ("V4", 14): 0.0,  # reversed on the 14th: from then on it is not counted
+    ("V5", 13): 0.5,  # a rejected reversal is no reversal
+    ("V6", 12): 0.0, ("V6", 13): 1.0, ("V7", 11): 0.4, ("V7", 13): 0.6,
+}
+HAND_REVERSAL_PATHS = {  # payments -> path type; a path holding a payment reversed by its day is not written
+    ("P1I", "P1O1"): "CHAIN",
+    ("P2I", "P2O1"): "CHAIN", ("P2I", "P2O1", "P2O2"): "CHAIN",
+    ("P3I", "P3O1"): "CHAIN",
+    ("P4I", "P4O1"): "CHAIN", ("P4I", "P4O1", "P4O2"): "CHAIN",
+    ("SI", "Sa"): "CHAIN", ("SI", "Sb"): "SPLIT", ("SI", "Sa", "Sa2"): "CHAIN",  # the reversed 40 no longer splits
+    ("MI1", "Mo"): "MERGE", ("MI2", "Mo"): "MERGE", ("MI2", "Mo", "Mo2"): "CHAIN",  # the reversed 40 no longer merges
+}
+
+
+def path_types(paths: dict, hops: dict) -> dict:
+    """Output: payments on a path -> its type, for the invented chains."""
+    on = defaultdict(dict)
+    for (path, place), row in hops.items():
+        on[path][place] = row["transaction_id"]
+    found = {tuple(on[p][i] for i in sorted(on[p])): row["path_type"] for p, row in paths.items()}
+    ours = {payments[0] for payments in HAND_REVERSAL_PATHS}  # the practice world has paths of its own
+    return {payments: kind for payments, kind in found.items() if payments[0] in ours}
+
+
+def stored_reversal_values(run_sql, number: int) -> tuple[dict, dict]:
+    """Output: the builder's stored (account -> links, path types) of the invented accounts."""
+    of_build = lambda name: run_sql(f"SELECT * FROM {PRACTICE.table(name)} WHERE `_gold_build` = {number}")
+    links = defaultdict(list)
+    for r in sorted(of_build("flow_link"), key=lambda r: r["out_transaction_id"]):
+        links[r["account_id"]].append(
+            (r["in_transaction_id"], r["out_transaction_id"], float(r["matched_amount_usd"]), r["as_of_date"]))
+    paths = path_types({r["path_id"]: r for r in of_build("flow_path")},
+                       {(r["path_id"], r["hop_index"]): r for r in of_build("flow_path_hop")})
+    return {a: links[a] for a in HAND_REVERSAL_LINKS}, paths
+
+
+def second_reversal_values(run_sql) -> tuple[dict, dict]:
+    """Output: the same two, worked out by the second calculator from Silver."""
+    second = reference.Second(run_sql, PRACTICE)
+    links = {
+        account: [(into, out, row["matched_amount_usd"], row["as_of_date"])
+                  for (_, out, into), row in sorted(second.link_values(account).items(), key=lambda kv: kv[0][1])]
+        for account in HAND_REVERSAL_LINKS
+    }
+    return links, path_types(*second.paths())
+
+
+@pytest.mark.parametrize("who", ["builder", "second calculator"])
+def test_links_and_paths_leave_out_reversed_money(reversed_world, undone, who):
+    links, paths = stored_reversal_values(undone[1], undone[3]) if who == "builder" else second_reversal_values(undone[1])
+    assert links == HAND_REVERSAL_LINKS
+    assert paths == HAND_REVERSAL_PATHS
+
+
+def test_the_forwarded_shares_agree_with_the_links_about_reversed_money(undone):
+    found = {
+        (r["account_id"], int(r["as_of_date"][-2:])): r["forwarded_share_7d"]
+        for r in undone[1](f"SELECT * FROM {PRACTICE.table('signal_account_daily')} WHERE `_gold_build` = {undone[3]}")
+    }
+    assert {key: found[key] for key in HAND_SHARES} == pytest.approx(HAND_SHARES)
+
+
+def test_reversed_money_passes_every_check_and_the_past_day_proof(undone):
+    _, run_sql, f1_build, number = undone
+    results, examples = checks.run(run_sql, PRACTICE, number, f1_build)
+    assert examples == [] and [r.table + " " + r.rule_id for r in results if not r.passed] == []
+    # before, on and after the days money was reversed: a later reversal changes nothing written earlier
+    for day in (_day(11), _day(12), _day(13), _day(14)):
+        proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, day)
+        assert [r.table + " " + r.rule_id for r in proof if not r.passed] == [], day
+
+
+@pytest.mark.parametrize(
+    "table, assignment, where, rule",
+    [
+        # V4's money in was reversed on the 14th: a link dated that day would be using reversed money
+        ("flow_link", "as_of_date = '2026-05-14'", "out_transaction_id = 'V4O'", "no_link_uses_money_reversed_by_its_day"),
+        ("flow_path", "as_of_date = '2026-05-12'",
+         f"path_id IN (SELECT path_id FROM \"{PRACTICE.table('flow_path_hop')}\" WHERE transaction_id = 'P1O1')",
+         "no_path_holds_money_reversed_by_its_day"),
+    ],
+    ids=["link", "path"],
+)
+def test_the_ordinary_checks_catch_stored_reversed_money(undone, table, assignment, where, rule):
+    spark, run_sql, f1_build, number = undone
+    spark.db.execute(f'UPDATE "{PRACTICE.table(table)}" SET {assignment} WHERE {where}')
+    failed = {r.rule_id for r in checks.ordinary(run_sql, PRACTICE, number, f1_build) if not r.passed}
+    assert rule in failed
+
+
+# ── split and merge with reversed money (D-168 point 4, confirmed by the owner) ──
+# Every case is a small chain of invented accounts. A path's type is judged on the path's own day, the day its last
+# payment was recorded, and counts only links whose two payments stand on that day. All days are in May 2026.
+def _split(z):
+    """60 and 40 go out of A from 100 that came in; B sends the 60 on, on the 14th."""
+    return [_in(f"{z}I", f"{z}A", _day(10)), _move(f"{z}a", f"{z}A", f"{z}B", _day(11), "60.00"),
+            _out(f"{z}b", f"{z}A", _day(12), "40.00"), _out(f"{z}c", f"{z}B", _day(14), "60.00")]
+
+
+def _merge(z):
+    """40 and 60 come into A, 100 goes on to B on the 11th, and out of B on the 14th."""
+    return [_in(f"{z}I", f"{z}A", _day(10), "40.00", "08:00:00"), _in(f"{z}J", f"{z}A", _day(10), "60.00"),
+            _move(f"{z}o", f"{z}A", f"{z}B", _day(11)), _out(f"{z}c", f"{z}B", _day(14))]
+
+
+def _reverse(z, what, day, money_back_in=False, account="A"):
+    """The reversal of one payment of a case, recorded on a day."""
+    return _undo(f"{z}R{what}", f"{z}{what}", f"{z}{account}", _day(day), money_back_in=money_back_in)
+
+
+SPLIT_VALID = {("I", "a"): "CHAIN", ("I", "b"): "SPLIT", ("I", "a", "c"): "SPLIT"}
+MERGE_VALID = {("I", "o"): "MERGE", ("J", "o"): "MERGE", ("I", "o", "c"): "MERGE", ("J", "o", "c"): "MERGE"}
+CASES = {  # case -> (payments, path -> type as worked out by hand)
+    # every link stands: the split and the merge are still there on the 14th
+    "ZV": (_split("ZV"), SPLIT_VALID),
+    "ZW": (_merge("ZW"), MERGE_VALID),
+    # the 40 that went the other way is reversed on the 13th: on the 14th the 60 did not split
+    "ZS": ([*_split("ZS"), _reverse("ZS", "b", 13, money_back_in=True)],
+           {("I", "a"): "CHAIN", ("I", "b"): "SPLIT", ("I", "a", "c"): "CHAIN"}),
+    # the 40 is reversed on the day it went out: it was never a branch at all
+    "ZT": ([*_split("ZT"), _reverse("ZT", "b", 12, money_back_in=True)], {("I", "a"): "CHAIN", ("I", "a", "c"): "CHAIN"}),
+    # the 40 that came in is reversed on the 12th: on the 14th the 60 merges with nothing, and no path holds the 40
+    "ZM": ([*_merge("ZM"), _reverse("ZM", "I", 12)],
+           {("I", "o"): "MERGE", ("J", "o"): "MERGE", ("J", "o", "c"): "CHAIN"}),
+    # both amounts that came in are reversed: nothing of the merge is left to make a longer path
+    "ZN": ([*_merge("ZN"), _reverse("ZN", "I", 12), _reverse("ZN", "J", 12)], {("I", "o"): "MERGE", ("J", "o"): "MERGE"}),
+    # reversals recorded on the 15th, after every path was written: nothing earlier changes
+    "ZL": ([*_split("ZL"), _reverse("ZL", "b", 15, money_back_in=True)], SPLIT_VALID),
+    "ZK": ([*_merge("ZK"), _reverse("ZK", "I", 15)], MERGE_VALID),
+    # where the rule stops: 100 comes to X and is passed to A as Y; A adds 50 of its own and pays 150 on. The first 100
+    # is reversed. Y itself stands, so the link that carries it still counts towards the merge; only a path that holds
+    # the reversed payment itself is left out.
+    "ZU": ([_in("ZUI", "ZUX", _day(10)), _move("ZUY", "ZUX", "ZUA", _day(11)), _in("ZUJ", "ZUA", _day(11), "50.00"),
+            _move("ZUo", "ZUA", "ZUB", _day(12), "150.00"), _undo("ZURI", "ZUI", "ZUX", _day(13)),
+            _out("ZUc", "ZUB", _day(14), "150.00")],
+           {("I", "Y"): "CHAIN", ("I", "Y", "o"): "MERGE", ("J", "o"): "MERGE", ("J", "o", "c"): "MERGE"}),
+}
+
+
+def with_cases(real):
+    """Output: the practice rows with the accounts and payments of every split and merge case."""
+    found = real()
+    pays = [p for payments, _ in CASES.values() for p in payments]
+    accounts = sorted({p[side] for p in pays for side in ("originator_account_id", "beneficiary_account_id") if p.get(side)})
+    found["customer"].append(practice._customer("ZZ"))
+    found["account"] += [practice._account(a) for a in accounts]
+    found["account_holder"] += [practice._holder(a, "ZZ") for a in accounts]
+    found["payment_transaction"] += pays
+    return found
+
+
+@pytest.fixture(scope="module")
+def shapes(tmp_path_factory):
+    """Every split and merge case with F1 and F2 built: (session, runner, F1 build, F2 build)."""
+    real = practice.rows
+    practice.rows = lambda: with_cases(real)
+    try:
+        spark = GoldSpark(tmp_path_factory.mktemp("f2_shapes"))
+        run_sql = runner(spark)
+        f1_tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        f1_build = load.build(spark, run_sql, PRACTICE, "GLD_SHAPE", NOW)["build"]
+    finally:
+        practice.rows = real
+    migrate(spark, run_sql)
+    return spark, run_sql, f1_build, build.build(spark, run_sql, PRACTICE, f1_build, "F2_SHAPE", NOW)["build"]
+
+
+def of_case(paths: dict, hops: dict, case: str) -> dict:
+    """Output: the case's paths, payments (without the case's prefix) -> type."""
+    on = defaultdict(dict)
+    for (path, place), row in hops.items():
+        on[path][place] = row["transaction_id"]
+    found = {tuple(on[p][i] for i in sorted(on[p])): row["path_type"] for p, row in paths.items()}
+    return {tuple(t[2:] for t in pays): kind for pays, kind in found.items() if pays[0].startswith(case)}
+
+
+@pytest.fixture(scope="module")
+def both(shapes):
+    """Output: who -> (paths, hops), as the builder stored them and as the second calculator works them out."""
+    of_build = lambda name: shapes[1](f"SELECT * FROM {PRACTICE.table(name)} WHERE `_gold_build` = {shapes[3]}")
+    return {
+        "builder": ({r["path_id"]: r for r in of_build("flow_path")},
+                    {(r["path_id"], r["hop_index"]): r for r in of_build("flow_path_hop")}),
+        "second calculator": reference.Second(shapes[1], PRACTICE).paths(),
+    }
+
+
+@pytest.mark.parametrize("who", ["builder", "second calculator"])
+@pytest.mark.parametrize("case", list(CASES))
+def test_a_split_or_merge_counts_only_links_that_stand_on_the_paths_day(both, case, who):
+    paths, hops = both[who]
+    assert of_case(paths, hops, case) == CASES[case][1]
+
+
+def test_a_later_reversal_leaves_the_links_and_the_onward_link_of_a_dropped_path(shapes):
+    held = {
+        (r["in_transaction_id"], r["out_transaction_id"])
+        for r in shapes[1](f"SELECT * FROM {PRACTICE.table('flow_link')} WHERE `_gold_build` = {shapes[3]}")
+    }
+    # links made before their money was reversed are history, reversed on the 12th or the 15th alike
+    assert {("ZLI", "ZLb"), ("ZKI", "ZKo"), ("ZMI", "ZMo"), ("ZNI", "ZNo"), ("ZNJ", "ZNo")} <= held
+    # B paid on after both amounts were reversed: the money is still linked from B's payment in, though no path holds it
+    assert ("ZNo", "ZNc") in held
+    assert ("ZTI", "ZTb") not in held  # reversed on its own day: never linked
+
+
+def test_the_split_and_merge_cases_pass_every_check_and_the_past_day_proof(shapes):
+    _, run_sql, f1_build, number = shapes
+    results, examples = checks.run(run_sql, PRACTICE, number, f1_build)
+    assert examples == [] and [r.table + " " + r.rule_id for r in results if not r.passed] == []
+    for day in range(11, 16):  # each day a path was written or a reversal recorded
+        proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, _day(day))
+        assert [r.table + " " + r.rule_id for r in proof if not r.passed] == [], day
+
+
+# ── the limit of 50 paths from one starting payment (D-169) ──
+# Payment P reaches a hub, which passes it on in payments Bnn, and most receivers pass theirs on again in CBnn. So
+# branch nn gives the paths (P, Bnn) and (P, Bnn, CBnn). Days are counted from the start of each case.
+BOTH = pytest.mark.parametrize("who", ["builder", "second calculator"])
+
+
+def hop(into, out, day=1):
+    """A link: payment `into` passed on as payment `out`, recorded on a day."""
+    return flows.Link(f"account of {into}", day, into, out, 10000, 1.0, "ACCOUNT", "Z")
+
+
+def branches(numbers, day=1, letter="B", onward=True) -> list:
+    """The links of some branches: P to Bnn and, when the receiver passes it on, Bnn to CBnn."""
+    found = []
+    for n in numbers:
+        name = f"{letter}{n:02d}"
+        found.append(hop("P", name, day))
+        if onward:
+            found.append(hop(name, f"C{name}", day))
+    return found
+
+
+def paths_of(numbers, letter="B", onward=True) -> list[tuple]:
+    """The paths of those branches, as tuples of payments."""
+    names = [f"{letter}{n:02d}" for n in numbers]
+    return [("P", n) for n in names] + ([("P", n, f"C{n}") for n in names] if onward else [])
+
+
+def written_on(day, paths, marked) -> dict:
+    """Payments on a path -> (the day it is written, whether it is marked)."""
+    return {path: (day, marked) for path in paths}
+
+
+class SecondFromLinks(reference.Second):
+    """The second calculator's own path search, given the links and reversal days instead of reading Silver."""
+
+    def __init__(self, links, reversed_on):
+        self.sides = {link.account: () for link in links}
+        self._by_account = defaultdict(list)
+        for link in links:
+            found = {"account": link.account, "day": link.day, "into": link.into, "out": link.out}
+            self._by_account[link.account].append(found)
+        self._gone = reversed_on
+
+    def links(self, account):
+        return self._by_account[account]
+
+    def path_values(self, chain, txns, before, after, cut):
+        return {"payments": tuple(txns), "day": chain[-1]["day"], "truncated": cut}
+
+    def hop_values(self, txns):
+        return []
+
+
+def kept_paths(who, links, reversed_on=None) -> dict:
+    """Payments on a path -> (its day, whether it is marked), as one of the two calculators finds them."""
+    if who == "builder":
+        found = flows.enumerate_paths(links, reversed_on)
+        return {(c[0].into, *(k.out for k in c)): (c[-1].day, cut) for c, cut in found}
+    found, _ = SecondFromLinks(links, reversed_on or {}).paths()
+    return {v["payments"]: (v["day"], v["truncated"]) for v in found.values()}
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "late",
+    [[hop("P", "A01", 5)], [hop("CB01", "Z99", 5)]],  # a branch that sorts first; a payment deeper on the first branch
+    ids=["branch-sorting-first", "deeper-payment"],
+)
+def test_data_of_a_later_day_never_changes_the_paths_of_an_earlier_day(who, late):
+    base = branches(range(1, 26))  # 50 paths, all on day 1
+    full = written_on(1, paths_of(range(1, 26)), True)
+    assert kept_paths(who, base) == full
+    assert kept_paths(who, base + late) == full  # nor is the later path written: the places are taken
+
+
+@BOTH
+def test_at_49_50_and_51_paths_on_one_day(who):
+    short = branches(range(1, 25)) + branches([25], onward=False)  # 24 branches that pay on, one that does not
+    forty_nine = paths_of(range(1, 25)) + paths_of([25], onward=False)
+    assert kept_paths(who, short) == written_on(1, forty_nine, False)
+    fifty = short + branches([2], letter="A", onward=False)
+    assert kept_paths(who, fifty) == written_on(1, forty_nine + paths_of([2], "A", onward=False), True)
+    one_more = fifty + branches([1], letter="A", onward=False)
+    # the last in line by payment ids gets no place: (P, B25)
+    expected = paths_of(range(1, 25)) + paths_of([1, 2], "A", onward=False)
+    assert kept_paths(who, one_more) == written_on(1, expected, True)
+
+
+@BOTH
+def test_the_limit_is_for_each_starting_payment_not_for_all_together(who):
+    def fan(start):  # 30 payments passed on from one starting payment
+        return [hop(start, f"{start}{n:02d}") for n in range(1, 31)]
+
+    every = [(start, f"{start}{n:02d}") for start in ("P", "Q") for n in range(1, 31)]
+    assert kept_paths(who, fan("P") + fan("Q")) == written_on(1, every, False)  # 60 paths, neither start at its limit
+
+
+@BOTH
+def test_only_the_paths_of_the_day_the_places_fill_are_marked(who):
+    links = branches(range(1, 21)) + branches(range(1, 11), day=5, letter="A")  # 40 paths, then 20 more
+    assert kept_paths(who, links) == {
+        **written_on(1, paths_of(range(1, 21)), False),  # the later ids sort first, and that changes nothing
+        **written_on(5, paths_of(range(1, 6), "A"), True),
+    }
+
+
+WITHOUT_CB03 = [p for p in paths_of(range(1, 26)) if p != ("P", "B03", "CB03")] + [("P", "B26")]
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "payment, day, expected",
+    [  # 26 branches make 52 paths, so without a reversal B26 gets no place
+        ("CB03", None, paths_of(range(1, 26))),
+        ("CB03", 0, WITHOUT_CB03),  # reversed before the paths' day
+        ("CB03", 1, WITHOUT_CB03),  # on it
+        ("CB03", 2, paths_of(range(1, 26))),  # after it: nothing already written changes
+        ("B03", 1, paths_of([1, 2, *range(4, 27)])),  # neither the path nor what extends it takes a place
+    ],
+    ids=["never", "before", "on-the-day", "after", "whole-branch"],
+)
+def test_a_reversed_path_takes_no_place(who, payment, day, expected):
+    reversed_on = {} if day is None else {payment: day}
+    assert kept_paths(who, branches(range(1, 27)), reversed_on) == written_on(1, expected, True)
+
+
+@BOTH
+def test_the_order_the_links_are_given_in_changes_nothing(who):
+    links = branches(range(1, 21)) + branches(range(1, 16), day=5, letter="A") + [hop("CB01", "Z99", 5)]
+    expected = kept_paths(who, links)
+    shuffler = random.Random(50)
+    for _ in range(5):
+        shuffler.shuffle(links)
+        assert kept_paths(who, links) == expected
+
+
+def with_a_busy_start(real):
+    """The practice rows with one payment passed on in 25 branches and on again (50 paths), and two days later one
+    more branch whose payment id sorts first.
+    """
+    found = real()
+    names = [f"B{n:02d}" for n in range(1, 26)]
+    accounts = ["LH", "LRA01", *(f"LR{n}" for n in names)]
+    found["customer"].append(practice._customer("LM"))
+    found["account"] += [practice._account(a) for a in accounts]
+    found["account_holder"] += [practice._holder(a, "LM") for a in accounts]
+    pays = [_in("LP", "LH", _day(10), "2700.00")]
+    for n in names:
+        pays += [_move(f"L{n}", "LH", f"LR{n}", _day(11)), _out(f"LC{n}", f"LR{n}", _day(11))]
+    pays.append(_move("LA01", "LH", "LRA01", _day(13)))
+    found["payment_transaction"] += pays
+    return found
+
+
+BUSY_PATHS = written_on(
+    _day(11),
+    [("LP", f"LB{n:02d}") for n in range(1, 26)] + [("LP", f"LB{n:02d}", f"LCB{n:02d}") for n in range(1, 26)],
+    True,
+)
+
+
+@pytest.fixture(scope="module")
+def busy(tmp_path_factory):
+    """The busy start with F1 and F2 built: (runner, F1 build, F2 build)."""
+    real = practice.rows
+    practice.rows = lambda: with_a_busy_start(real)
+    try:
+        spark = GoldSpark(tmp_path_factory.mktemp("f2_busy"))
+        run_sql = runner(spark)
+        f1_tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        f1_build = load.build(spark, run_sql, PRACTICE, "GLD_BUSY", NOW)["build"]
+    finally:
+        practice.rows = real
+    migrate(spark, run_sql)
+    return run_sql, f1_build, build.build(spark, run_sql, PRACTICE, f1_build, "F2_BUSY", NOW)["build"]
+
+
+@BOTH
+def test_a_full_build_keeps_a_busy_starts_first_fifty_paths(busy, who):
+    run_sql, _, number = busy
+    if who == "builder":
+        of_build = lambda name: run_sql(f"SELECT * FROM {PRACTICE.table(name)} WHERE `_gold_build` = {number}")
+        paths = {r["path_id"]: r for r in of_build("flow_path")}
+        hops = {(r["path_id"], r["hop_index"]): r for r in of_build("flow_path_hop")}
+    else:
+        paths, hops = reference.Second(run_sql, PRACTICE).paths()
+    on = defaultdict(dict)
+    for (path, place), row in hops.items():
+        on[path][place] = row["transaction_id"]
+    found = {
+        tuple(on[p][i] for i in sorted(on[p])): (row["as_of_date"], source.flag(row["truncated"]))
+        for p, row in paths.items()
+    }
+    assert {payments: v for payments, v in found.items() if payments[0] == "LP"} == BUSY_PATHS
+
+
+def test_a_busy_start_passes_every_check_and_the_past_day_proof(busy):
+    run_sql, f1_build, number = busy
+    results, examples = checks.run(run_sql, PRACTICE, number, f1_build)
+    assert examples == [] and [r.table + " " + r.rule_id for r in results if not r.passed] == []
+    for day in (_day(10), _day(11), _day(13)):
+        proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, day)
+        assert [r.table + " " + r.rule_id for r in proof if not r.passed] == [], day
+
+
+# ── the depth of a path, and the report of what lies beyond it (D-170) ──
+@BOTH
+def test_a_path_holds_no_more_than_four_payments(who):
+    chain = [hop(f"T{n}", f"T{n + 1}") for n in range(1, 6)]  # six payments, each paid on in the next
+    three = [("T1", "T2"), ("T1", "T2", "T3"), ("T1", "T2", "T3", "T4")]  # no more and no fewer
+    assert kept_paths(who, chain) == written_on(1, three, False)
+
+
+def with_long_chains(real):
+    """The practice rows with two chains. D: outside money into DA, on to DB, DC and DD, and two days later back to DA.
+    E: the same as far as EC, which pays the fourth payment to an outside party, so nothing goes on from it.
+    """
+    found = real()
+    accounts = ["DA", "DB", "DC", "DD", "EA", "EB", "EC"]
+    found["customer"].append(practice._customer("LC"))
+    found["account"] += [practice._account(a) for a in accounts]
+    found["account_holder"] += [practice._holder(a, "LC") for a in accounts]
+    found["payment_transaction"] += [
+        _in("DP", "DA", _day(10)), _move("DAB", "DA", "DB", _day(11)), _move("DBC", "DB", "DC", _day(12)),
+        _move("DCD", "DC", "DD", _day(13)), _move("DDA", "DD", "DA", _day(15)),
+        _in("EP", "EA", _day(10)), _move("EAB", "EA", "EB", _day(11)), _move("EBC", "EB", "EC", _day(12)),
+        _out("ECO", "EC", _day(13)),
+    ]
+    return found
+
+
+@pytest.fixture(scope="module")
+def long_chains(tmp_path_factory):
+    """The two chains with F1 and F2 built: (runner, F1 build, F2 build)."""
+    real = practice.rows
+    practice.rows = lambda: with_long_chains(real)
+    try:
+        spark = GoldSpark(tmp_path_factory.mktemp("f2_long"))
+        run_sql = runner(spark)
+        f1_tables.provision(run_sql, PRACTICE, practice.SILVER)
+        practice.insert_rows(spark, run_sql, PRACTICE)
+        f1_build = load.build(spark, run_sql, PRACTICE, "GLD_LONG", NOW)["build"]
+    finally:
+        practice.rows = real
+    migrate(spark, run_sql)
+    return run_sql, f1_build, build.build(spark, run_sql, PRACTICE, f1_build, "F2_LONG", NOW)["build"]
+
+
+# the one continuation: the loop closes with a fifth payment, back to DA, recorded two days after the path
+LOOP = {
+    "path_id": reference.name_of_path(["DP", "DAB", "DBC", "DCD"]), "path_date": _day(13),
+    "fourth_transaction_id": "DCD", "next_transaction_id": "DDA", "link_date": _day(15),
+    "out_party_type": "ACCOUNT", "out_party_id": "DA",
+}
+
+
+def test_the_report_names_the_link_beyond_the_fourth_payment_once_it_is_known(long_chains):
+    run_sql, _, number = long_chains
+    assert checks.depth_cut_report(run_sql, PRACTICE, number) == [LOOP]  # E's fourth payment goes no further
+    assert checks.depth_cut_report(run_sql, PRACTICE, number, as_of=_day(15)) == [LOOP]
+    for day in (_day(12), _day(13), _day(14)):  # before the path, on its day and after: not yet known
+        assert checks.depth_cut_report(run_sql, PRACTICE, number, as_of=day) == []
+
+
+def test_the_report_counts_the_build_and_changes_nothing(long_chains):
+    run_sql, _, number = long_chains
+    asked = []
+
+    def watched(statement):
+        asked.append(statement)
+        return run_sql(statement)
+
+    assert checks.depth_cut_counts(watched, PRACTICE, number) == {
+        "four_payment_paths": 2, "paths_with_a_further_link": 1, "report_rows": 1,
+    }
+    assert asked and all(s.lstrip().startswith("SELECT") for s in asked)
+
+
+def test_the_report_takes_a_day_and_nothing_else_as_its_day(long_chains):
+    run_sql, _, number = long_chains
+    with pytest.raises(ValueError):
+        checks.depth_cut_report(run_sql, PRACTICE, number, as_of="2026-05-15' OR '1'='1")
+
+
+def test_long_chains_pass_every_check_and_the_past_day_proof_and_the_loop_is_not_a_path(long_chains):
+    run_sql, f1_build, number = long_chains
+    results, examples = checks.run(run_sql, PRACTICE, number, f1_build)
+    assert examples == [] and [r.table + " " + r.rule_id for r in results if not r.passed] == []
+    for day in (_day(13), _day(15)):
+        proof = checks.cut_off(run_sql, PRACTICE, number, f1_build, day)
+        assert [r.table + " " + r.rule_id for r in proof if not r.passed] == [], day
+    # the limitation itself: money came back to DA, no path says so, and nothing on a path row marks the cut
+    paths = run_sql(f"SELECT * FROM {PRACTICE.table('flow_path')} WHERE `_gold_build` = {number}")
+    hops = run_sql(f"SELECT * FROM {PRACTICE.table('flow_path_hop')} WHERE `_gold_build` = {number}")
+    assert not [h for h in hops if h["transaction_id"] == "DDA"]
+    loop = next(p for p in paths if p["path_id"] == LOOP["path_id"])
+    assert (loop["hops"], loop["path_type"], source.flag(loop["truncated"])) == (4, "CHAIN", False)

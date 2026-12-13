@@ -175,7 +175,7 @@ def flow_rows(i: Inputs, only_day: int | None) -> tuple[list[dict], list[dict], 
              out_party_type=r["out_party_type"], out_party_id=r["out_party_id"], matching_rule=MATCHING_RULE)
         for r in flows.link_rows(i.links) if keep(r["as_of_day"])
     ]
-    paths, hops = flows.path_rows(i.links, i.payments, i.ownership)
+    paths, hops = flows.path_rows(i.links, i.payments, i.ownership, flows.reversal_days(i.activity))
     keep_paths = {p["path_id"] for p in paths if keep(p["as_of_day"])}
     path_list = [
         _row("flow_path", path_id=p["path_id"], as_of_date=iso(p["as_of_day"]), origin_node_type=p["origin_node_type"],

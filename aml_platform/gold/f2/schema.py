@@ -178,7 +178,7 @@ def flow_link() -> Table:
         c("delay_hours", "DOUBLE", "Hours from the payment in to the payment out"),
         c("out_party_type", "STRING", "ACCOUNT (one of ours), COUNTERPARTY (outside party) or NONE (cash or no party)"),
         c("out_party_id", "STRING", "Where the payment out went", True),
-        c("matching_rule", "STRING", "FIFO_168H: oldest money in first, at most 168 hours old"),
+        c("matching_rule", "STRING", "FIFO_168H: oldest money in first, at most 168 hours old; no link if either of its two payments has a reversal recorded by the day the payment out was recorded; a reversal further up the chain does not disqualify it"),
     )
     checks = ("matched_amount_usd > 0", "delay_hours >= 0 AND delay_hours <= 168")
     return Table("flow_link", cols, ("account_id", "out_transaction_id", "in_transaction_id", "feature_set_version"), checks)
@@ -188,13 +188,13 @@ def flow_path() -> Table:
     """Output: one row for each path of two to four linked payments."""
     cols = (
         c("path_id", "STRING", "Derived from the payments on the path"),
-        c("as_of_date", "DATE", "Day the last payment of the path was recorded"),
+        c("as_of_date", "DATE", "Day the last payment of the path was recorded; a path holding a payment reversed by this day is not written"),
         version(),
-        c("origin_node_type", "STRING", "ACCOUNT or COUNTERPARTY: where the first payment came from"),
+        c("origin_node_type", "STRING", "ACCOUNT, COUNTERPARTY or NONE (cash, nobody): where the first payment came from"),
         c("origin_node_id", "STRING", "Who paid the first payment", True),
-        c("end_node_type", "STRING", "ACCOUNT or COUNTERPARTY: where the last payment went"),
+        c("end_node_type", "STRING", "ACCOUNT, COUNTERPARTY or NONE (cash, nobody): where the last payment went"),
         c("end_node_id", "STRING", "Who received the last payment", True),
-        c("hops", "INT", "Number of payments on the path, 2 to 4 (every stretch of 2, 3 and 4 payments is a path)"),
+        c("hops", "INT", "Number of payments on the path, 2 to 4. Paths are counted from a starting payment, one that no link produced: the first 2, 3 and 4 payments of a chain from it are paths. Later stretches of the chain are not, and payments after the fourth are on no path of that chain"),
         c("start_ts", "TIMESTAMP", "When the first payment happened"),
         c("end_ts", "TIMESTAMP", "When the last payment happened"),
         c("total_hours", "DOUBLE", "Hours from first to last payment"),
@@ -204,8 +204,8 @@ def flow_path() -> Table:
         c("distinct_customers", "INT", "People whose accounts the path crosses"),
         c("distinct_accounts", "INT", "Accounts of ours the path crosses"),
         c("crosses_border", "BOOLEAN", "Any payment changes country"),
-        c("path_type", "STRING", "CYCLE, SPLIT, MERGE or CHAIN"),
-        c("truncated", "BOOLEAN", "More paths start at this path's first payment than the work limit keeps (50): these were kept, the rest were not written"),
+        c("path_type", "STRING", "CYCLE, SPLIT, MERGE or CHAIN. SPLIT and MERGE count only links known on the path's day whose own two payments have no reversal recorded by then; a reversal further up the chain does not disqualify a link"),
+        c("truncated", "BOOLEAN", "The 50th and last place for paths from this path's first payment was taken on this path's day (earlier places may have been taken on earlier days), so the list of them may be incomplete, even if no further path ever arrives. Places go by path day, then payment ids; rows of earlier days stay false"),
     )
     checks = (
         "hops >= 2 AND hops <= 4",

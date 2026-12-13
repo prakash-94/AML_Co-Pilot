@@ -633,6 +633,48 @@ old builds:  checks.cut_off -> has_peer_figures -> no: compare the rest,
 | A newer build has lost all its peer counts | Reported as made before M004 (a known limitation); it never passes |
 | M003 is asked to roll back while M004 is applied | Refused: only the last migration may be rolled back |
 
+**Reversed payments in flow links and paths (2026-12-13, D-168, C-097; approved by the owner; invented practice data only; not committed when written).** A payment counts as reversed from the day its reversal was recorded.
+
+```
+links:    build -> flows.build_links -> links_of_account (no link if the money in or the payment out
+            has a reversal recorded by the link day, the day the payment out was recorded)
+paths:    build.flow_rows -> flows.reversal_days -> path_rows -> enumerate_paths
+            (leave out a path, and every longer one, holding a payment whose reversal was recorded
+             by the path day, the day its last payment was recorded)
+type:     path_rows -> standing: SPLIT and MERGE count eligible links only, those known on the path
+            day whose own two payments have no reversal recorded by then
+signals:  unchanged: signals.forwarded_links already leaves out payments reversed by the signal's day
+checking: checks.reversal_rules (every stored link and path)
+          reference.Second.links / paths (its own code, from Silver)
+```
+
+| What can go wrong | What happens |
+|---|---|
+| A reversal is recorded after the link was made | The link stays; signals for later days stop counting that payment |
+| A payment on a chain is reversed before a later payment on it is recorded | The longer path is not written; the links stay, and only eligible ones count toward split or merge |
+| A stored link or path holds a payment reversed by its own day | An ordinary check fails |
+| A payment further up the chain was reversed | The later link still stands: each link is judged on its own two payments |
+
+**The limit of 50 paths from one starting payment (2026-12-13, D-169, C-098; approved by the owner; invented data only; not committed when written).**
+
+```
+build:     flows.path_rows -> enumerate_paths -> _paths_from: take paths earliest path day first,
+             then by payment ids; stop at 50; mark those dated the day the 50th place was filled
+checking:  reference.Second.paths (its own code: list every path, sort, take 50, mark)
+report:    checks.depth_cut_report / depth_cut_counts (read-only, D-170); f2rehearsal records the counts
+```
+
+| What can go wrong | What happens |
+|---|---|
+| A later day adds paths to a start | Nothing earlier changes; once the 50 places are taken, nothing more is written for that start |
+| `truncated` is true | The limit was reached and the list may be incomplete, even if no further path exists |
+| A path holds a reversed payment | It takes no place |
+| The newest day's data is still arriving | That day's paths and marks can change; nothing checks that a day is complete |
+| Records dated to an earlier day are loaded late | A new build can give that day and later ones different results; nothing keeps past results fixed |
+| A chain is longer than four payments | The rest may be in no path and no path row is marked. The report names a link one payment further; it does not show that the paths are complete. Accepted for now (D-170) |
+
+Above, "a later day" means recorded later. A payment that happened earlier but is recorded now changes only days from its recorded day on (D-106).
+
 **Speed limit:** a decision's time grows with how busy the account is; a very busy account takes tens of milliseconds, not under one (D-129).
 
 **Not built:** anomaly, graph and trained models (6C), Databricks (6D), alerts and work queues (Phase 7). (The other nine patterns and name screening were built in stage 6B, on the slow path.) No real payment system is connected.

@@ -5,11 +5,12 @@ calculator and the past-day proof (D-161). All results are blocking.
 import hashlib
 import time
 from collections import defaultdict
+from datetime import date
 from statistics import median
 
 from aml_platform.gold import Places
 from aml_platform.gold import checks as f1
-from aml_platform.gold.f2 import PEER_MIN_MEMBERS, build, reference, schema
+from aml_platform.gold.f2 import MAX_PATH_HOPS, PEER_MIN_MEMBERS, build, reference, schema
 from aml_platform.gold.reference import as_day, listed
 from aml_platform.quality.checks import Result
 
@@ -87,6 +88,38 @@ def peer_rules(run_sql, places: Places, b: int) -> list[Result]:
     ]
 
 
+def reversal_rules(run_sql, places: Places, b: int, f1_build: int) -> list[Result]:
+    """Output: no stored link uses, and no stored path holds, a payment whose reversal was recorded by the row's own day
+    (D-168). Every row is judged, where the second calculator samples accounts.
+    """
+    activity = f"SELECT * FROM {places.table('account_activity')} WHERE `_gold_build` = {int(f1_build)}"
+    gone = f"SELECT * FROM ({activity}) a WHERE `reversed_recorded_date` IS NOT NULL"
+    link, path, hops = (of(places, name, b) for name in ("flow_link", "flow_path", "flow_path_hop"))
+    # One grouping of both instead of a join: the stand-in has no index to join on.
+    links = (
+        "SELECT count(*) AS n FROM (SELECT `account_id`, `t`, max(`day`) AS d, min(`gone`) AS r FROM ("
+        f"SELECT `account_id`, `in_transaction_id` AS `t`, `as_of_date` AS `day`, NULL AS `gone` FROM ({link}) i "
+        f"UNION ALL SELECT `account_id`, `out_transaction_id`, `as_of_date`, NULL FROM ({link}) o "
+        f"UNION ALL SELECT `account_id`, `transaction_id`, NULL, `reversed_recorded_date` FROM ({gone}) g"
+        ") u GROUP BY `account_id`, `t`) x WHERE x.d >= x.r"
+    )
+    # Only the hops of reversed payments are joined to their reversal day: they are few.
+    paths = (
+        "SELECT count(*) AS n FROM (SELECT `path_id`, max(`day`) AS d, min(`gone`) AS r FROM ("
+        f"SELECT `path_id`, `as_of_date` AS `day`, NULL AS `gone` FROM ({path}) p "
+        "UNION ALL SELECT h.`path_id`, NULL, m.`first` FROM "
+        f"(SELECT * FROM ({hops}) s WHERE `transaction_id` IN (SELECT `transaction_id` FROM ({gone}) g1)) h JOIN "
+        f"(SELECT `transaction_id`, min(`reversed_recorded_date`) AS `first` FROM ({gone}) g2 GROUP BY `transaction_id`) m "
+        "ON m.`transaction_id` = h.`transaction_id`) u GROUP BY `path_id`) x WHERE x.d >= x.r"
+    )
+    return [
+        Result("gold.flow_link", "no_link_uses_money_reversed_by_its_day",
+               count(run_sql, f"SELECT count(*) AS n FROM ({link}) l"), count(run_sql, links)),
+        Result("gold.flow_path", "no_path_holds_money_reversed_by_its_day",
+               count(run_sql, f"SELECT count(*) AS n FROM ({path}) p"), count(run_sql, paths)),
+    ]
+
+
 def ordinary(run_sql, places: Places, b: int, f1_build: int) -> list[Result]:
     """Output: the rules every F2 table must meet, and what ties each table to F1 and to Silver."""
     results = []
@@ -142,7 +175,7 @@ def ordinary(run_sql, places: Places, b: int, f1_build: int) -> list[Result]:
         "GROUP BY `path_id`) g WHERE g.s <> g.c"
     )
     results.append(Result("gold.flow_path", "hops_equal_the_hop_rows", count(run_sql, f"SELECT count(*) AS n FROM ({paths}) p"), count(run_sql, size)))
-    return results + peer_rules(run_sql, places, b)
+    return results + reversal_rules(run_sql, places, b, f1_build) + peer_rules(run_sql, places, b)
 
 
 def sample_ids(stored: list[dict], key: str, size: int, rare: tuple[str, ...]) -> list[str]:
@@ -197,7 +230,7 @@ def second_calculator(run_sql, places: Places, b: int, size: int = SAMPLE, world
     timed(f"{len(held)} customer days", lambda: _compare("signal_customer_daily", "second_calculator", held, {k: world.customer_values(k[0], as_day(k[1])) for k in held}, examples))
     timed("baselines and peers", lambda: baseline_results(run_sql, places, b, world, chosen_c, examples))
     timed("flow links", lambda: _links(run_sql, places, b, world, chosen, examples))
-    timed("paths", lambda: _paths(run_sql, places, b, world, examples))
+    timed("paths and hops", lambda: _paths(run_sql, places, b, world, examples))
     return results, examples
 
 
@@ -257,20 +290,21 @@ def _links(run_sql, places: Places, b: int, world, accounts: list[str], examples
     """Output: the result of setting the stored links of the sampled accounts against the simulated ones."""
     rows = run_sql(f"SELECT * FROM {places.table('flow_link')} WHERE `_gold_build` = {int(b)} AND `account_id` IN ({listed(accounts)})")
     held = {(r["account_id"], r["out_transaction_id"], r["in_transaction_id"]): r for r in rows}
-    wanted = {}
-    for account in accounts:
-        for k in world.links(account):
-            wanted[(account, k["out"], k["into"])] = {
-                "as_of_date": k["day"].isoformat(), "matched_amount_usd": k["cents"] / 100, "delay_hours": k["hours"],
-                "out_party_id": k["party"] if k["party"] is not None else None,
-            }
+    wanted = {key: values for account in accounts for key, values in world.link_values(account).items()}
     return _compare("flow_link", "second_calculator", held, wanted, examples)
 
 
-def _paths(run_sql, places: Places, b: int, world, examples: list) -> Result:
-    """Output: every stored path set against the paths found again from the simulated links of all accounts."""
+def _paths(run_sql, places: Places, b: int, world, examples: list) -> list[Result]:
+    """Output: every stored path and every stored hop, set against those found again from the simulated links of all
+    accounts.
+    """
+    paths, hops = world.paths()
     held = {r["path_id"]: r for r in run_sql(of(places, "flow_path", b))}
-    return _compare("flow_path", "second_calculator", held, world.paths(), examples)
+    held_hops = {(r["path_id"], int(r["hop_index"])): r for r in run_sql(of(places, "flow_path_hop", b))}
+    return [
+        _compare("flow_path", "second_calculator", held, paths, examples),
+        _compare("flow_path_hop", "second_calculator", held_hops, hops, examples),
+    ]
 
 
 def cut_off(run_sql, places: Places, b: int, f1_build: int, day: str) -> list[Result]:
@@ -305,6 +339,50 @@ def cut_off(run_sql, places: Places, b: int, f1_build: int, day: str) -> list[Re
             if peers:
                 results.append(not_comparable(name, f"{NOT_COMPARABLE}:{day}", peers))
     return results
+
+
+def depth_cut_report(run_sql, places: Places, b: int, as_of: str | None = None) -> list[dict]:
+    """Input: a SQL runner, the places, an F2 build and, if wanted, a day (YYYY-MM-DD). Output: one row for each stored
+    link that takes money on from the fourth payment of a stored path of four: a continuation that path does not hold
+    (D-170). With a day, only paths dated by it and links dated by it. Only reads; nothing is written or marked. Raises
+    ValueError when the day is not a date.
+
+    An indicator, not a completeness check. It looks one payment beyond paths of four payments. It does not follow the
+    continuation further, say whether that payment is on another path, or see what was left out by the limit of 50 paths
+    or by a reversal. No rows does not show that the path output is complete.
+    """
+    until = "" if as_of is None else f" AND `as_of_date` <= '{date.fromisoformat(as_of).isoformat()}'"
+    paths = f"SELECT `path_id`, `as_of_date` FROM ({of(places, 'flow_path', b)}) p WHERE `hops` = {MAX_PATH_HOPS}{until}"
+    fourth = (
+        f"SELECT `path_id`, `transaction_id` FROM ({of(places, 'flow_path_hop', b)}) h "
+        f"WHERE `hop_index` = {MAX_PATH_HOPS} AND `path_id` IN (SELECT `path_id` FROM ({paths}) q)"
+    )
+    # only the links out of those fourth payments are joined: they are few, and the stand-in has no index
+    links = (
+        "SELECT `in_transaction_id`, `out_transaction_id`, `as_of_date`, `out_party_type`, `out_party_id` "
+        f"FROM ({of(places, 'flow_link', b)}) l "
+        f"WHERE `in_transaction_id` IN (SELECT `transaction_id` FROM ({fourth}) f){until}"
+    )
+    return run_sql(
+        "SELECT p.`path_id`, p.`as_of_date` AS `path_date`, f.`transaction_id` AS `fourth_transaction_id`, "
+        "l.`out_transaction_id` AS `next_transaction_id`, l.`as_of_date` AS `link_date`, l.`out_party_type`, "
+        f"l.`out_party_id` FROM ({paths}) p JOIN ({fourth}) f ON f.`path_id` = p.`path_id` "
+        f"JOIN ({links}) l ON l.`in_transaction_id` = f.`transaction_id` ORDER BY p.`path_id`, l.`out_transaction_id`"
+    )
+
+
+def depth_cut_counts(run_sql, places: Places, b: int) -> dict:
+    """Input: a SQL runner, the places and an F2 build. Output: the build's figures from the report above: its paths of
+    four payments, how many of them have a further link, and the report's rows. Information, not a check: nothing passes
+    or fails on it.
+    """
+    found = depth_cut_report(run_sql, places, b)
+    four = f"SELECT count(*) AS n FROM ({of(places, 'flow_path', b)}) p WHERE `hops` = {MAX_PATH_HOPS}"
+    return {
+        "four_payment_paths": count(run_sql, four),
+        "paths_with_a_further_link": len({r["path_id"] for r in found}),
+        "report_rows": len(found),
+    }
 
 
 def run(run_sql, places: Places, b: int, f1_build: int, size: int = SAMPLE, say=lambda line: None) -> tuple[list[Result], list[str]]:

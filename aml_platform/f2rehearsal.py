@@ -107,6 +107,8 @@ def run(data: Path, source: Path, out: Path, days: list[str] | None = None, say=
             "f1_fingerprint": first["f1_fingerprint"], "fingerprint": first["fingerprint"],
             "building_again_adds_nothing": again["kind"] == "done" and not again["filled"],
             "checks": summary_of(ordinary), "second_calculator": {**summary_of(second), "examples": examples}, "cut_off": proofs,
+            # paths cut at four payments with money linked onward: information, not a check (D-170)
+            "cut_at_four_payments": checks.depth_cut_counts(run_sql, GOLD, number),
         }
         after = clock.time("table_hashes", lambda: table_hashes(session, run_sql))
         # What the migrations and the F2 build may add: the tables of M001 to M004, the finding tables M001 extends, the registry.

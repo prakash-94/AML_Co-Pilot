@@ -329,6 +329,9 @@ def test_f2_is_built_checked_and_proved_and_every_earlier_table_is_exactly_as_it
     assert f2["building_again_adds_nothing"] and f2["rows_total"] > 0 and all(f2["rows"].values())
     assert f2["checks"]["failed"] == [] and f2["checks"]["run"] > 50
     assert f2["second_calculator"]["failed"] == [] and f2["second_calculator"]["run"] >= 6
+    cut = f2["cut_at_four_payments"]  # recorded beside the checks, and never a reason to fail (D-170)
+    assert set(cut) == {"four_payment_paths", "paths_with_a_further_link", "report_rows"}
+    assert 0 <= cut["paths_with_a_further_link"] <= min(cut["four_payment_paths"], cut["report_rows"])
     assert f2["cut_off"] and all(day["rows"] > 0 and day["failed"] == [] for day in f2["cut_off"].values())
     assert sorted(p.name for p in (rehearsed[1] / "gold").iterdir()) == ["silver_standin.db", "silver_standin.json"]
     assert (out / "gold" / "silver_standin.db").exists() and json.loads((out / "measurements.json").read_text())["status"] == "PASSED"

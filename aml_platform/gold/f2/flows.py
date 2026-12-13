@@ -6,9 +6,17 @@ out, (b) happened no later than the payment out and at most 168 hours before it,
 recorded later is never matched to a payment out recorded earlier, so a link, once written, never changes when later
 data arrives (no look-ahead, D-106). One piece of money is never matched twice: an inflow's matched total never
 exceeds its amount, nor an outflow's.
+
+Reversed payments (D-168). A payment counts as reversed from the day its reversal was recorded; clock times are not
+compared. A link is judged on its own two payments on the day the payment out was recorded (the link day): if either has a
+reversal recorded by then, no link is made. A reversal further up the chain does not disqualify a link, and one recorded
+after the link day leaves it. A path is judged on the day its last payment was recorded (the path day): it is not
+written, nor made longer, when any payment on it has a reversal recorded by then. SPLIT and MERGE count only links known
+on the path day whose own two payments have none by then.
 """
 
 import hashlib
+import heapq
 from collections import defaultdict
 from typing import NamedTuple
 
@@ -52,6 +60,8 @@ def links_of_account(events: list) -> list[Link]:
     left = {e.txn: e.cents for e in money_in}
     made: list[Link] = []
     for o in sorted((e for e in ok if e.out), key=lambda e: (e.rec, e.ts, e.txn)):
+        if o.rev is not None and o.rev <= o.rec:
+            continue  # reversed by the day it was recorded: it carries nothing on
         need = o.cents
         kind, who = party_of(o)
         for i in money_in:
@@ -62,6 +72,8 @@ def links_of_account(events: list) -> list[Link]:
             age_hours = (o.ts - i.ts) / 3600
             if left[i.txn] == 0 or i.rec > o.rec or age_hours > DWELL_HOURS:
                 continue
+            if i.rev is not None and i.rev <= o.rec:
+                continue  # reversed by the day this payment out was recorded
             take = min(need, left[i.txn])
             left[i.txn] -= take
             need -= take
@@ -123,55 +135,99 @@ def path_id(txns: list[str]) -> str:
     return "PTH_" + hashlib.sha1("|".join(txns).encode()).hexdigest()[:16].upper()
 
 
-def _paths_from(start: str, after: dict[str, list[Link]]) -> tuple[list[list[Link]], bool]:
-    """Input: a starting payment and the links that pay each payment on. Output: (every path from it as a list of links,
-    whether the work limit was hit). Each stretch of two, three or four payments is a path of its own, in depth-first
-    order. A chain of n links holds n + 1 payments.
+def reversal_days(activity: Activity) -> dict[str, int]:
+    """Output: payment -> the day its reversal was first recorded, for the payments that have one."""
+    return {e.txn: e.rev for events in activity.by_account.values() for e in events if e.rev is not None}
+
+
+def reversed_by(day: int, payments, reversed_on: dict[str, int]) -> bool:
+    """Output: whether any of the payments had a reversal recorded on or before the day."""
+    return any(reversed_on[t] <= day for t in payments if t in reversed_on)
+
+
+def _payments_after(chain: list[Link]) -> list[tuple[str, str]]:
+    """Output: the payments of a path after its first, in order, each with the account that paid it on. Two paths from
+    one start never give the same list, and a path comes before every longer path that begins with it.
     """
-    found: list[list[Link]] = []
-    stack = [[first] for first in reversed(after[start])]
-    while stack:
-        chain = stack.pop()
-        if len(found) >= PATHS_PER_START:
-            return found, True
-        found.append(chain)
+    return [(link.out, link.account) for link in chain]
+
+
+def _place_in_line(chain: list[Link]) -> tuple[int, list[tuple[str, str]]]:
+    """Output: where a path stands for its start's places: the day it is written (that of its last link), then the ids of
+    its payments, to order the paths of one day.
+    """
+    return chain[-1].day, _payments_after(chain)
+
+
+def _paths_from(start: str, after: dict[str, list[Link]], reversed_on: dict[str, int]) -> list[tuple[list[Link], bool]]:
+    """Input: a starting payment, the links that pay each payment on and the reversal days. Output: (the paths kept for
+    this start, each as a list of links, with whether it is marked), in the order of their payment ids. The first two,
+    three and four payments of each chain from this start are each a path; a chain of n links holds n + 1 payments. One
+    holding a payment reversed by its own day is left out, and so is every longer one: it takes none of the
+    PATHS_PER_START places.
+
+    Places go to the earliest day first, so a path of a later day can never take the place of an earlier one (D-169).
+    The search takes paths in that order and stops when the places are full. That rests on a longer path never being
+    dated earlier than the path it extends, which the matching rule makes true. A path is marked when it is dated the day
+    the last place was filled: from then on the list for this start may be incomplete.
+    """
+    waiting = [(_place_in_line([first]), [first]) for first in after[start]]
+    heapq.heapify(waiting)
+    kept: list[list[Link]] = []
+    while waiting and len(kept) < PATHS_PER_START:
+        _, chain = heapq.heappop(waiting)
+        if reversed_by(chain[-1].day, [chain[0].into, *(link.out for link in chain)], reversed_on):
+            continue
+        kept.append(chain)
         if len(chain) + 1 < MAX_PATH_HOPS:
-            stack.extend([*chain, nxt] for nxt in reversed(after.get(chain[-1].out, [])))
-    return found, False
+            for nxt in after.get(chain[-1].out, []):
+                longer = [*chain, nxt]
+                heapq.heappush(waiting, (_place_in_line(longer), longer))
+    filled = kept[-1][-1].day if len(kept) == PATHS_PER_START else None
+    return [(chain, chain[-1].day == filled) for chain in sorted(kept, key=_payments_after)]
 
 
-def enumerate_paths(links: list[Link]) -> list[tuple[list[Link], bool]]:
-    """Input: all links. Output: (the links of each path, whether its start hit the work limit). A path is two to four
-    payments, each paid on from the one before through a link, and it starts at a payment that is not itself the result
-    of a link. Every stretch of two, three and four payments from a start is a path, written on the day its last payment
-    was recorded, so a path never changes when later links arrive. At most PATHS_PER_START paths are kept for one start;
-    if there are more, all kept ones are marked and the rest are not written (the work limit is never silent).
+def enumerate_paths(links: list[Link], reversed_on: dict[str, int] | None = None) -> list[tuple[list[Link], bool]]:
+    """Input: all links and the reversal days. Output: (the links of each path, whether it is marked). A path is two to
+    four payments, each paid on from the one before through a link, and it starts at a payment that is not itself the
+    result of a link. Every stretch of two, three and four payments from a start is a path, written on the day its last
+    payment was recorded. At most PATHS_PER_START paths are kept for one start, earliest day first and then by payment
+    ids; the paths dated the day the last place was filled are marked, so reaching the limit is never silent.
+
+    A path dated day D rests on what was recorded by the end of D, so data of a later day changes nothing about it. While
+    D's data is still arriving, D's paths and marks can change: nothing here checks that a day is complete.
     """
     after = defaultdict(list)  # payment in -> links that pay it on
     made_by = defaultdict(int)  # payment out -> how many links produced it
     for link in links:
         after[link.into].append(link)
         made_by[link.out] += 1
-    for found in after.values():
-        found.sort(key=lambda link: (link.out, link.account))
     paths: list[tuple[list[Link], bool]] = []
     for start in sorted(after):
         if made_by.get(start):
             continue
-        found, over = _paths_from(start, after)
-        paths += [(chain, over) for chain in found]
+        paths += _paths_from(start, after, reversed_on or {})
     return [(chain, cut) for chain, cut in paths if len(chain) + 1 >= MIN_PATH_HOPS]
 
 
-def path_rows(links: list[Link], payments: dict[str, Payment], owners: Ownership) -> tuple[list[dict], list[dict]]:
-    """Input: all links, the payments on them and Silver's holders. Output: (flow_path rows, flow_path_hop rows)."""
-    after = defaultdict(list)  # payment in -> the days its links were recorded
-    made_by = defaultdict(int)
+def path_rows(
+    links: list[Link], payments: dict[str, Payment], owners: Ownership, reversed_on: dict[str, int]
+) -> tuple[list[dict], list[dict]]:
+    """Input: all links, the payments on them, Silver's holders and the reversal days. Output: (flow_path rows,
+    flow_path_hop rows).
+    """
+    after = defaultdict(list)  # payment in -> the links that pay it on
+    made_by = defaultdict(list)  # payment out -> the links that produced it
     for link in links:
-        after[link.into].append(link.day)
-        made_by[link.out] += 1
+        after[link.into].append(link)
+        made_by[link.out].append(link)
+
+    def standing(found: list[Link], day: int) -> int:
+        """Output: how many of the links are eligible on the day: known by then, with neither of their own two payments reversed by it."""
+        return sum(link.day <= day and not reversed_by(day, (link.into, link.out), reversed_on) for link in found)
+
     path_list, hop_list = [], []
-    for chain, cut in enumerate_paths(links):
+    for chain, cut in enumerate_paths(links, reversed_on):
         txns = [chain[0].into, *(link.out for link in chain)]
         pays = [payments[t] for t in txns]
         first, last = pays[0], pays[-1]
@@ -184,9 +240,9 @@ def path_rows(links: list[Link], payments: dict[str, Payment], owners: Ownership
         kind = "CHAIN"
         if len(set(seen)) < len(seen):
             kind = "CYCLE"
-        elif any(sum(d <= day for d in after[t]) > 1 for t in txns[:-1]):  # only links known on the path's day
+        elif any(standing(after[t], day) > 1 for t in txns[:-1]):
             kind = "SPLIT"
-        elif any(made_by[t] > 1 for t in txns[1:]):
+        elif any(standing(made_by[t], day) > 1 for t in txns[1:]):
             kind = "MERGE"
         o_type, o_id = node_of(first.from_account, first.from_party)
         e_type, e_id = node_of(last.to_account, last.to_party)

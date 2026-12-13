@@ -6,7 +6,7 @@ Branch `production-hardening`. Local stand-in only: nothing ran in Databricks, n
 
 **Group 4a is built. The past-day proof passes on the 18 calendar month ends of both datasets: F1 36 of 36 (section 2) and F2 36 of 36 (section 5), with 0 failed rows. These are month-end results. They are not validation of every date (section 3).** Some roadmap requirements for group 4a are **not met or have no evidence** (section 11), so this report does not claim that group 4a is complete. Acceptance of gate G4a is the owner's decision. The F1 proofs were run on two code versions (`32abb18` for 17, `7e931af` for 19). Commits: six local commits `32abb18` to `507f543`, with the full suite and Ruff run on `507f543`; this report in a seventh, documentation-only commit (`55159f5`); then `7e931af` (D-163, the session index that made the late F1 proofs feasible, section 7); the results of 10 December are added by a further documentation-only commit.
 
-**Limitation (added 2026-12-12):** the F2 results for datasets A and B in this report (sections 4 and 5) were produced before D-164 and D-166. Today's code would refuse to serve them (this follows from the code; it has not been tried on the saved results), and A and B have not been rebuilt with the current code. Also (added 2026-12-12): the peer figures in those results (`baseline_peer_daily`, `peer_z`) were worked out by a rule that has since been replaced (section 11.5).
+**Limitation (added 2026-12-12):** the F2 results for datasets A and B in this report (sections 4 and 5) were produced before D-164 and D-166. Today's code would refuse to serve them (this follows from the code; it has not been tried on the saved results), and A and B have not been rebuilt with the current code. Also (added 2026-12-12): the peer figures in those results (`baseline_peer_daily`, `peer_z`) were worked out by a rule that has since been replaced (section 11.5). Also (added 2026-12-13): their flow links, paths, hops and the signal values that rest on links were made without the reversal rule (section 11.6).
 
 ## 1. Pre-work (owner's list, D-160)
 
@@ -280,3 +280,76 @@ A full-population run of the second calculator would reach more rows than the sa
 - **Full run after the review fixes (2026-12-12, an uncommitted change on a new clone of `192b98e`):** 2,710 passed, 0 failed, 0 skipped, 1 third-party warning; both Ruff commands passed. An earlier run, before those fixes, gave 2,697. It is practice-data evidence only.
 - **Committed version (2026-12-13):** commit `0ebb0c7226dc75c2e1de5be424afc496c71350fd`, run in a new clean clone of that commit with nothing copied in: 2,710 passed, 0 failed, 0 skipped, 1 third-party warning; both Ruff commands passed; the clone had no changed or untracked files before or after. The bullet above is the earlier run of the same change before it was committed. Still practice-data evidence only. Not covered: datasets A and B, Databricks, installation in a fresh environment and GitHub's automated checks. It does not accept gate G4a or show stage 6C-4 complete.
 - **Not done:** datasets A and B have not been rebuilt, so no A or B figure has been checked under the new rule. Nothing ran in Databricks. Speed and memory at full size are not measured. Whether this meets the requirements of section 11 is the owner's decision.
+
+### 11.6 Second calculator completed, and reversed money in flow links (added 2026-12-13)
+
+- **Second calculator:** the 16 flow columns it did not recalculate are now recalculated: `flow_link` (`out_party_type`, `matching_rule`), `flow_path` (`origin_node_type`, `end_node_type`, `start_ts`, `end_ts`, `retained_share`, `distinct_customers`, `distinct_accounts`) and every column of `flow_path_hop`. It names paths with its own code and imports nothing from the builder's modules. Hand-worked values and one damaged-value test for each column.
+- **Fault (C-097):** money already reversed was linked, and paths could hold it. Both calculators agreed, so the second calculation in section 4 could not show it.
+- **Change (D-168):** the reversal rule applied to links and paths, in the builder and separately in the second calculator; two ordinary checks over every stored link and path.
+- **Split and merge (confirmed by the owner, 2026-12-13):** a path's type ignores links whose own payment in or payment out has a reversal recorded by the path's day; a later reversal changes nothing already written. Hand-worked cases, run against the builder and the second calculator: all links standing; a reversed outgoing branch; a branch reversed on the day it went out; a reversed incoming branch; both incoming amounts reversed; reversals recorded after every path. A link can stay stored and still not count toward a later path's type.
+- **A reversal is not carried forward (confirmed by the owner, 2026-12-13; D-168 point 8):** a link is judged on its own two payments and the reversals recorded by its own day. A reversal of a payment further up the chain does not disqualify a later link, whether recorded before or after that link was made. A path that holds the reversed payment itself is not written, and split and merge count the links that are eligible under these rules. The cases include a link made before the upstream reversal was recorded and one made after it.
+- **What may differ on A and B:** the rows of `flow_link`, `flow_path` and `flow_path_hop`; in `signal_account_daily`, `forwarded_share_24h`, `forwarded_share_72h`, `forwarded_share_7d`, `retained_share_30d`, `dwell_p25_hours_30d`, `dwell_p50_hours_30d`, `dwell_p75_hours_30d` and `forwarded_to_top_party_share_30d`; in `signal_customer_daily`, `cross_account_forward_share_7d`. How many rows is not known.
+- **Reconciliation after a rebuild** (replaces any expectation that these tables match exactly). It compares the Silver and F1 tables and the seven F2 data tables, row by row on each table's key, leaving out `_gold_build`, `_run_id` and `_built_at`. The F2 build log, feature catalog and proof activity table describe the build itself and are expected to differ.
+  1. every Silver and F1 table is identical;
+  2. every `flow_link` row that differs, or exists on one side only, belongs to an account that has a payment with a recorded reversal;
+  3. every `flow_path` row that differs, or exists on one side only, with its hops, touches such an account. One exception: a starting payment with any row marked `truncated` in the old or the new build may also differ in which paths are kept and in `truncated` (section 11.7); every such starting payment is listed and counted in the comparison;
+  4. in the two signal tables the rows are the same, and only the nine columns above differ, each on an account that has such a payment or on a customer who owns one;
+  5. `baseline_metric_daily` has the same rows. Because of D-167, only these may differ, and only on month ends: `peer_group_id`, `peer_z`, and the columns M004 added, `peer_count`, `peer_median` and `peer_mad` (the old builds do not have those three, so there is nothing to compare them with). `peer_group_id` may differ only for a customer whose old group's category held exactly 20 customers, the customer included, who now moves to a wider group. Every other column is identical: `value_30d`, `base_median`, `base_mad`, `baseline_windows`, `robust_z`, `history_days`, `maturity`;
+  6. in `baseline_peer_daily`, `members`, `peer_median` and `peer_mad` may differ (`members` counted the customers given the group and now counts the whole category). A row may disappear only for a group whose category held exactly 20 customers, and may appear only for a wider group that receives such customers;
+  7. any difference not allowed above fails.
+  The peer conditions were checked against the code of the first F2 commit (`6bac641`) and today's (`baselines.py`, `build.py`), and the moves of group on invented groups in memory; no A or B data was read. These conditions limit where differences may be. That the values are right is shown by the checks and the second calculator. No program that makes this comparison exists yet.
+- **Tested, on invented practice data only.** Datasets A and B were not opened or rebuilt. Nothing ran in Databricks. Whether this meets section 11 is the owner's decision.
+- **Current F2 code fingerprint: `495143a9b0ff3f00`** (committed code at `0ebb0c7`: `0cfb2243ca3bf5fd`). It is a hash of the raw text of seven F2 files. Earlier values in this uncommitted work: `aea413bae3054d03` (before the 50-path correction, which changed behaviour, section 11.7), `630b71acefa1410b` (before the `truncated` description and one comment were corrected) and `34dea16ce8fefb66` (before the `hops` description was corrected). Evidence on the current code: 366 tests passed, 0 failed, across the six F2 test files; `ruff check .` and `ruff check aml_copilot tests seed_high_risk_accounts.py` passed. With the tests and the report of D-170, which are outside the fingerprinted files, the same six files gave 372 passed, 0 failed. No full suite was run on the uncommitted changes.
+
+### 11.7 Limit of 50 paths per starting payment: corrected in code, not checked on A or B (updated 2026-12-13)
+
+**The correction is approved and tested on invented data. Datasets A and B have not been rebuilt, and whether this satisfies gate G4a is the owner's decision.**
+
+- **Fault (C-098):** data recorded later changed which paths of an earlier day were kept, and rewrote `truncated` on earlier rows. Reproduced in memory before the correction: 50 paths of one day became 49 after one later branch, and 40 became 30, all newly marked, when later branches took the start over the limit. Both calculators gave the same result.
+- **Rule (D-169):** places go to the earliest path day first, then by payment identifiers; the first 50 are kept; `truncated` is true on the paths dated the day the 50th place is filled, and earlier days' rows stay false.
+- **What `truncated` means:** the limit was reached and the list may be incomplete, even if no 51st path ever arrives. A reader must look at every row of the starting payment up to the date in question.
+- **Reversals:** a reversed path takes no place, so another may enter, including one that never touches the reversed account. It is decided by what was recorded by the path's day and is not a fault.
+- **Newest and earlier days:** the newest day's paths and marks can change while its data is still arriving. An earlier day's can also change in a new build when records dated to it are loaded late. So can other parts of F2: a payment out recorded later that day with an earlier event time takes the money, a reversal recorded that day removes a link (D-168), and a second branch changes `CHAIN` to `SPLIT`. A payment that happened earlier but is recorded now changes only days from its recorded day on (D-106). The system neither checks that a day is complete nor keeps past results fixed. An older build is no longer served once more data is loaded; its rows stay in history.
+- **Tested, on invented data, on both calculators:** a later branch and a later deeper payment; 49, 50 and 51 paths on one day; places filling on a later day; a reversal before, on and after the path's day, and of a whole branch; the order links are given in; two starting payments with 30 paths each, neither marked; a full F1 and F2 build over the limit with every check and the past-day proof; a damaged `truncated` value. A random trial outside the repository found no disagreement and no past day changed by later data.
+- **Not done:** A and B have not been rebuilt. In the old builds the most paths from one starting payment was 14 (A) and 23 (B), counted read-only on 2026-12-13; for corrected builds it is unknown. Speed and memory of the new search at full size are not measured. Nothing ran in Databricks.
+
+### 11.8 Limit of four payments per path: ACCEPTED FOR NOW, with a report; to be reassessed (D-170, 2026-12-13)
+
+**The owner accepted this limitation and a read-only report of it; how paths are built was not changed. The depth of F2's paths and of group 4b's graph search must be reassessed together before the detection framework is frozen.** This does not accept gate G4a.
+
+- **The accepted limitation:** a chain longer than four payments may have its continuation omitted; no path row is marked; loops and longer chains may not appear in the path output.
+
+- **Behaviour:** a path holds two to four payments and starts at a payment that no link produced. A longer chain is cut at the fourth payment. No path starts at a payment a link produced, so in a single chain the fifth and later payments are in no path. Their links are still in `flow_link`.
+- **Where it is enforced:** `MAX_PATH_HOPS = 4`, used by `flows._paths_from` and `reference.Second.paths`; the table rules `hops >= 2 AND hops <= 4` and `hop_index <= 4`, which migration M003 also holds.
+- **What is lost:** besides the later payments themselves, `CYCLE` is not found when money returns through three or more others. Reproduced in memory: outside money into A, then A to B, B to C, C to D and D back to A gives three `CHAIN` paths, and D to A is on none. Split, merge, retained share, border crossing and customer counts are worked out on the first four payments only.
+- **Not marked:** `truncated` refers only to the limit of 50 paths. For this limit, the requirement that a capped search is flagged and never silent (data dictionary, performance requirements) is **not met**; the exception is explicit (D-170).
+- **Detectable from the stored tables:** yes, with no change: a four-payment path whose fourth payment appears in `flow_link` as money in has a continuation. It is known only once the further payment is recorded, which is usually after the path's row was written.
+- **Tests:** both calculators are checked against a hand-worked chain of six payments (paths of 2, 3 and 4 only), and a full F1 and F2 build holds a loop closing with a fifth payment. Moving either calculator's depth to 3 or to 5 makes a test fail (tried in memory). Before 2026-12-13 the second calculator's depth had no test.
+- **The report (`checks.depth_cut_report`):** read-only. One row for each stored link taking money on from the fourth payment of a path of four: the path, its date, the fourth and the next payment, the link's date and where the money went. Given a day, only paths and links dated by it. `checks.depth_cut_counts` gives `four_payment_paths`, `paths_with_a_further_link` and `report_rows`; `f2rehearsal` records them beside the check results, and nothing passes or fails on them.
+- **What the report does not show:** anything beyond one further payment; paths left out by the limit of 50 or by a reversal; whether the further payment is on another path. An empty report does not show that the path output is complete.
+- **Run on the old A and B tables (read-only):** 7 of 272 four-payment paths in A have a further link (10 rows), 21 of 264 in B (26 rows), about a second each.
+- **Not caused by the 50-path correction:** paths have been built this way since group 4a (D-161).
+
+Measured on the old A and B builds (code `ffc6345`, before the reversal rule; read-only counts, no rebuild; invented data):
+
+| Count | A | B |
+|---|---|---|
+| Paths | 92,156 | 90,947 |
+| Paths of four payments | 272 | 264 |
+| ... with a further link | 7 | 21 |
+| ... further link known by the path's day | 1 | 3 |
+| ... returning to an account already on the path (loop not shown) | 1 | 2 |
+| Payments that passed money on and are on no path | 8 | 12 |
+| Paths if the depth were 5 | 92,166 | 90,973 |
+| Paths if the depth were 6 (the same at 8, so no chain is longer) | 92,168 | 90,978 |
+| Paths if every stretch of up to 4 counted | 95,651 | 94,500 |
+
+| Option | Effect | Migration |
+|---|---|---|
+| 1. Keep 4 and accept it | The omission stays and is silent | No |
+| 2. Keep 4; report the cut by a query and a count in the build's checks | Nothing stored changes; a reader must ask; cut loops are still not typed `CYCLE` | No |
+| 3. Mark it on the path row | Most continuations arrive after the row is written; reusing `truncated` would break D-169 | Yes, for a new column |
+| 4. Raise the depth (6 covers the old A and B) | Later payments enter paths; still cut and unmarked at the new depth; growth on busier data unknown; the 50 places fill sooner | Yes, for the table rules |
+| 5. Count every stretch of up to 4, from any payment | Every linked payment is on a path; loops through up to three others are found wherever they lie; longer loops still missed; changes what a path is (D-161) and what the limit of 50 counts | No |
+
+- **Decision (D-170):** option 2. Options 4 and 5 stay open for the reassessment.

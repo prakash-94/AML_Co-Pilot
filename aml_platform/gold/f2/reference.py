@@ -6,12 +6,13 @@ money out to money in with a day-by-day simulation, and works every value out fr
 subjects. `compare` then sets its numbers against the stored rows.
 """
 
+import hashlib
 from collections import defaultdict
 from datetime import date, timedelta
 from itertools import pairwise
 from statistics import median
 
-from aml_platform.gold import NEAR_THRESHOLD_LOW, REPORTING_THRESHOLD, Places
+from aml_platform.gold import NEAR_THRESHOLD_LOW, OWNING_ROLES, REPORTING_THRESHOLD, Places
 from aml_platform.gold.f2 import (
     BASELINE_FIRST_END,
     BASELINE_LAST_END,
@@ -30,10 +31,32 @@ from aml_platform.gold.f2 import (
     YOUNG_DAYS,
     schema,
 )
-from aml_platform.gold.f2.flows import path_id
 from aml_platform.gold.reference import Side, World, as_day, cents, read_payments
 
 TOLERANCE = 1e-6
+
+
+def name_of_path(payments: list[str]) -> str:
+    """Output: the id a path's row must have: made from its payments in order, written out here and not taken from the
+    builder.
+    """
+    return "PTH_" + hashlib.sha1("|".join(payments).encode()).hexdigest()[:16].upper()
+
+
+def to_the_second(value) -> str | None:
+    """Input: a Silver time. Output: it as `YYYY-MM-DD HH:MM:SS`, or None."""
+    return None if value is None else str(value)[:19].replace("T", " ")
+
+
+def end_of_payment(payment: dict, side: str) -> tuple[str, str | None]:
+    """Input: a Silver payment and "originator" (who paid) or "beneficiary" (who received). Output: (ACCOUNT,
+    COUNTERPARTY or NONE, its id): one of our accounts, else an outside party, else nobody (cash).
+    """
+    if payment[f"{side}_account_id"]:
+        return "ACCOUNT", payment[f"{side}_account_id"]
+    if payment[f"{side}_counterparty_id"]:
+        return "COUNTERPARTY", payment[f"{side}_counterparty_id"]
+    return "NONE", None
 
 
 def near(s: Side) -> bool:
@@ -56,7 +79,12 @@ class Second(World):
         self.industry_of = {r["business_id"]: r["industry_code"] for r in run_sql(f"SELECT business_id, industry_code FROM {t('business')}")}
         self.first_party_seen = {r["counterparty_id"]: as_day(r["first_seen_date"]) for r in run_sql(f"SELECT counterparty_id, first_seen_date FROM {t('counterparty')}")}
         self._links: dict[str, list[dict]] = {}
+        # payment -> the day its reversal was first recorded, from this calculator's own reading of Silver
+        self._gone = {s.transaction: s.reversed_on for sides in self.sides.values() for s in sides if s.reversed_on}
         self._payments = {r["transaction_id"]: r for r in read_payments(run_sql, places)}
+        # the full times, which the shared reading of payments does not keep
+        for r in run_sql(f"SELECT transaction_id, event_ts, posted_ts FROM {t('payment_transaction')}"):
+            self._payments[r["transaction_id"]].update(event_ts=r["event_ts"], posted_ts=r["posted_ts"])
         self._with_party: dict[tuple[str, str], list[Side]] = defaultdict(list)  # (account, party) -> real payment sides
         self._deposits_by_person: dict[str, list[Side]] = defaultdict(list)
         for account, sides in self.sides.items():
@@ -65,6 +93,10 @@ class Second(World):
                     self._with_party[(account, s.party)].append(s)
                 if s.kind == "CASH_DEPOSIT" and s.direction == "IN" and s.conductor:
                     self._deposits_by_person[s.conductor].append(s)
+
+    def stands(self, payment: str, day: date) -> bool:
+        """Output: whether no reversal of the payment had been recorded by the end of the day (D-168)."""
+        return payment not in self._gone or self._gone[payment] > day
 
     def first_dealt(self, account: str, party: str, recorded: date) -> date | None:
         """Output: the earliest day of a payment of the account with the party that the bank had recorded by the day."""
@@ -84,8 +116,10 @@ class Second(World):
         made = []
         for recorded in sorted({s.recorded for s in real if s.direction == "OUT"}):
             for out in sorted((s for s in real if s.direction == "OUT" and s.recorded == recorded), key=lambda s: (s.second, s.transaction)):
+                if not self.stands(out.transaction, recorded):
+                    continue
                 need = out.cents
-                for lot in lots:
+                for lot in (x for x in lots if self.stands(x.transaction, recorded)):
                     if need == 0:
                         break
                     hours = (out.second - lot.second) / 3600
@@ -99,63 +133,107 @@ class Second(World):
         self._links[account] = made
         return made
 
+    def link_values(self, account: str) -> dict[tuple[str, str, str], dict]:
+        """Output: (account, payment out, payment in) -> the values of that flow_link row."""
+        return {
+            (account, k["out"], k["into"]): {
+                "as_of_date": k["day"].isoformat(), "matched_amount_usd": k["cents"] / 100, "delay_hours": k["hours"],
+                "out_party_type": "ACCOUNT" if k["other_account"] else "COUNTERPARTY" if k["party"] is not None else "NONE",
+                "out_party_id": k["party"], "matching_rule": f"FIFO_{DWELL_HOURS}H",
+            }
+            for k in self.links(account)
+        }
+
     def onward(self, account: str, day: date, inflows: list[Side]) -> list[dict]:
         """Output: the links putting these inflows onward by payments out recorded by the day and still counted then."""
         ids = {s.transaction for s in inflows}
         out_side = {s.transaction: s for s in self.sides.get(account, ()) if s.direction == "OUT"}
         return [k for k in self.links(account) if k["into"] in ids and k["day"] <= day and out_side[k["out"]].usable(day)]
 
-    def paths(self) -> dict[str, dict]:
-        """Output: path id -> the values of its flow_path row, found again from the simulated links of every account. A
-        path is two to four payments, each paid on through a link; it starts at a payment no link produced; at most 50
-        paths are kept for one start, and all paths of a start that has more are marked cut short.
+    def paths(self) -> tuple[dict[str, dict], dict[tuple[str, int], dict]]:
+        """Output: (path id -> the values of its flow_path row; (path id, position) -> the values of that flow_path_hop
+        row), found again from the simulated links of every account. A path is two to four payments, each paid on through
+        a link; it starts at a payment no link produced. All paths of a start are listed, then put in line by the day they
+        are written and, within a day, by their payments; the first 50 are kept. Those dated the same day as the 50th are
+        marked. A start with fewer than 50 has none marked.
         """
-        after, made_by = defaultdict(list), defaultdict(int)
+        after, before = defaultdict(list), defaultdict(list)  # payment -> the links out of it, and into it
         for account in sorted(self.sides):
             for k in self.links(account):
                 after[k["into"]].append(k)
-                made_by[k["out"]] += 1
-        for found in after.values():
-            found.sort(key=lambda k: (k["out"], k["account"]))
+                before[k["out"]].append(k)
         found_paths: dict[str, dict] = {}
+        found_hops: dict[tuple[str, int], dict] = {}
 
         def grow(chain: list[dict], bucket: list) -> None:
-            """Adds the chain to the bucket, then every way of extending it by one more payment."""
+            """Adds the chain to the bucket, then every way of extending it by one more payment. A chain holding a payment
+            reversed by its own day is left out, with everything longer: a later link is never dated earlier.
+            """
+            day = chain[-1]["day"]
+            if not all(self.stands(t, day) for t in (chain[0]["into"], *(k["out"] for k in chain))):
+                return
             bucket.append(chain)
             if len(chain) + 1 < MAX_PATH_HOPS:
                 for nxt in after.get(chain[-1]["out"], []):
                     grow([*chain, nxt], bucket)
 
         for start in sorted(after):
-            if made_by.get(start):
+            if before.get(start):
                 continue
             bucket: list = []
             for first in after[start]:
                 grow([first], bucket)
-            over = len(bucket) > PATHS_PER_START
-            for chain in bucket[:PATHS_PER_START]:
+            in_line = sorted(bucket, key=lambda c: (c[-1]["day"], [(k["out"], k["account"]) for k in c]))
+            filled = in_line[PATHS_PER_START - 1][-1]["day"] if len(in_line) >= PATHS_PER_START else None
+            for chain in in_line[:PATHS_PER_START]:
                 txns = [chain[0]["into"], *(k["out"] for k in chain)]
-                found_paths[path_id(txns)] = self.path_values(chain, txns, made_by, after, over)
-        return found_paths
+                name = name_of_path(txns)
+                found_paths[name] = self.path_values(chain, txns, before, after, chain[-1]["day"] == filled)
+                for place, values in enumerate(self.hop_values(txns), 1):
+                    found_hops[name, place] = values
+        return found_paths, found_hops
 
-    def path_values(self, chain: list[dict], txns: list[str], made_by: dict, after: dict, cut: bool) -> dict:
+    def hop_values(self, txns: list[str]) -> list[dict]:
+        """Output: the values of a path's flow_path_hop rows, in order. The delay is the time from the payment before."""
+        pays = [self._payments[t] for t in txns]
+        return [
+            {
+                "transaction_id": txn, "from_node_id": end_of_payment(p, "originator")[1],
+                "to_node_id": end_of_payment(p, "beneficiary")[1], "amount_usd": cents(p["amount_usd"]) / 100,
+                "delay_hours_from_previous": None if i == 0 else round((int(p["second"]) - int(pays[i - 1]["second"])) / 3600, 6),
+                "event_ts": to_the_second(p["event_ts"]), "recorded_ts": to_the_second(p["posted_ts"]),
+            }
+            for i, (txn, p) in enumerate(zip(txns, pays, strict=True))
+        ]
+
+    def path_values(self, chain: list[dict], txns: list[str], before: dict, after: dict, cut: bool) -> dict:
         """Output: the values of one path's row."""
         pays = [self._payments[t] for t in txns]
         first, last = pays[0], pays[-1]
         ends = [first["originator_account_id"], *(p["beneficiary_account_id"] for p in pays)]
         seen = [a for a in ends if a]
+        day = chain[-1]["day"]
+        counted = lambda links: len([  # known on the path's day, neither of its own two payments reversed by it
+            k for k in links if k["day"] <= day and self.stands(k["into"], day) and self.stands(k["out"], day)
+        ])
         kind = "CHAIN"
         if len(set(seen)) < len(seen):
             kind = "CYCLE"
-        elif any(sum(1 for k in after[t] if k["day"] <= chain[-1]["day"]) > 1 for t in txns[:-1]):
+        elif any(counted(after[t]) > 1 for t in txns[:-1]):
             kind = "SPLIT"
-        elif any(made_by[t] > 1 for t in txns[1:]):
+        elif any(counted(before[t]) > 1 for t in txns[1:]):
             kind = "MERGE"
+        (origin_type, origin), (end_type, end) = end_of_payment(first, "originator"), end_of_payment(last, "beneficiary")
+        ours = {a for p in pays for a in (p["originator_account_id"], p["beneficiary_account_id"]) if a}
+        owners = {c for a in ours for c in self.holders(a, chain[-1]["day"], OWNING_ROLES)}  # on the path's own day
+        began, ended = cents(first["amount_usd"]), cents(last["amount_usd"])
         return {
             "hops": len(txns), "as_of_date": chain[-1]["day"].isoformat(), "truncated": cut, "path_type": kind,
-            "start_amount_usd": cents(first["amount_usd"]) / 100, "end_amount_usd": cents(last["amount_usd"]) / 100,
-            "origin_node_id": first["originator_account_id"] or first["originator_counterparty_id"],
-            "end_node_id": last["beneficiary_account_id"] or last["beneficiary_counterparty_id"],
+            "start_amount_usd": began / 100, "end_amount_usd": ended / 100,
+            "origin_node_type": origin_type, "origin_node_id": origin, "end_node_type": end_type, "end_node_id": end,
+            "start_ts": to_the_second(first["event_ts"]), "end_ts": to_the_second(last["event_ts"]),
+            "retained_share": 0.0 if began <= 0 else max(0.0, 1 - ended / began),
+            "distinct_customers": len(owners), "distinct_accounts": len(ours),
             "total_hours": round((int(last["second"]) - int(first["second"])) / 3600, 6),
             "crosses_border": any(p["originator_country_code"] and p["beneficiary_country_code"] and p["originator_country_code"] != p["beneficiary_country_code"] for p in pays),
         }
